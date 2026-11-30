@@ -63,7 +63,7 @@ independent_columns = function(A, tol = 1e-10, block = 256L) {
   d = diag(A)
   keep = integer(0)
   R = matrix(0, ncol(A), ncol(A)) # Cholesky factor of A[keep, keep], in its leading block
-  for (b0 in seq(1L, ncol(A), by = block)) {
+  for (b0 in seq.int(1L, by = block, length.out = ceiling(ncol(A) / block))) {
     j = b0:min(b0 + block - 1L, ncol(A))
     m = length(keep)
     L = if (m) backsolve(R, A[keep, j, drop = FALSE], k = m, transpose = TRUE) else matrix(0, 0L, length(j))
@@ -80,7 +80,8 @@ independent_columns = function(A, tol = 1e-10, block = 256L) {
         ok[k] = Bk[k, k] > tol * d[j[k]]
         if (ok[k] && k < length(j)) {
           r = (k + 1L):length(j)
-          Bk[r, r] = Bk[r, r] - tcrossprod(Bk[r, k]) / Bk[k, k]
+          v = Bk[r, k] / sqrt(Bk[k, k]) # (scaled first: no overflow of the square)
+          Bk[r, r] = Bk[r, r] - tcrossprod(v)
         }
       }
       if (!any(ok)) next

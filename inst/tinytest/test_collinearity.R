@@ -105,3 +105,8 @@ d$dc = 0.2 * (d$f1 %% 4) # endogenous regressor absorbed by f1
 expect_error(dbivreg(yiv ~ x1 | f1 | dc ~ z, data = d), "All endogenous regressors are absorbed", info = "IV: endogenous absorbed")
 expect_error(dbivreg(yiv ~ x1 | f1 | dd ~ zc, data = d), "Fewer excluded instruments", info = "IV: only instrument absorbed")
 
+# independent_columns(): no columns, and huge entries in a block that is
+# factored column by column (a dropped column forces it)
+expect_equal(dbreg:::independent_columns(matrix(0, 0, 0))[["keep"]], integer(0), info = "no columns")
+A = crossprod(cbind(a = d$x1, b = d$year, a2 = d$x1, c = d$x1 + d$year))
+expect_equal(dbreg:::independent_columns(A * 1e200)[["keep"]], dbreg:::independent_columns(A)[["keep"]], info = "scale-invariant, no overflow")
