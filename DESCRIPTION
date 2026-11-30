@@ -47,7 +47,7 @@ Description: Leverages database backends to run regressions on very large
   computed from sufficient statistics.
 Imports:
   DBI,
-  duckdb,
+  duckdb (>= 2.0.0),
   Formula,
   generics,
   glue,
