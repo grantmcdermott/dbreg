@@ -529,7 +529,7 @@ execute_compress_strategy = function(inputs) {
     X = X[, keep_idx, drop = FALSE]
   }
 
-  solve_result = solve_with_fallback(XtX, XtY)
+  solve_result = solve_with_fallback(XtX, XtY, collin[["chol"]])
   betahat = solve_result[["betahat"]]
   XtX_inv = solve_result[["XtX_inv"]]
   if (is.null(dim(betahat))) {

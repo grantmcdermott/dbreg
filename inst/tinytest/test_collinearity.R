@@ -33,8 +33,10 @@ expect_equal(coef(m), coef(lm(y ~ inc + rare + rare2, d)), tolerance = 1e-6)
 
 # independent_columns() directly: zero columns, duplicates, order
 A = crossprod(cbind(a = d$x1, z = 0, b = d$year, a2 = d$x1, c = d$inc))
-expect_equal(dbreg:::independent_columns(A), c(1L, 3L, 5L), info = "zero and duplicated columns dropped")
-expect_equal(dbreg:::independent_columns(A, block = 2L), c(1L, 3L, 5L), info = "same across blocks")
+ind = dbreg:::independent_columns(A)
+expect_equal(ind[["keep"]], c(1L, 3L, 5L), info = "zero and duplicated columns dropped")
+expect_equal(dbreg:::independent_columns(A, block = 2L)[["keep"]], c(1L, 3L, 5L), info = "same across blocks")
+expect_equal(crossprod(ind[["chol"]]), unname(A[ind[["keep"]], ind[["keep"]]]), info = "Cholesky factor of the kept columns")
 
 #
 ## Regressors absorbed by the fixed effects ----

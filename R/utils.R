@@ -55,7 +55,8 @@ gen_coeftable = function(betahat, vcov_mat, df_residual) {
 #' @param A Symmetric positive semi-definite matrix, e.g. X'X.
 #' @param tol Tolerance.
 #' @param block Columns per block.
-#' @return Indices of the kept columns.
+#' @return List: `keep`, the indices of the kept columns, and `chol`, the
+#'   upper triangular Cholesky factor of `A[keep, keep]`.
 #' @keywords internal
 independent_columns = function(A, tol = 1e-10, block = 256L) {
   A = as.matrix(A)
@@ -90,20 +91,25 @@ independent_columns = function(A, tol = 1e-10, block = 256L) {
     R[n, n] = Rb
     keep = c(keep, j[ok])
   }
-  keep
+  m = length(keep)
+  list(keep = keep, chol = if (m == ncol(A)) R else R[seq_len(m), seq_len(m), drop = FALSE])
 }
 
 #' Detect and handle collinearity in design matrix
 #'
 #' Drops the regressors that are (nearly) collinear with the ones before them
-#' (see [independent_columns()]). Returns reduced XtX/Xty matrices and lists
-#' of kept/dropped variables.
+#' (see [independent_columns()]). Returns reduced XtX/Xty matrices, lists of
+#' kept/dropped variables and the Cholesky factor of the reduced XtX (`chol`,
+#' for [solve_with_fallback()]).
 #'
 #' @keywords internal
 detect_collinearity = function(XtX, Xty, tol = 1e-10, verbose = FALSE) {
   p = ncol(XtX)
   var_names = colnames(XtX)
-  keep_idx = independent_columns(XtX, tol)
+  ind = independent_columns(XtX, tol)
+  keep_idx = ind[["keep"]]
+  R = ind[["chol"]]
+  dimnames(R) = list(var_names[keep_idx], var_names[keep_idx])
 
   if (length(keep_idx) < p) {
     drop_idx = setdiff(seq_len(p), keep_idx)
@@ -123,7 +129,8 @@ detect_collinearity = function(XtX, Xty, tol = 1e-10, verbose = FALSE) {
       Xty = Xty[keep_idx, , drop = FALSE],
       keep_names = keep_names,
       drop_names = drop_names,
-      collinear = TRUE
+      collinear = TRUE,
+      chol = R
     )
   } else {
     list(
@@ -131,15 +138,22 @@ detect_collinearity = function(XtX, Xty, tol = 1e-10, verbose = FALSE) {
       Xty = Xty,
       keep_names = var_names,
       drop_names = character(0),
-      collinear = FALSE
+      collinear = FALSE,
+      chol = R
     )
   }
 }
 
 #' Solve linear system using Cholesky with QR fallback
+#'
+#' @param Rch Cholesky factor of `XtX`, if already known (e.g. from
+#'   [detect_collinearity()]); `XtX` is then not used.
 #' @keywords internal
-solve_with_fallback = function(XtX, Xty) {
-  Rch = tryCatch(chol(XtX), error = function(e) NULL)
+solve_with_fallback = function(XtX, Xty, Rch = NULL) {
+  dn = if (is.null(Rch)) dimnames(XtX) else dimnames(Rch)
+  if (is.null(Rch)) {
+    Rch = tryCatch(chol(XtX), error = function(e) NULL)
+  }
   if (is.null(Rch)) {
     # Cholesky failed, use QR fallback
     qr_decomp = qr(XtX)
@@ -150,7 +164,7 @@ solve_with_fallback = function(XtX, Xty) {
     betahat = backsolve(Rch, forwardsolve(Matrix::t(Rch), Xty))
     XtX_inv = chol2inv(Rch)
   }
-  dimnames(XtX_inv) = dimnames(XtX)
+  dimnames(XtX_inv) = dn
   list(betahat = betahat, XtX_inv = XtX_inv)
 }
 
