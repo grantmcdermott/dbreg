@@ -57,8 +57,10 @@ build_base_frame = function(inputs, x_sql, x_names) {
 #' Sweeps out the fixed effects from the outcome and regressors, producing
 #' `<var>_tilde` columns in a `demeaned` CTE. One FE and balanced, unweighted
 #' two-way panels are demeaned analytically in SQL. Otherwise (3+ FE, or two
-#' FE that are weighted or unbalanced) alternating projections are run into a
-#' temp table, which `cleanup()` drops.
+#' FE that are weighted or unbalanced) the FE are solved directly from
+#' sufficient statistics ([build_fe_solver_frame()]), or by alternating
+#' projections (see `dbreg.ap_solver` in [dbreg-options]), into temp tables
+#' that `cleanup()` drops.
 #'
 #' @inheritParams build_base_frame
 #' @param tag Prefix for messages, e.g. `"dbreg"`.
@@ -84,11 +86,37 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
     }
     use_ap = !is.null(weights) || !isTRUE(is_balanced)
   }
-  if (use_ap && verbose) {
-    message(sprintf("[%s] Using alternating projections for FE demeaning", tag))
-  }
   if (use_ap && sql_only) {
     stop(sprintf("[%s] sql_only is not supported for alternating projections.", tag), call. = FALSE)
+  }
+
+  # Direct solver first (R/fe_solver.R; see `dbreg.ap_solver` in
+  # [dbreg-options]). AP remains the fallback, e.g. on other backends.
+  if (use_ap) {
+    solver = getOption("dbreg.ap_solver", "auto")
+    if (!(is.character(solver) && length(solver) == 1L && solver %in% c("auto", "moments", "iterative"))) {
+      stop(sprintf("[%s] dbreg.ap_solver must be \"auto\", \"moments\" or \"iterative\".", tag), call. = FALSE)
+    }
+    try_direct = solver == "moments" || (solver == "auto" && detect_backend(conn)[["name"]] == "duckdb")
+    if (try_direct) {
+      # (only a failed solve or memory falls back; other errors are bugs)
+      fallback = function(e) {
+        if (solver == "moments") stop(e)
+        message(sprintf("[%s] Direct FE solver not used (%s); using alternating projections", tag, conditionMessage(e)))
+        NULL
+      }
+      direct = tryCatch(
+        build_fe_solver_frame(inputs, x_sql, x_names, tag = tag),
+        dbreg_fe_unsolved = fallback,
+        error = function(e) if (grepl("cannot allocate", conditionMessage(e))) fallback(e) else stop(e)
+      )
+      if (!is.null(direct)) {
+        return(direct)
+      }
+    }
+  }
+  if (use_ap && verbose) {
+    message(sprintf("[%s] Using alternating projections for FE demeaning", tag))
   }
 
   cleanup = function() invisible(NULL)

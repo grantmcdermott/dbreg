@@ -38,6 +38,10 @@ Bug fixes
 
 New features
 
+- Faster multi-way fixed effects with `strategy = "demean"` on DuckDB: a
+  direct solver replaces alternating projections, which were slow or failed
+  to converge on poorly connected FE. Opt out with
+  `options(dbreg.ap_solver = "iterative")`.
 - `dbbinsreg()` is much faster and lighter on memory for unconstrained
   binscatters (`smooth = 0`, the default). Bin assignment, bin geometry and
   the regression now all run in the database, and only aggregates return to

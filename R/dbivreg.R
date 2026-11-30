@@ -9,9 +9,9 @@
 #' - `strategy = "compress"` for repeated no-FE design rows.
 #' - `strategy = "demean"` for one or more absorbed fixed effects.
 #'
-#' Multi-way fixed effects use exact alternating projections when there are
-#' more than two fixed effects, or when two-way fixed effects are unbalanced or
-#' weights are supplied.
+#' Multi-way fixed effects (more than two, or two that are unbalanced or
+#' weighted) are solved exactly from sufficient statistics on DuckDB, with
+#' alternating projections elsewhere or as a fallback (see [dbreg-options]).
 #'
 #' @param fml A fixest-style IV formula. Use `y ~ x1 + x2 | d ~ z` for models
 #'   without absorbed fixed effects, and `y ~ x1 + x2 | fe1 + fe2 + fe3 | d ~ z`

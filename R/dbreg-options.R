@@ -8,10 +8,37 @@
 #' - `dbreg.verbose`: Default for the `verbose` argument of [dbreg()],
 #'   [dbivreg()] and [dbbinsreg()]. Default `FALSE`.
 #'
+#' @section Direct fixed effects solver:
+#' When the `"demean"` strategy can't demean analytically (unbalanced or
+#' weighted two-way FE, or three or more FE), [dbreg()] and [dbivreg()] solve
+#' the FE normal equations directly from sufficient statistics: sums within
+#' FE levels and crosstabs of the FE, computed in SQL. The FE with the most
+#' levels is eliminated in the database and only the system over the levels
+#' of the other FE is solved in R, by preconditioned conjugate gradients. The
+#' demeaned rows are then formed in SQL. There is no iteration over the rows,
+#' so the cost does not grow with how poorly the FE are connected (e.g.
+#' workers who rarely change firms). Alternating projections remain the
+#' fallback.
+#'
+#' - `dbreg.ap_solver`: `"auto"` (default) uses the direct solver on DuckDB
+#'   and alternating projections elsewhere, or when the direct solver fails.
+#'   `"moments"` uses the direct solver on any backend (an error if it
+#'   fails). `"iterative"` always uses alternating projections.
+#'   The reduced system is solved by Jacobi-preconditioned conjugate
+#'   gradients, applied without forming it until the work spent reaches the
+#'   cost of forming it (at most twice the cost of the better choice), with a
+#'   sparse Cholesky preconditioner as a last resort.
+#' - `dbreg.fe_tol`: Relative residual at which the reduced system is solved.
+#'   Default `1e-12`.
+#' - `dbreg.fe_max_iter`: Maximum conjugate gradient iterations. Default
+#'   `5000`.
+#' - `dbreg.fe_max_residual`: Largest relative residual accepted before
+#'   falling back to alternating projections. Default `1e-6`.
+#'
 #' @section Alternating projections:
 #' Alternating projections (AP) recover exact fixed effects when the
-#' `"demean"` strategy can't demean analytically, e.g. for unbalanced or
-#' weighted two-way FE, or three or more FE. Used by [dbreg()] and [dbivreg()].
+#' `"demean"` strategy can't demean analytically and the direct solver is not
+#' used (see above). Used by [dbreg()] and [dbivreg()].
 #'
 #' - `dbreg.ap_max_iter`: Maximum number of AP cycles. Default `100`.
 #' - `dbreg.ap_tol`: Convergence tolerance, i.e. the largest absolute
