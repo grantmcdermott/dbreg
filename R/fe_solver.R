@@ -76,14 +76,15 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
   dbl = function(x) sql_cast_double(x, conn)
 
   seed = paste0(format(Sys.time(), "%Y%m%d_%H%M%S"), "_", sprintf("%06d", sample.int(1e6, 1)))
-  tables = character(0)
+  created = new.env() # temp tables, shared by tmp() and cleanup()
+  created[["tables"]] = character(0)
   tmp = function(stem) {
     nm = temp_table_name(paste0("dbreg_fes_", stem, "_", seed), backend)
-    tables <<- c(nm, tables) # dropped in reverse order of creation
+    created[["tables"]] = c(nm, created[["tables"]]) # dropped in reverse order of creation
     nm
   }
   cleanup = function() {
-    for (tb in tables) drop_table_if_exists(conn, tb, backend)
+    for (tb in created[["tables"]]) drop_table_if_exists(conn, tb, backend)
   }
   ok = FALSE
   on.exit(if (!ok) cleanup(), add = TRUE)
@@ -306,35 +307,39 @@ fe_solve_reduced = function(N1, n1, O, d, diagS, keep, r, scale = sqrt(colSums(r
   # operation counts per product without S, and to form S
   cost_apply = (2 * Matrix::nnzero(N1) + 2 * Matrix::nnzero(O) + length(keep)) * ncol(r)
   cost_form = sum(as.numeric(Matrix::rowSums(N1 != 0))^2)
-  S = NULL
-  use_s = FALSE
-  tried = FALSE
-  spent = 0
+  # state shared by form() and apply_s(): S, whether its products are used,
+  # whether forming it was tried, and the work spent without it
+  st = new.env()
+  st[["S"]] = NULL
+  st[["use_s"]] = FALSE
+  st[["tried"]] = FALSE
+  st[["spent"]] = 0
   # keep: S is kept even when its products are dearer (for Cholesky)
   form = function(keep = FALSE) {
-    tried <<- TRUE
-    S <<- tryCatch(
+    st[["tried"]] = TRUE
+    S = tryCatch(
       Matrix::forceSymmetric(Matrix::Diagonal(x = dk) + O + Matrix::t(O) - Matrix::crossprod(N1, N1 / n1), uplo = "U"),
       error = function(e) NULL # (e.g. memory: stay without it)
     )
     # (S denser than its parts, products with S dearer: not used for them)
-    use_s <<- !is.null(S) && Matrix::nnzero(S) * ncol(r) <= cost_apply
-    if (!use_s && !keep) S <<- NULL
-    !is.null(S)
+    st[["use_s"]] = !is.null(S) && Matrix::nnzero(S) * ncol(r) <= cost_apply
+    st[["S"]] = if (st[["use_s"]] || keep) S
+    !is.null(st[["S"]])
   }
   apply_s = function(v) {
-    if (use_s) {
-      return(as.matrix(S %*% v))
+    if (st[["use_s"]]) {
+      return(as.matrix(st[["S"]] %*% v))
     }
-    spent <<- spent + cost_apply
+    st[["spent"]] = st[["spent"]] + cost_apply
     out = fe_apply_s(N1, n1, O, dk, v)
-    if (!tried && spent >= cost_form) form()
+    if (!st[["tried"]] && st[["spent"]] >= cost_form) form()
     out
   }
   dinv = 1 / diagS[keep]
   sol = fe_pcg(apply_s, rk, function(v) v * dinv, tol, maxit, scale)
   sol[["method"]] = "Jacobi CG"
-  if (sol[["residual"]] > tol && (!is.null(S) || form(keep = TRUE))) {
+  if (sol[["residual"]] > tol && (!is.null(st[["S"]]) || form(keep = TRUE))) {
+    S = st[["S"]]
     ds = as.numeric(Matrix::diag(S))
     ridge = pmax(1e-8 * ds + 1e-14 * max(ds), .Machine[["double.xmin"]])
     fac = tryCatch(Matrix::Cholesky(S + Matrix::Diagonal(x = ridge), perm = TRUE, LDL = FALSE), error = function(e) NULL)
@@ -347,7 +352,7 @@ fe_solve_reduced = function(N1, n1, O, d, diagS, keep, r, scale = sqrt(colSums(r
       }
     }
   }
-  if (use_s) sol[["method"]] = paste(sol[["method"]], "(S formed)")
+  if (st[["use_s"]]) sol[["method"]] = paste(sol[["method"]], "(S formed)")
   x[keep, ] = sol[["x"]]
   sol[["x"]] = x
   sol
