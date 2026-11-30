@@ -30,7 +30,9 @@ execute_moments_strategy = function(inputs) {
   register_factor_display(inputs, sql_design[["factor_levels"]], sql_design[["level_aliases"]], sql_design[["i_columns"]])
   
   frame = build_base_frame(inputs, xvars_sql, xvar_names)
-  moments_sql = frame_moments_sql(frame, yvar, xvar_names, conn)
+  # With factor regressors, the moments are aggregated by factor cells
+  plan = factor_moments_plan(sql_design, inputs)
+  moments_sql = if (is.null(plan)) frame_moments_sql(frame, yvar, xvar_names, conn) else factor_moments_sql(plan, inputs)
 
   if (sql_only) {
     return(moments_sql)
@@ -42,9 +44,13 @@ execute_moments_strategy = function(inputs) {
   if (data_only) {
     return(moments_df)
   }
-  n_total = moments_df[["n_total"]]
-
-  S = cross_moments(moments_df, xvar_names, yvar, intercept = frame[["intercept"]])
+  if (is.null(plan)) {
+    n_total = moments_df[["n_total"]]
+    S = cross_moments(moments_df, xvar_names, yvar, intercept = frame[["intercept"]])
+  } else {
+    n_total = sum(as.numeric(moments_df[["dbreg_n"]]))
+    S = factor_cross_moments(plan, moments_df)
+  }
   vars_all = c(if (frame[["intercept"]]) "(Intercept)", xvar_names)
   p = length(vars_all)
   fit = fit_ols(S, yvar, vars_all, drop_collinear = TRUE, verbose = verbose)
@@ -55,7 +61,11 @@ execute_moments_strategy = function(inputs) {
   df_res = max(n_total - p, 1)
   
   # Compute meat matrix if needed (HC1 or cluster)
-  meat = fit_meat(fit, frame, yvar, inputs)
+  meat = if (!is.null(plan) && vcov_type_req == "hc1") {
+    factor_meat_hc1(plan, fit, inputs)
+  } else {
+    fit_meat(fit, frame, yvar, inputs)
+  }
   
   vcov_mat = compute_vcov(
     vcov_type = vcov_type_req,

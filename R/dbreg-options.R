@@ -8,6 +8,16 @@
 #' - `dbreg.verbose`: Default for the `verbose` argument of [dbreg()],
 #'   [dbivreg()] and [dbbinsreg()]. Default `FALSE`.
 #'
+#' @section Factor regressors:
+#' Without fixed effects, the `"moments"` strategy aggregates cross-moments
+#' within factor cells when the regressors include factors or `i()` terms,
+#' rather than expanding every dummy row by row.
+#'
+#' - `dbreg.factor_moments_max`: Largest size of the table of cells read into
+#'   R, i.e. the product of the numbers of levels of the factors, times the
+#'   number of regressors. Larger designs are expanded row by row. Default
+#'   `5e7`; `0` always expands row by row.
+#'
 #' @section Alternating projections:
 #' Alternating projections (AP) recover exact fixed effects when the
 #' `"demean"` strategy can't demean analytically, e.g. for unbalanced or

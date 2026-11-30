@@ -188,3 +188,119 @@ frame_moments_sql = function(frame, y, x, conn) {
     "\n  FROM ", frame[["cte_name"]], "\n)\nSELECT * FROM moments"
   )
 }
+
+# Cross-moments by factor cells
+#
+# With factor regressors (or i() terms), every design column is a function of
+# the categorical variables (the "cell" of a row) times a product of numeric
+# variables: a dummy is c(cell), i(f, x) is c(cell) * x. Expanding the dummies
+# makes the moments pass sum p^2 / 2 products per row, most of them zero.
+# Instead, one GROUP BY over the cells sums the products of the few distinct
+# numeric parts, and R assembles
+#
+#   (X'WX)[j, k] = sum over cells c of c_j(c) c_k(c) M_c[j, k]
+#
+# with M_c[j, k] the sum of w times the numeric parts of columns j and k over
+# the rows of cell c. Exact (up to rounding), since c_j is constant within a
+# cell. The same aggregation with weights (w e)^2 gives the HC1 meat.
+
+#' Cross-moments by factor cells
+#'
+#' `factor_moments_plan()` describes the columns of the moment matrix (the
+#' intercept, the regressors and the outcome), `factor_moments_sql()` writes
+#' the query (one row per cell), `factor_cross_moments()` assembles the matrix
+#' from its result, and `factor_meat_hc1()` returns the HC1 meat of a fit.
+#'
+#' @param sql_design Result of [sql_model_matrix()].
+#' @param inputs Inputs environment.
+#' @return `factor_moments_plan()` returns `NULL` when the rows are not
+#'   aggregated by cells: no categorical variable, `data_only`, a variable
+#'   that is both categorical and numeric (`i(f) + f`), or a table of cells
+#'   that could exceed `getOption("dbreg.factor_moments_max", 5e7)` values
+#'   (the product of the numbers of levels, times the number of columns).
+#' @keywords internal
+factor_moments_plan = function(sql_design, inputs) {
+  env2env(inputs, environment(), c("yvar", "conn", "intercept", "data_only"))
+  levels = sql_design[["factor_levels"]]
+  # Columns of the moment matrix: name, SQL and numeric variables of each
+  const = !isFALSE(intercept)
+  cols = c(if (const) "(Intercept)", sql_design[["aliases"]], yvar)
+  exprs = c(if (const) "1.0", sql_design[["select_exprs"]], yvar)
+  num = c(if (const) list(NULL), sql_design[["numeric_vars"]], list(yvar))
+  if (
+    !length(levels) || isTRUE(data_only) || any(names(levels) %in% unlist(num)) ||
+      prod(lengths(levels)) * length(cols) > getOption("dbreg.factor_moments_max", 5e7)
+  ) {
+    return(NULL)
+  }
+  list(
+    cols = cols,
+    exprs = stats::setNames(exprs, cols),
+    # SQL of the numeric part of each column
+    num_sql = vapply(num, function(v) {
+      if (length(v)) paste(sql_cast_double(sort(v), conn), collapse = " * ") else "1.0"
+    }, character(1)),
+    group_vars = names(levels),
+    num_vars = unique(unlist(num))
+  )
+}
+
+#' @rdname factor_moments_plan
+#' @param plan Result of `factor_moments_plan()`.
+#' @param weights_expr SQL weight of each row, or `NULL`.
+factor_moments_sql = function(plan, inputs, weights_expr = sql_weight_expr(inputs[["weights"]])) {
+  u = unique(plan[["num_sql"]])
+  ab = which(upper.tri(diag(length(u)), diag = TRUE), arr.ind = TRUE)
+  sums = sprintf("dbreg_m%d_%d", ab[, 1], ab[, 2])
+  g = paste(plan[["group_vars"]], collapse = ", ")
+  paste0(
+    "WITH base AS (\n  SELECT ", paste(c(plan[["group_vars"]], plan[["num_vars"]]), collapse = ", "), ", ",
+    if (is.null(weights_expr)) "1.0" else weights_expr, " AS dbreg_w ", inputs[["from_statement"]], "\n),\n",
+    "cells AS (\n  SELECT ", g, ", ", sql_count(inputs[["conn"]], "dbreg_n"), ",\n    ",
+    paste(sprintf("SUM(dbreg_w * %s * %s) AS %s", u[ab[, 1]], u[ab[, 2]], sums), collapse = ",\n    "),
+    "\n  FROM base\n  GROUP BY ", g, "\n),\n",
+    # The value of a column in a cell: its expression with the numeric variables set to 1
+    "design AS (\n  SELECT cells.*, ", paste(sprintf("1.0 AS %s", plan[["num_vars"]]), collapse = ", "), " FROM cells\n)\n",
+    "SELECT ", paste(sprintf("%s AS dbreg_c%d", plan[["exprs"]], seq_along(plan[["exprs"]])), collapse = ", "),
+    ", dbreg_n, ", paste(sums, collapse = ", "), "\nFROM design"
+  )
+}
+
+#' @rdname factor_moments_plan
+#' @param cells Result of the query of `factor_moments_sql()`.
+factor_cross_moments = function(plan, cells) {
+  cols = plan[["cols"]]
+  key = match(plan[["num_sql"]], unique(plan[["num_sql"]]))
+  # Values of the columns in the cells, by numeric part: sparse, since a cell
+  # has one level of each factor
+  C = lapply(seq_len(max(key)), function(a) {
+    v = lapply(cells[sprintf("dbreg_c%d", which(key == a))], as.numeric)
+    nz = lapply(v, function(x) which(x != 0))
+    Matrix::sparseMatrix(
+      i = unlist(nz), j = rep(seq_along(v), lengths(nz)), x = unlist(Map(`[`, v, nz)),
+      dims = c(nrow(cells), length(v))
+    )
+  })
+  S = matrix(0, length(cols), length(cols), dimnames = list(cols, cols))
+  for (a in seq_along(C)) {
+    for (b in seq_along(C)) {
+      M = as.numeric(cells[[sprintf("dbreg_m%d_%d", min(a, b), max(a, b))]]) # (BIGINT may come back as integer64)
+      M[is.na(M)] = 0 # (a sum without any non-missing value)
+      S[key == a, key == b] = as.matrix(Matrix::crossprod(C[[a]], Matrix::Diagonal(x = M) %*% C[[b]]))
+    }
+  }
+  S
+}
+
+#' @rdname factor_moments_plan
+#' @param fit Result of [fit_ols()].
+factor_meat_hc1 = function(plan, fit, inputs) {
+  env2env(inputs, environment(), c("conn", "yvar", "weights"))
+  x = fit[["x"]]
+  b = fit[["coef"]][, 1]
+  slopes = setdiff(x, "(Intercept)")
+  xb = sql_linear_predictor(unname(plan[["exprs"]][slopes]), b[slopes], if ("(Intercept)" %in% x) b[["(Intercept)"]])
+  we = paste(c(sql_weight_expr(weights), sql_cast_double(sprintf("(%s - %s)", yvar, xb), conn)), collapse = " * ")
+  cells = dbGetQuery(conn, factor_moments_sql(plan, inputs, paste(we, we, sep = " * ")))
+  factor_cross_moments(plan, cells)[x, x, drop = FALSE]
+}
