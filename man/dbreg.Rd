@@ -161,7 +161,11 @@ follows Wong et al. (2021).
 \item \code{"moments"}: computes sufficient statistics (\eqn{X'X, X'y}) directly via
 SQL aggregation, returning a single-row result. This solves the standard
 OLS normal equations \eqn{\hat{\beta} = (X'X)^{-1}X'y}. Limited to cases
-without FE.
+without FE. With factor regressors (or \code{i()} terms), the query instead
+returns one row per factor cell, with the sums of the numeric
+cross-products within the cell, from which X'X is assembled (see
+\code{dbreg.factor_moments_max} in \link{dbreg-options}); \code{data_only = TRUE} keeps
+the single-row result.
 \item \code{"demean"} (alias \code{"within"}): subtracts group-level means from both Y and
 X before computing sufficient statistics (per the \code{"moments"} strategy).
 For example, given unit \eqn{i} and time \eqn{t} FE, we apply double
