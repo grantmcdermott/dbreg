@@ -897,12 +897,6 @@ choose_strategy = function(inputs) {
       return(1)
     }
 
-    # Total rows (safe: COUNT(*) is supported pretty much everywhere)
-    total_sql = glue(
-      "SELECT CAST(COUNT(*) AS BIGINT) AS n FROM (SELECT * {from_statement}) t"
-    )
-    total_n = dbGetQuery(conn, total_sql)[["n"]]
-
     # Helper to count distinct tuples (works for single or multi-column)
     count_distinct_tuples = function(cols) {
       cols_expr = paste(cols, collapse = ", ")
@@ -913,20 +907,36 @@ choose_strategy = function(inputs) {
       dbGetQuery(conn, sql)[["g"]]
     }
 
-    if (length(fe)) {
-      # count unique FE groups (may be single or multi-column)
+    if (detect_backend(conn)[["name"]] == "duckdb") {
+      # Rows and distinct tuples in one scan, the latter approximate
+      # (HyperLogLog, within a few percent: enough for the thresholds) and
+      # without the hash table of an exact count
+      cols_expr = paste(key_cols, collapse = ", ")
+      res = dbGetQuery(conn, glue(
+        "SELECT CAST(COUNT(*) AS BIGINT) AS n, CAST(approx_count_distinct(hash({cols_expr})) AS BIGINT) AS g ",
+        "FROM (SELECT {cols_expr} {from_statement}) t"
+      ))
+      total_n = as.numeric(res[["n"]])
+      n_groups_total = as.numeric(res[["g"]])
+    } else {
+      # Total rows (safe: COUNT(*) is supported pretty much everywhere)
+      total_n = dbGetQuery(conn, glue(
+        "SELECT CAST(COUNT(*) AS BIGINT) AS n FROM (SELECT * {from_statement}) t"
+      ))[["n"]]
+      # count unique keys over regressors + FEs (may be multi-column)
+      n_groups_total = tryCatch(
+        count_distinct_tuples(key_cols),
+        error = function(e) NA_integer_
+      )
+    }
+
+    # unique FE groups: only reported
+    n_groups_fe = NA_integer_
+    if (verbose && length(fe)) {
       n_groups_fe = tryCatch(count_distinct_tuples(fe), error = function(e) {
         NA_integer_
       })
-    } else {
-      n_groups_fe = NA_integer_
     }
-
-    # count unique keys over regressors + FEs (may be multi-column)
-    n_groups_total = tryCatch(
-      count_distinct_tuples(key_cols),
-      error = function(e) NA_integer_
-    )
 
     if (verbose) {
       data_msg = paste0(
@@ -961,14 +971,20 @@ choose_strategy = function(inputs) {
     if (verbose) {
       message(sprintf("[%s] Auto strategy:", tag))
     }
-    est_cr = tryCatch(estimate_compression(), error = function(e) {
+    # (without FE, continuous regressors mean "moments" whatever the
+    # compression, so it isn't estimated)
+    est_cr = if (length(fe) == 0 && any_continuous) {
       NA_real_
-    })
+    } else {
+      tryCatch(estimate_compression(), error = function(e) {
+        NA_real_
+      })
+    }
     comp_size = attr(est_cr, "comp_size")
     fail_compress_ratio = !is.na(est_cr) && est_cr > compress_ratio
     fail_compress_nmax = !is.na(est_cr) && comp_size > compress_nmax
 
-    if (verbose) {
+    if (verbose && !is.na(est_cr)) {
       compress_ratio_msg_sign = if (fail_compress_ratio) " exceeds " else " satisfies "
       message(paste0(
         "        - ",
