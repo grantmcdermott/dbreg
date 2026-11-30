@@ -394,9 +394,19 @@ dbivreg_run_frame = function(inputs, frame, label) {
   # are dropped from the regressors and instruments
   absorbed = character(0)
   if (length(fe)) {
-    absorbed = union_names[which(diag(S)[union_names] <= 1e-10 * centered_ss(inputs, inputs[["union_sql"]], union_names))]
+    absorbed = absorbed_regressors(inputs, frame, inputs[["union_sql"]], union_names, diag(S))
     for (nm in c("exog_names", "endog_names", "instr_names", "x_all_names", "z_all_names")) {
       inputs[[nm]] = setdiff(inputs[[nm]], absorbed)
+    }
+    # (the model must still be an IV model, and identified)
+    if (!length(inputs[["endog_names"]])) {
+      stop("[dbivreg] All endogenous regressors are absorbed by the fixed effects: ", paste(absorbed, collapse = ", "), ".", call. = FALSE)
+    }
+    if (length(inputs[["instr_names"]]) < length(inputs[["endog_names"]])) {
+      stop(
+        "[dbivreg] Fewer excluded instruments than endogenous regressors once those absorbed by the fixed effects are dropped (",
+        paste(absorbed, collapse = ", "), ").", call. = FALSE
+      )
     }
     inputs[["endog_vars"]] = standardize_coef_names(inputs[["endog_names"]])
     inputs[["instr_vars"]] = standardize_coef_names(inputs[["instr_names"]])

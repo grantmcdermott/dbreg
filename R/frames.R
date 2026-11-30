@@ -8,6 +8,8 @@
 #   intercept          whether the frame keeps a constant (FALSE once demeaned)
 #   cast               whether moments CAST columns before aggregating
 #   prefix_terms       count aggregates (n_total, n_fe1, ...)
+#   ap_tol             tolerance of alternating projections, if they were run
+#                      (else 0): the size of the noise left in demeaned columns
 #   cleanup            function dropping any temp tables the frame created
 # build_base_frame() also returns base_sql, the bare SELECT behind the CTE.
 
@@ -52,29 +54,35 @@ build_base_frame = function(inputs, x_sql, x_names) {
   )
 }
 
-#' Sums of squares of the regressors around their means
+#' Regressors absorbed by the fixed effects
 #'
-#' Before any demeaning, for telling the regressors absorbed by the fixed
-#' effects (demeaned to rounding noise) from regressors with little variation:
-#' the demeaned moments alone can't (see [execute_demean_strategy()]).
+#' A regressor that the fixed effects absorb is demeaned to noise: rounding
+#' (exact zeros only when the group means are exact), plus the residual of
+#' alternating projections (AP) when they were used. [detect_collinearity()]
+#' judges the demeaned moments alone, so it can't tell that noise from a small
+#' regressor. A regressor is absorbed when its demeaned sum of squares is
+#' within the noise of demeaning: per row, 1e6 epsilons of the size of its
+#' values (their root mean square before demeaning), plus 10 times the AP
+#' tolerance after AP. The noise is relative to the size of the values, not to
+#' their variation, so a regressor whose within variation is small next to its
+#' between variation is kept, as by fixest.
 #'
 #' @inheritParams build_base_frame
-#' @return Named numeric, weighted by the regression weights.
+#' @param frame Demeaned frame (its `ap_tol`; see [build_demean_frame()]).
+#' @param ss Demeaned sums of squares, named by `x_names`.
+#' @return Names of the absorbed regressors.
 #' @keywords internal
-centered_ss = function(inputs, x_sql, x_names) {
-  frame = build_base_frame(inputs, x_sql, x_names)
-  w = if (is.null(frame[["weights_expr"]])) "1.0" else frame[["weights_expr"]]
+absorbed_regressors = function(inputs, frame, x_sql, x_names, ss) {
+  base = build_base_frame(inputs, x_sql, x_names)
+  w = if (is.null(base[["weights_expr"]])) "1.0" else base[["weights_expr"]]
   x = sql_cast_double(x_names, inputs[["conn"]])
-  k = seq_along(x)
-  # Two queries, the means passed to the second as constants: a CTE read
-  # twice in one query can be materialized (all the rows, e.g. by DuckDB)
-  q = function(terms) {
-    sql = paste0(frame[["cte_sql"]], "\nSELECT ", paste(terms, collapse = ", "), " FROM base")
-    as.numeric(dbGetQuery(inputs[["conn"]], sql)[1, ])
-  }
-  m = q(sprintf("SUM(%s * %s) / SUM(%s) AS m%d", w, x, w, k))
-  m[!is.finite(m)] = 0 # (no non-missing value)
-  stats::setNames(q(sprintf("SUM(%s * (%s - %.17g) * (%s - %.17g)) AS ss%d", w, x, m, x, m, k)), x_names)
+  sql = paste0(
+    base[["cte_sql"]], "\nSELECT SUM(", w, ") AS sum_w, ",
+    paste(sprintf("SUM(%s * %s * %s) AS ss%d", w, x, x, seq_along(x)), collapse = ", "), " FROM base"
+  )
+  raw = as.numeric(dbGetQuery(inputs[["conn"]], sql)[1, ])
+  noise = (1e6 * .Machine[["double.eps"]])^2 * raw[-1] + raw[1] * (10 * frame[["ap_tol"]])^2
+  x_names[which(ss[x_names] <= noise)]
 }
 
 #' Demeaned (within) estimation frame
@@ -182,6 +190,7 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
       sql_count(conn, "n_total"),
       vapply(seq_along(fe), function(k) sql_count(conn, sprintf("n_fe%d", k), fe[k], distinct = TRUE), character(1))
     ),
+    ap_tol = if (use_ap) getOption("dbreg.ap_tol", 1e-10) else 0,
     cleanup = cleanup
   )
 }

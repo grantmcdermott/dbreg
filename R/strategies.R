@@ -142,10 +142,11 @@ execute_demean_strategy = function(inputs) {
   }, integer(1))
 
   S = cross_moments(demean_df, xvar_names, yvar, intercept = FALSE)
-  # Regressors absorbed by the fixed effects are demeaned to rounding noise
-  # (exact zeros only when the means are exact), which detect_collinearity()
-  # can't tell from a small regressor: compare to the variation before demeaning
-  absorbed = xvar_names[which(diag(S)[xvar_names] <= 1e-10 * centered_ss(inputs, xvars_sql, xvar_names))]
+  # Regressors absorbed by the fixed effects, demeaned to noise
+  absorbed = absorbed_regressors(inputs, frame, xvars_sql, xvar_names, diag(S))
+  if (length(absorbed) == length(xvar_names)) {
+    stop("[dbreg] All regressors are absorbed by the fixed effects: ", paste(absorbed, collapse = ", "), ".", call. = FALSE)
+  }
   if (verbose && length(absorbed)) {
     message(sprintf("[dbreg] %d variable(s) absorbed by the fixed effects: %s", length(absorbed), paste(absorbed, collapse = ", ")))
   }

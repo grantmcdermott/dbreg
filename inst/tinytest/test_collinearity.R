@@ -76,3 +76,32 @@ for (fml in list(yiv ~ x1 + xk | f1 | dd ~ z, yiv ~ x1 + xc | f1 + f2 | dd ~ z, 
   expect_equal(unname(coef(m)[c("x1", "dd")]), unname(coef(fx)[c("x1", "fit_dd")]), tolerance = 1e-7, info = paste(info, "coef"))
   expect_equal(unname(sqrt(diag(vcov(m)))[1:2]), unname(sqrt(diag(vcov(fx)))[c(2, 1)]), tolerance = 1e-6, info = paste(info, "se"))
 }
+
+# Kept: a regressor whose within variation is small next to its between
+# variation (here a large group-specific offset), as by fixest
+gsign = ifelse(d$f1 %% 2 == 0, -1, 1)
+within = ifelse(ave(seq_len(n), d$f1, FUN = seq_along) %% 2 == 0, -1, 1)
+d$y2 = d$y + 0.5 * within
+for (off in c(1e3, 1e6, 1e8)) {
+  d$xo = off * gsign + within
+  m = dbreg(y2 ~ x1 + xo | f1, data = d, strategy = "demean")
+  fx = feols(y2 ~ x1 + xo | f1, d, fixef.rm = "none")
+  expect_equal(coef(m), coef(fx), tolerance = 1e-7, info = paste("large group offset kept:", off))
+}
+
+# Dropped: a constant regressor (rounding noise once demeaned), and an
+# absorbed one under a loose AP tolerance
+d$const = 0.1
+expect_equal(dbreg(y ~ x1 + const | f1, data = d, strategy = "demean")[["collin.var"]], "const", info = "constant regressor absorbed")
+op = options(dbreg.ap_tol = 1e-7)
+expect_equal(dbreg(y ~ x1 + xa | f1 + f2, data = d, strategy = "demean")[["collin.var"]], "xa", info = "absorbed under a loose AP tolerance")
+options(op)
+
+# Every regressor absorbed: a clear error
+expect_error(dbreg(y ~ xc | f1, data = d, strategy = "demean"), "All regressors are absorbed", info = "all regressors absorbed")
+
+# dbivreg(): no endogenous regressor left, or too few instruments: clear errors
+d$dc = 0.2 * (d$f1 %% 4) # endogenous regressor absorbed by f1
+expect_error(dbivreg(yiv ~ x1 | f1 | dc ~ z, data = d), "All endogenous regressors are absorbed", info = "IV: endogenous absorbed")
+expect_error(dbivreg(yiv ~ x1 | f1 | dd ~ zc, data = d), "Fewer excluded instruments", info = "IV: only instrument absorbed")
+
