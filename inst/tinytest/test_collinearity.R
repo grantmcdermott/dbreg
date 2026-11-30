@@ -20,6 +20,7 @@ d$y = d$x1 + rnorm(n)
 d$year2 = 2 * d$year + 3
 m = dbreg(y ~ x1 + year + year2, data = d, strategy = "moments")
 expect_equal(names(coef(m)), c("(Intercept)", "x1", "year"), info = "the later of exactly collinear regressors is dropped")
+expect_equal(m[["collin.var"]], "year2", info = "moments strategy reports the dropped regressor")
 expect_equal(coef(m), coef(lm(y ~ x1 + year, d)), tolerance = 1e-8, info = "coefficients without the dropped regressor")
 
 # Two distinct rare dummies next to a regressor on a much larger scale: kept,

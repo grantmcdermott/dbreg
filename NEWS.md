@@ -12,6 +12,8 @@ Bug fixes
   with meaningless estimates and huge standard errors, e.g. a regressor
   absorbed by a combination of two fixed effects, or one with non-integer
   values that is constant within a fixed effect.
+- With `strategy = "moments"`, regressors dropped because of collinearity are
+  now reported in `collin.var` and printed, as with the other strategies.
 - `dbbinsreg()` quantile bins (`binspos = "qs"`) are now defined by value
   rather than with SQL `NTILE()`, which numbered rows and so split tied `x`
   values across bins depending on the backend's row order. Breaks are exact

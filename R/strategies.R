@@ -85,7 +85,8 @@ execute_moments_strategy = function(inputs) {
     nobs_orig = n_total,
     strategy = "moments",
     compression_ratio_est = compression_ratio_est,
-    df_residual = df_res
+    df_residual = df_res,
+    collin.var = standardize_coef_names(fit[["dropped"]])
   )
 }
 
