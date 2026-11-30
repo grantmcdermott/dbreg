@@ -922,8 +922,10 @@ choose_strategy = function(inputs) {
       ))
       total_n = as.numeric(res[["n"]])
       n_groups_total = as.numeric(res[["g"]])
-      # (counted exactly near compress_nmax, a limit on the rows fetched)
-      if (abs(n_groups_total - compress_nmax) <= 0.1 * compress_nmax) {
+      # Counted exactly near compress_nmax, a limit on the rows fetched: the
+      # estimate was within 6% in tests, so one below half the limit is safe,
+      # and one above twice the limit only rules out "compress"
+      if (n_groups_total >= compress_nmax / 2 && n_groups_total <= 2 * compress_nmax) {
         n_groups_total = tryCatch(count_distinct_tuples(key_cols), error = function(e) NA_integer_)
       }
     } else {

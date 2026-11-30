@@ -96,7 +96,12 @@ dn = transform(d, h = NA_character_)
 expect_false(grepl("GROUP BY", dbreg(y ~ x1 + h, data = dn, strategy = "moments", sql_only = TRUE, drop_missings = FALSE)), info = "0 turns cells off")
 options(dbreg.factor_moments_max = NULL)
 
-# A moment without any observation stays missing, as in the row-wise sums
+# With drop_missings = FALSE, the rows are expanded row by row: missing
+# values make a cell's sums differ from the row-wise ones (two i() terms
+# whose inputs are never observed together have a zero cross-product, from
+# the dummies' zeros, but no cell has an observed product)
+dn = transform(d, xa = ifelse(seq_len(n) %% 2 == 0, x1, NA), xb = ifelse(seq_len(n) %% 2 == 1, x2, NA))
+expect_false(grepl("GROUP BY", dbreg(y ~ i(p, xa) + i(p, xb), data = dn, strategy = "moments", sql_only = TRUE, drop_missings = FALSE)), info = "drop_missings = FALSE: row by row")
 dn = transform(d, y = NA_real_)
 expect_true(all(is.na(coef(dbreg(y ~ x1 + g, data = dn, strategy = "moments", drop_missings = FALSE)))), info = "all-missing outcome")
 
