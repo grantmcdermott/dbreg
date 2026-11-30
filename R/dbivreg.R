@@ -394,7 +394,7 @@ dbivreg_run_frame = function(inputs, frame, label) {
   # are dropped from the regressors and instruments
   absorbed = character(0)
   if (length(fe)) {
-    absorbed = union_names[diag(S)[union_names] <= 1e-10 * centered_ss(inputs, inputs[["union_sql"]], union_names)]
+    absorbed = union_names[which(diag(S)[union_names] <= 1e-10 * centered_ss(inputs, inputs[["union_sql"]], union_names))]
     for (nm in c("exog_names", "endog_names", "instr_names", "x_all_names", "z_all_names")) {
       inputs[[nm]] = setdiff(inputs[[nm]], absorbed)
     }

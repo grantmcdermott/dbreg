@@ -145,7 +145,7 @@ execute_demean_strategy = function(inputs) {
   # Regressors absorbed by the fixed effects are demeaned to rounding noise
   # (exact zeros only when the means are exact), which detect_collinearity()
   # can't tell from a small regressor: compare to the variation before demeaning
-  absorbed = xvar_names[diag(S)[xvar_names] <= 1e-10 * centered_ss(inputs, xvars_sql, xvar_names)]
+  absorbed = xvar_names[which(diag(S)[xvar_names] <= 1e-10 * centered_ss(inputs, xvars_sql, xvar_names))]
   if (verbose && length(absorbed)) {
     message(sprintf("[dbreg] %d variable(s) absorbed by the fixed effects: %s", length(absorbed), paste(absorbed, collapse = ", ")))
   }

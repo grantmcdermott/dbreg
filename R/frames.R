@@ -66,13 +66,15 @@ centered_ss = function(inputs, x_sql, x_names) {
   w = if (is.null(frame[["weights_expr"]])) "1.0" else frame[["weights_expr"]]
   x = sql_cast_double(x_names, inputs[["conn"]])
   k = seq_along(x)
-  sql = paste0(
-    frame[["cte_sql"]], ",\nmeans AS (SELECT ",
-    paste(sprintf("SUM(%s * %s) / SUM(%s) AS m%d", w, x, w, k), collapse = ", "), " FROM base)\n",
-    "SELECT ", paste(sprintf("SUM(%s * (%s - m%d) * (%s - m%d)) AS ss%d", w, x, k, x, k, k), collapse = ", "),
-    " FROM base CROSS JOIN means"
-  )
-  stats::setNames(as.numeric(dbGetQuery(inputs[["conn"]], sql)[1, ]), x_names)
+  # Two queries, the means passed to the second as constants: a CTE read
+  # twice in one query can be materialized (all the rows, e.g. by DuckDB)
+  q = function(terms) {
+    sql = paste0(frame[["cte_sql"]], "\nSELECT ", paste(terms, collapse = ", "), " FROM base")
+    as.numeric(dbGetQuery(inputs[["conn"]], sql)[1, ])
+  }
+  m = q(sprintf("SUM(%s * %s) / SUM(%s) AS m%d", w, x, w, k))
+  m[!is.finite(m)] = 0 # (no non-missing value)
+  stats::setNames(q(sprintf("SUM(%s * (%s - %.17g) * (%s - %.17g)) AS ss%d", w, x, m, x, m, k)), x_names)
 }
 
 #' Demeaned (within) estimation frame
