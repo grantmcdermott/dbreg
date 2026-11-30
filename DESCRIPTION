@@ -58,11 +58,13 @@ Imports:
   utils
 Suggests:
   binsreg,
+  data.table,
   here,
   fixest (>= 0.13.0),
   knitr,
   quarto,
   RSQLite,
+  tibble,
   tinytest
 Enhances:
   dbplyr

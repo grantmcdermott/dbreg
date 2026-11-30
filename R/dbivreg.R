@@ -165,7 +165,10 @@ process_dbivreg_inputs = function(inputs) {
   # Raw variables behind X and Z: their distinct tuples define the compress
   # cells, so the "auto" strategy estimates compression over them
   raw_vars = unique(c(parsed_fml[["exog_vars"]], parsed_fml[["endog_vars"]], parsed_fml[["instr_vars"]]))
-  any_continuous = any_continuous_vars(data, raw_vars)
+  # Only the "auto" strategy without FE uses this (see choose_dbivreg_strategy())
+  any_continuous = inputs[["strategy"]] == "auto" && !length(fe) &&
+    !is.null(registered_table) &&
+    any_continuous_vars(data, raw_vars, conn, from_statement)
   weights_display = weights
 
   # Give model variables SQL-safe names (see safe_source()) and re-parse;
