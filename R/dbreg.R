@@ -424,7 +424,10 @@ process_dbreg_inputs = function(inputs) {
 
   # Parse (and validate) the formula with the user's names
   fml_parsed = parse_regression_formula(fml)
-  any_continuous = any_continuous_vars(data, fml_parsed[["xvars"]])
+  # Only the "auto" strategy without FE uses this (see choose_strategy())
+  any_continuous = inputs[["strategy"]] == "auto" && !length(fml_parsed[["fe"]]) &&
+    !is.null(registered_table) &&
+    any_continuous_vars(data, fml_parsed[["xvars"]], conn, from_statement)
   weights_display = weights
 
   # Give model variables SQL-safe names (see safe_source()) and re-parse;
@@ -473,24 +476,33 @@ process_dbreg_inputs = function(inputs) {
 
 #' Heuristic: does any regressor look continuous?
 #'
-#' Only checkable for in-memory `data`; returns `FALSE` otherwise. Used by
-#' the `"auto"` strategy to steer away from `"compress"`.
+#' Only checkable for in-memory `data` registered with DuckDB; callers skip it
+#' otherwise. Used by the `"auto"` strategy to steer away from `"compress"`.
+#' Distinct values are counted in the database, stopping as soon as the
+#' threshold is exceeded.
 #' @keywords internal
-any_continuous_vars = function(data, vars) {
+any_continuous_vars = function(data, vars, conn, from_statement) {
   if (is.null(data)) {
     return(FALSE)
   }
   is_continuous = function(v) {
     xv = data[[v]]
-    if (is.factor(xv) || is.character(xv) || is.logical(xv) || is.integer(xv)) {
+    if (!is.numeric(xv) || is.integer(xv)) {
       return(FALSE)
     }
-    if (is.numeric(xv)) {
-      return(length(unique(xv)) > min(50, 0.2 * length(xv)))
-    }
-    FALSE
+    thr = min(50, 0.2 * length(xv))
+    sql = glue_sql(
+      "SELECT COUNT(*) AS k FROM (SELECT DISTINCT {`v`} {DBI::SQL(from_statement)} LIMIT {floor(thr) + 1}) t",
+      .con = conn
+    )
+    dbGetQuery(conn, sql)[["k"]] > thr
   }
-  any(vapply(vars, is_continuous, logical(1)))
+  for (v in vars) {
+    if (is_continuous(v)) {
+      return(TRUE)
+    }
+  }
+  FALSE
 }
 
 #' Validate or default the `compress_ratio` threshold

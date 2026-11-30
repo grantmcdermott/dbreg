@@ -37,6 +37,13 @@ Authors@R:
       famil = "Klimowicz",
       email = "wojtekklimowicz96@gmail.com",
       role = c("ctb")
+    ),
+    person(
+      given = "Vincent",
+      family = "Arel-Bundock",
+      role = "ctb",
+      email = "vincent.arel-bundock@umontreal.ca",
+      comment = c(ORCID = "0000-0003-1995-6531")
     )
   )
 Description: Leverages database backends to run regressions on very large
@@ -47,7 +54,7 @@ Description: Leverages database backends to run regressions on very large
   computed from sufficient statistics.
 Imports:
   DBI,
-  duckdb,
+  duckdb (>= 2.0.0),
   Formula,
   generics,
   glue,
@@ -58,11 +65,13 @@ Imports:
   utils
 Suggests:
   binsreg,
+  data.table,
   here,
   fixest (>= 0.13.0),
   knitr,
   quarto,
   RSQLite,
+  tibble,
   tinytest
 Enhances:
   dbplyr

@@ -190,8 +190,9 @@ setup_db_connection = function(conn, table, data, path, caller = "dbreg") {
     if (!inherits(data, "data.frame")) {
       stop("`data` must be data.frame.")
     }
-    # Coerce to base data.frame (handles tibbles, data.tables, etc.)
-    data = as.data.frame(data)
+    # Coerce to base data.frame without copying columns (as.data.frame() deep
+    # copies data.tables, and duckdb_register() calls it on anything else)
+    data = structure(as.list(data), row.names = .set_row_names(nrow(data)), class = "data.frame")
     # Register with DuckDB (requires DuckDB connection)
     if (!is_duckdb) {
       stop("In-memory data frames are only supported with DuckDB connections. ",
