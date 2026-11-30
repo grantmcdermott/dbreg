@@ -17,7 +17,9 @@ build_demean_frame(inputs, x_sql, x_names, tag = "dbreg")
 Sweeps out the fixed effects from the outcome and regressors, producing
 `<var>_tilde` columns in a `demeaned` CTE. One FE and balanced, unweighted
 two-way panels are demeaned analytically in SQL. Otherwise (3+ FE, or two
-FE that are weighted or unbalanced) alternating projections are run into a
-temp table, which `cleanup()` drops.
+FE that are weighted or unbalanced) the FE are solved directly from
+sufficient statistics ([build_fe_solver_frame()]), or by alternating
+projections (see `dbreg.ap_solver` in [dbreg-options]), into temp tables
+that `cleanup()` drops.
 }
 \keyword{internal}

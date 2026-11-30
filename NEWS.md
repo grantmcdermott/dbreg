@@ -40,8 +40,9 @@ New features
 
 - Faster multi-way fixed effects with `strategy = "demean"` on DuckDB: a
   direct solver replaces alternating projections, which were slow or failed
-  to converge on poorly connected FE. Opt out with
-  `options(dbreg.ap_solver = "iterative")`.
+  to converge on poorly connected FE. On well-connected FE, which are quick
+  to solve either way, alternating projections can still be 2-3x faster. Opt
+  out with `options(dbreg.ap_solver = "iterative")`. (#89)
 - `dbbinsreg()` is much faster and lighter on memory for unconstrained
   binscatters (`smooth = 0`, the default). Bin assignment, bin geometry and
   the regression now all run in the database, and only aggregates return to

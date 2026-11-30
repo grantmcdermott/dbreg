@@ -20,6 +20,15 @@
 #' workers who rarely change firms). Alternating projections remain the
 #' fallback.
 #'
+#' On well-connected FE, such as random assignment or products sold in most
+#' stores, alternating projections converge in a few cycles and can be 2-3x
+#' faster than the direct solver. But both are fast in these "dense" cases,
+#' taking about a second on 5M rows. On poorly connected FE, such as workers
+#' who rarely change firms or many FE levels observed only once, the direct
+#' solver is typically 50-100x faster and alternating projections may not
+#' converge at all. Since the potential loss is small and the potential gain
+#' is large, the direct solver is the default.
+#'
 #' - `dbreg.ap_solver`: `"auto"` (default) uses the direct solver on DuckDB
 #'   and alternating projections elsewhere, or when the direct solver fails.
 #'   `"moments"` uses the direct solver on any backend (an error if it
