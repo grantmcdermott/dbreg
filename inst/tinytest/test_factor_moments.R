@@ -83,4 +83,30 @@ for (drop in c(TRUE, FALSE)) {
   expect_equal(vcov(a), vcov(b), tolerance = tol, info = paste("missings", drop))
 }
 
+# The cap counts every column of the table of cells: y ~ x1 + g has 6
+# possible cells (5 levels or missing) of 14 values (7 columns, a count and 6
+# sums), 84 in all; counting the columns alone (5 x 7 = 35) would pass 50
+options(dbreg.factor_moments_max = 50)
+expect_false(by_cells(y ~ x1 + g), info = "cap counts the count and sums columns")
+options(dbreg.factor_moments_max = 100)
+expect_true(by_cells(y ~ x1 + g))
+# 0 turns the cells off, even with a factor that has no level
+options(dbreg.factor_moments_max = 0)
+dn = transform(d, h = NA_character_)
+expect_false(grepl("GROUP BY", dbreg(y ~ x1 + h, data = dn, strategy = "moments", sql_only = TRUE, drop_missings = FALSE)), info = "0 turns cells off")
+options(dbreg.factor_moments_max = NULL)
+
+# A moment without any observation stays missing, as in the row-wise sums
+dn = transform(d, y = NA_real_)
+expect_true(all(is.na(coef(dbreg(y ~ x1 + g, data = dn, strategy = "moments", drop_missings = FALSE)))), info = "all-missing outcome")
+
+# strategy = "auto": compress_nmax, a limit on the rows fetched, is checked
+# with an exact count near it (the DuckDB estimate is approximate)
+set.seed(9)
+dk = expand.grid(g1 = letters[1:10], g2 = sprintf("L%03d", 1:100), stringsAsFactors = FALSE) # 1000 cells
+dk = dk[rep(seq_len(nrow(dk)), 20), ]
+dk$y = rnorm(nrow(dk))
+expect_equal(dbreg(y ~ g1 + g2, data = dk, compress_ratio = 1, compress_nmax = 1000)[["strategy"]], "compress", info = "compress_nmax met exactly")
+expect_equal(dbreg(y ~ g1 + g2, data = dk, compress_ratio = 1, compress_nmax = 999)[["strategy"]], "moments", info = "compress_nmax exceeded by one cell")
+
 options(op)

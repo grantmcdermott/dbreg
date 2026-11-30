@@ -217,7 +217,8 @@ frame_moments_sql = function(frame, y, x, conn) {
 #'   aggregated by cells: no categorical variable, `data_only`, a variable
 #'   that is both categorical and numeric (`i(f) + f`), or a table of cells
 #'   that could exceed `getOption("dbreg.factor_moments_max", 5e7)` values
-#'   (the product of the numbers of levels, times the number of columns).
+#'   (at most one cell per combination of levels or missing values, times
+#'   the columns of the query; `0` turns the cells off).
 #' @keywords internal
 factor_moments_plan = function(sql_design, inputs) {
   env2env(inputs, environment(), c("yvar", "conn", "intercept", "data_only"))
@@ -227,19 +228,25 @@ factor_moments_plan = function(sql_design, inputs) {
   cols = c(if (const) "(Intercept)", sql_design[["aliases"]], yvar)
   exprs = c(if (const) "1.0", sql_design[["select_exprs"]], yvar)
   num = c(if (const) list(NULL), sql_design[["numeric_vars"]], list(yvar))
+  # SQL of the numeric part of each column
+  num_sql = vapply(num, function(v) {
+    if (length(v)) paste(sql_cast_double(sort(v), conn), collapse = " * ") else "1.0"
+  }, character(1))
+  # Values in the table of cells: per cell, the value of each column, the
+  # count and the sums over pairs of distinct numeric parts
+  q = length(unique(num_sql))
+  size = prod(lengths(levels) + 1) * (length(cols) + 1 + q * (q + 1) / 2)
+  max_size = getOption("dbreg.factor_moments_max", 5e7)
   if (
     !length(levels) || isTRUE(data_only) || any(names(levels) %in% unlist(num)) ||
-      prod(lengths(levels)) * length(cols) > getOption("dbreg.factor_moments_max", 5e7)
+      !(max_size > 0) || size > max_size
   ) {
     return(NULL)
   }
   list(
     cols = cols,
     exprs = stats::setNames(exprs, cols),
-    # SQL of the numeric part of each column
-    num_sql = vapply(num, function(v) {
-      if (length(v)) paste(sql_cast_double(sort(v), conn), collapse = " * ") else "1.0"
-    }, character(1)),
+    num_sql = num_sql,
     group_vars = names(levels),
     num_vars = unique(unlist(num))
   )
@@ -285,7 +292,9 @@ factor_cross_moments = function(plan, cells) {
   for (a in seq_along(C)) {
     for (b in seq_along(C)) {
       M = as.numeric(cells[[sprintf("dbreg_m%d_%d", min(a, b), max(a, b))]]) # (BIGINT may come back as integer64)
-      M[is.na(M)] = 0 # (a sum without any non-missing value)
+      # A cell without any non-missing product adds nothing; a moment without
+      # any at all is missing, as the row-wise SUM() is
+      if (!all(is.na(M))) M[is.na(M)] = 0
       S[key == a, key == b] = as.matrix(Matrix::crossprod(C[[a]], Matrix::Diagonal(x = M) %*% C[[b]]))
     }
   }

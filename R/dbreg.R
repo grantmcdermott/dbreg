@@ -119,7 +119,11 @@
 #' 2. `"moments"`: computes sufficient statistics (\eqn{X'X, X'y}) directly via
 #'    SQL aggregation, returning a single-row result. This solves the standard
 #'    OLS normal equations \eqn{\hat{\beta} = (X'X)^{-1}X'y}. Limited to cases
-#'    without FE.
+#'    without FE. With factor regressors (or `i()` terms), the query instead
+#'    returns one row per factor cell, with the sums of the numeric
+#'    cross-products within the cell, from which X'X is assembled (see
+#'    `dbreg.factor_moments_max` in [dbreg-options]); `data_only = TRUE` keeps
+#'    the single-row result.
 #' 3. `"demean"` (alias `"within"`): subtracts group-level means from both Y and
 #'    X before computing sufficient statistics (per the `"moments"` strategy).
 #'    For example, given unit \eqn{i} and time \eqn{t} FE, we apply double
@@ -918,6 +922,10 @@ choose_strategy = function(inputs) {
       ))
       total_n = as.numeric(res[["n"]])
       n_groups_total = as.numeric(res[["g"]])
+      # (counted exactly near compress_nmax, a limit on the rows fetched)
+      if (abs(n_groups_total - compress_nmax) <= 0.1 * compress_nmax) {
+        n_groups_total = tryCatch(count_distinct_tuples(key_cols), error = function(e) NA_integer_)
+      }
     } else {
       # Total rows (safe: COUNT(*) is supported pretty much everywhere)
       total_n = dbGetQuery(conn, glue(
