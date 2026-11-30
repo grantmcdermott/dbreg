@@ -14,6 +14,11 @@ Bug fixes
   values that is constant within a fixed effect.
 - With `strategy = "moments"`, regressors dropped because of collinearity are
   now reported in `collin.var` and printed, as with the other strategies.
+- `dbivreg()` with fixed effects now drops exogenous regressors and
+  instruments absorbed by the fixed effects (listed in `collin.var`), as
+  `fixest` does. Previously an exactly absorbed one stopped the fit with
+  "Instrument matrix is rank deficient", and one demeaned to rounding noise
+  was kept with a meaningless estimate.
 - `dbbinsreg()` quantile bins (`binspos = "qs"`) are now defined by value
   rather than with SQL `NTILE()`, which numbered rows and so split tied `x`
   values across bins depending on the backend's row order. Breaks are exact

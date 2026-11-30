@@ -60,3 +60,19 @@ m = dbreg(y ~ x1 + xc | f1, data = d, strategy = "demean", weights = "w")
 fx = suppressMessages(feols(y ~ x1 + xc | f1, d, weights = ~w, fixef.rm = "none"))
 expect_equal(m[["collin.var"]], "xc", info = "absorbed regressor dropped with weights")
 expect_equal(coef(m), coef(fx), tolerance = 1e-7)
+
+# dbivreg(): absorbed exogenous regressors and instruments are dropped, as by
+# fixest (exactly absorbed ones used to make the instrument matrix singular)
+d$z = rnorm(n)
+d$dd = d$z + rnorm(n)
+d$yiv = d$x1 + d$dd + rnorm(n)
+d$xk = d$f1 %% 5 # integer, constant within f1: demeaned to exact zeros
+d$zc = 0.1 * (d$f1 %% 3) + 0.7
+for (fml in list(yiv ~ x1 + xk | f1 | dd ~ z, yiv ~ x1 + xc | f1 + f2 | dd ~ z, yiv ~ x1 | f1 | dd ~ z + zc)) {
+  m = dbivreg(fml, data = d)
+  fx = suppressMessages(feols(fml, d, fixef.rm = "none"))
+  info = paste(deparse(fml), collapse = "")
+  expect_equal(m[["collin.var"]], fx[["collin.var"]], info = paste(info, "collin.var"))
+  expect_equal(unname(coef(m)[c("x1", "dd")]), unname(coef(fx)[c("x1", "fit_dd")]), tolerance = 1e-7, info = paste(info, "coef"))
+  expect_equal(unname(sqrt(diag(vcov(m)))[1:2]), unname(sqrt(diag(vcov(fx)))[c(2, 1)]), tolerance = 1e-6, info = paste(info, "se"))
+}
