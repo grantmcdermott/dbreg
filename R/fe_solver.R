@@ -105,8 +105,16 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
   # under the regressor's alias, which carries the same values)
   create_temp_table_as(conn, base, paste0("SELECT ", paste(base_select, collapse = ", "), " ", from_statement), backend)
 
+  # Center Z at its weighted means, so that large constant offsets don't swamp
+  # the residual scale of the solve (FE absorb constants: E is unchanged)
+  mu = as.numeric(q(paste0(
+    "SELECT ", paste(sprintf("SUM(dbreg_fes_w * %s) / SUM(dbreg_fes_w) AS m%d", zc, j), collapse = ", "),
+    " FROM ", base, " WHERE dbreg_fes_w > 0"
+  ))[1, ])
+  zcm = sprintf("(%s - %.17g)", zc, mu)
+
   # Weights and sums of Z per level of each FE (levels with positive weight)
-  sums = paste(sprintf("SUM(dbreg_fes_w * %s) AS s%d", zc, j), collapse = ", ")
+  sums = paste(sprintf("SUM(dbreg_fes_w * %s) AS s%d", zcm, j), collapse = ", ")
   lev = vapply(seq_along(fe), function(k) {
     tb = tmp(sprintf("lev%d", k))
     create_temp_table_as(conn, tb, paste0(
@@ -232,8 +240,8 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
   # weight have no value: 0, as in fixest)
   alias = sprintf("f%d", seq_along(vals))
   tilde = sprintf(
-    "(b.%s - %s) AS %s_tilde",
-    zc, vapply(j, function(jj) paste(sprintf("COALESCE(%s.g%d, 0)", alias, jj), collapse = " - "), character(1)), vars
+    "(b.%s - %.17g - %s) AS %s_tilde",
+    zc, mu, vapply(j, function(jj) paste(sprintf("COALESCE(%s.g%d, 0)", alias, jj), collapse = " - "), character(1)), vars
   )
   joins = sprintf("LEFT JOIN %s %s ON b.%s = %s.key", vals, alias, fe[c(big, others)], alias)
   ok = TRUE

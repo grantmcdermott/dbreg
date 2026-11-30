@@ -77,6 +77,18 @@ fit = dbreg(y ~ x1 + x2 + zi | fe1 + fe2, data = dat, strategy = "demean")
 ref = feols(y ~ x1 + x2 | fe1 + fe2, dat, fixef.rm = "none", ssc = ssc_full, vcov = "iid")
 expect_equal(coef(fit)[c("x1", "x2")], coef(ref), tolerance = tol, info = "regressor absorbed by FE 1")
 
+# Invariant to large constant offsets (FE absorb them): without centering, the
+# offset swamps the residual scale and the solve stops early
+off = dat
+off$y = off$y + 1e10
+off$x1 = off$x1 + 1e10
+for (fml in list(y ~ x1 | fe1 + fe2, y ~ x1 | fe1 + fe2 + fe3)) {
+  expect_equal(
+    coef(dbreg(fml, data = off, strategy = "demean")), coef(dbreg(fml, data = dat, strategy = "demean")),
+    tolerance = 1e-7, info = paste("offset invariance:", format(fml))
+  )
+}
+
 ## Hard graphs ----
 # Weak mobility: workers who rarely change firms, plus years (3 FE). fixest's
 # default fixef.tol = 1e-6 leaves errors near 1e-7 in its robust SEs on such
