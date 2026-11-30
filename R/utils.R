@@ -43,22 +43,70 @@ gen_coeftable = function(betahat, vcov_mat, df_residual) {
   cbind(estimate = coefs, std.error = ses, statistic = tstats, p.value = pvals)
 }
 
+#' Linearly independent columns of a cross-product matrix
+#'
+#' A Cholesky factorization of `A` that drops, in order, each column whose sum
+#' of squares left after regressing it on the columns kept before it is at
+#' most `tol` times its own (1 - R^2 <= `tol`). Of collinear columns, the later
+#' ones are dropped, as in [lm()]. Columns are factored in blocks, with matrix
+#' products (fast with an optimized BLAS); a block in which a column is
+#' dropped is factored column by column.
+#'
+#' @param A Symmetric positive semi-definite matrix, e.g. X'X.
+#' @param tol Tolerance.
+#' @param block Columns per block.
+#' @return Indices of the kept columns.
+#' @keywords internal
+independent_columns = function(A, tol = 1e-10, block = 256L) {
+  A = as.matrix(A)
+  d = diag(A)
+  keep = integer(0)
+  R = matrix(0, ncol(A), ncol(A)) # Cholesky factor of A[keep, keep], in its leading block
+  for (b0 in seq(1L, ncol(A), by = block)) {
+    j = b0:min(b0 + block - 1L, ncol(A))
+    m = length(keep)
+    L = if (m) backsolve(R, A[keep, j, drop = FALSE], k = m, transpose = TRUE) else matrix(0, 0L, length(j))
+    B = A[j, j, drop = FALSE] - crossprod(L) # block of the Schur complement
+    Rb = tryCatch(chol(B), error = function(e) NULL)
+    ok = !is.null(Rb) && all(diag(Rb)^2 > tol * d[j])
+    if (ok) {
+      ok = rep(TRUE, length(j))
+    } else {
+      # Column by column: each pivot is the sum of squares left in that column
+      Bk = B
+      ok = logical(length(j))
+      for (k in seq_along(j)) {
+        ok[k] = Bk[k, k] > tol * d[j[k]]
+        if (ok[k] && k < length(j)) {
+          r = (k + 1L):length(j)
+          Bk[r, r] = Bk[r, r] - tcrossprod(Bk[r, k]) / Bk[k, k]
+        }
+      }
+      if (!any(ok)) next
+      Rb = chol(B[ok, ok, drop = FALSE])
+    }
+    n = m + seq_len(sum(ok))
+    R[seq_len(m), n] = L[, ok, drop = FALSE]
+    R[n, n] = Rb
+    keep = c(keep, j[ok])
+  }
+  keep
+}
+
 #' Detect and handle collinearity in design matrix
-#' 
-#' Uses QR decomposition with pivoting to identify rank deficiency.
-#' Returns reduced XtX/Xty matrices and lists of kept/dropped variables.
-#' 
+#'
+#' Drops the regressors that are (nearly) collinear with the ones before them
+#' (see [independent_columns()]). Returns reduced XtX/Xty matrices and lists
+#' of kept/dropped variables.
+#'
 #' @keywords internal
 detect_collinearity = function(XtX, Xty, tol = 1e-10, verbose = FALSE) {
   p = ncol(XtX)
   var_names = colnames(XtX)
-  
-  qr_decomp = qr(XtX, tol = tol)
-  rank = qr_decomp[["rank"]]
-  
-  if (rank < p) {
-    keep_idx = qr_decomp[["pivot"]][seq_len(rank)]
-    drop_idx = qr_decomp[["pivot"]][(rank + 1):p]
+  keep_idx = independent_columns(XtX, tol)
+
+  if (length(keep_idx) < p) {
+    drop_idx = setdiff(seq_len(p), keep_idx)
     drop_names = var_names[drop_idx]
     keep_names = var_names[keep_idx]
     

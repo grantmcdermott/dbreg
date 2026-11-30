@@ -52,6 +52,29 @@ build_base_frame = function(inputs, x_sql, x_names) {
   )
 }
 
+#' Sums of squares of the regressors around their means
+#'
+#' Before any demeaning, for telling the regressors absorbed by the fixed
+#' effects (demeaned to rounding noise) from regressors with little variation:
+#' the demeaned moments alone can't (see [execute_demean_strategy()]).
+#'
+#' @inheritParams build_base_frame
+#' @return Named numeric, weighted by the regression weights.
+#' @keywords internal
+centered_ss = function(inputs, x_sql, x_names) {
+  frame = build_base_frame(inputs, x_sql, x_names)
+  w = if (is.null(frame[["weights_expr"]])) "1.0" else frame[["weights_expr"]]
+  x = sql_cast_double(x_names, inputs[["conn"]])
+  k = seq_along(x)
+  sql = paste0(
+    frame[["cte_sql"]], ",\nmeans AS (SELECT ",
+    paste(sprintf("SUM(%s * %s) / SUM(%s) AS m%d", w, x, w, k), collapse = ", "), " FROM base)\n",
+    "SELECT ", paste(sprintf("SUM(%s * (%s - m%d) * (%s - m%d)) AS ss%d", w, x, k, x, k, k), collapse = ", "),
+    " FROM base CROSS JOIN means"
+  )
+  stats::setNames(as.numeric(dbGetQuery(inputs[["conn"]], sql)[1, ]), x_names)
+}
+
 #' Demeaned (within) estimation frame
 #'
 #' Sweeps out the fixed effects from the outcome and regressors, producing

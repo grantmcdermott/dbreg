@@ -141,10 +141,17 @@ execute_demean_strategy = function(inputs) {
   }, integer(1))
 
   S = cross_moments(demean_df, xvar_names, yvar, intercept = FALSE)
-  fit = fit_ols(S, yvar, xvar_names, drop_collinear = TRUE, verbose = verbose)
+  # Regressors absorbed by the fixed effects are demeaned to rounding noise
+  # (exact zeros only when the means are exact), which detect_collinearity()
+  # can't tell from a small regressor: compare to the variation before demeaning
+  absorbed = xvar_names[diag(S)[xvar_names] <= 1e-10 * centered_ss(inputs, xvars_sql, xvar_names)]
+  if (verbose && length(absorbed)) {
+    message(sprintf("[dbreg] %d variable(s) absorbed by the fixed effects: %s", length(absorbed), paste(absorbed, collapse = ", ")))
+  }
+  fit = fit_ols(S, yvar, setdiff(xvar_names, absorbed), drop_collinear = TRUE, verbose = verbose)
   betahat = fit[["coef"]]
   xvar_names_kept = fit[["x"]]
-  collin_vars = fit[["dropped"]]
+  collin_vars = intersect(xvar_names, c(absorbed, fit[["dropped"]]))
   p_kept = length(xvar_names_kept)
   rss = fit[["rss"]]
   n_fe = length(fe)
