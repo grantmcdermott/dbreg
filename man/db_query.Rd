@@ -14,10 +14,10 @@ db_query(conn, sql, keys = character())
 \item{keys}{Columns to preserve for grouping and matching.}
 }
 \description{
-Drivers return BIGINT (e.g. counts) as bit64 `integer64`: RPostgres, odbc
-(SQL Server, Spark/Databricks) and DuckDB with `bigint = "integer64"`.
+Drivers return BIGINT (e.g. counts) as bit64 \code{integer64}: RPostgres, odbc
+(SQL Server, Spark/Databricks) and DuckDB with \code{bigint = "integer64"}.
 Arithmetic that mixes a double with an integer64 truncates the double
-(`2502.9 / n` is `2502 / n`) and `pt()`/`qt()` return nonsense for an
+(\code{2502.9 / n} is \code{2502 / n}) and \code{pt()}/\code{qt()} return nonsense for an
 integer64 df, so results are converted on the way in. Doubles hold
 integers exactly up to 2^53.
 }

@@ -92,5 +92,4 @@
 #' op = options(dbreg.ap_tol = 1e-8)
 #' options(op)
 #' @name dbreg-options
-#' @md
 NULL

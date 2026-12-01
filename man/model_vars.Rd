@@ -7,7 +7,7 @@
 model_vars(x)
 }
 \description{
-Like [all.vars()], but only the variable arguments of `i()` terms count
-(not, e.g., a `ref` value held in a variable).
+Like \code{\link[=all.vars]{all.vars()}}, but only the variable arguments of \code{i()} terms count
+(not, e.g., a \code{ref} value held in a variable).
 }
 \keyword{internal}

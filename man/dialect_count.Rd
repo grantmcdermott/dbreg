@@ -7,21 +7,21 @@
 dialect_count(backend, expr = "*", distinct = FALSE, alias = NULL)
 }
 \arguments{
-\item{backend}{Backend name from [detect_backend()], or a connection.}
+\item{backend}{Backend name from \code{\link[=detect_backend]{detect_backend()}}, or a connection.}
 
-\item{expr}{Expression to count (default `"*"`).}
+\item{expr}{Expression to count (default \code{"*"}).}
 
-\item{distinct}{Logical; if `TRUE`, count distinct values.}
+\item{distinct}{Logical; if \code{TRUE}, count distinct values.}
 
 \item{alias}{Optional column alias.}
 }
 \value{
-SQL expression, e.g. `"COUNT(*)"` or `"COUNT(*) AS n"`.
+SQL expression, e.g. \code{"COUNT(*)"} or \code{"COUNT(*) AS n"}.
 }
 \description{
-`COUNT_BIG` on SQL Server, where `COUNT` is a 32-bit `INT` that overflows
-on large tables, and `COUNT` elsewhere, which already returns a 64-bit
-integer (and `CAST(... AS BIGINT)` is invalid on MySQL). [db_query()] reads
+\code{COUNT_BIG} on SQL Server, where \code{COUNT} is a 32-bit \code{INT} that overflows
+on large tables, and \code{COUNT} elsewhere, which already returns a 64-bit
+integer (and \verb{CAST(... AS BIGINT)} is invalid on MySQL). \code{\link[=db_query]{db_query()}} reads
 64-bit results as doubles.
 }
 \keyword{internal}

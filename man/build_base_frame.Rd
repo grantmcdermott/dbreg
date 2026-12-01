@@ -12,7 +12,7 @@ build_base_frame(inputs, x_sql, x_names)
 \item{x_sql, x_names}{SQL expressions and column names for the regressors.}
 }
 \description{
-Selects the outcome, regressors (aliased to `x_names`), weights and cluster
-columns into a `base` CTE.
+Selects the outcome, regressors (aliased to \code{x_names}), weights and cluster
+columns into a \code{base} CTE.
 }
 \keyword{internal}

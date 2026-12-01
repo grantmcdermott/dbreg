@@ -7,9 +7,9 @@
 dbivreg_parse_formula(fml)
 }
 \description{
-Walks the call tree. Since `~` is left-associative, `y ~ x | fe | d ~ z`
-parses as `(y ~ x | fe | d) ~ z`: the outer right-hand side holds the
-instruments, and the inner right-hand side splits on top-level `|` into
+Walks the call tree. Since \code{~} is left-associative, \code{y ~ x | fe | d ~ z}
+parses as \code{(y ~ x | fe | d) ~ z}: the outer right-hand side holds the
+instruments, and the inner right-hand side splits on top-level \code{|} into
 the exogenous, (optional) fixed-effects and endogenous blocks.
 }
 \keyword{internal}

@@ -7,15 +7,15 @@
 check_simple_terms(term_labels, what = "regressors", allow_interactions = TRUE)
 }
 \arguments{
-\item{term_labels}{Term labels, e.g. from `attr(terms(f), "term.labels")`.}
+\item{term_labels}{Term labels, e.g. from \code{attr(terms(f), "term.labels")}.}
 
 \item{what}{Label for the error message.}
 
-\item{allow_interactions}{Logical. Allow `a:b` terms.}
+\item{allow_interactions}{Logical. Allow \code{a:b} terms.}
 }
 \description{
-Terms must be plain variables, interactions of them (`a:b`) or (where
-interactions are allowed) `i()` terms. Anything else, e.g. `log(x)`, `I(x^2)` or `factor(x)`, would otherwise be silently
-reduced to its underlying variable by `all.vars()`.
+Terms must be plain variables, interactions of them (\code{a:b}) or (where
+interactions are allowed) \code{i()} terms. Anything else, e.g. \code{log(x)}, \code{I(x^2)} or \code{factor(x)}, would otherwise be silently
+reduced to its underlying variable by \code{all.vars()}.
 }
 \keyword{internal}
