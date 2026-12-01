@@ -37,6 +37,10 @@
 #'   - `factor_levels`: list of factor levels by variable (for reference)
 #'   - `i_columns`: data frame mapping each `i()` column `alias` to its factor
 #'     `var`, `level` and interacted variable `by` (`NA` if none)
+#'   - `numeric_vars`: list with, for each column, the numeric variables it
+#'     is a multiple of (none for a dummy). Every column is a function of the
+#'     categorical variables (those in `factor_levels`) times the product of
+#'     these (see [factor_moments_plan()]).
 #' @importFrom stats terms
 #' @export
 #' @examples
@@ -71,7 +75,7 @@ sql_model_matrix = function(
     return(list(
       select_exprs = character(), col_names = character(), aliases = character(),
       factor_levels = list(), level_aliases = data.frame(alias = character(), var = character(), level = character()),
-      i_columns = empty_i_columns()
+      i_columns = empty_i_columns(), numeric_vars = list()
     ))
   }
   env = environment(formula)
@@ -98,7 +102,7 @@ sql_model_matrix = function(
   level_aliases = do.call(rbind, c(list(data.frame(alias = character(), var = character(), level = character())), level_aliases))
   col_info[["level_aliases"]] = level_aliases
 
-  result = list(select_exprs = character(), col_names = character(), aliases = character())
+  result = list(select_exprs = character(), col_names = character(), aliases = character(), numeric_vars = list())
   
   # Without an intercept, the first factor main effect (incl. a plain i(f))
   # keeps all its levels
@@ -128,6 +132,10 @@ sql_model_matrix = function(
     result[["select_exprs"]] = c(result[["select_exprs"]], expanded[["sql"]])
     result[["col_names"]] = c(result[["col_names"]], expanded[["name"]])
     result[["aliases"]] = c(result[["aliases"]], expanded[["alias"]])
+    # Every column of a term is multiplied by the term's numeric variables
+    num = if (is.null(i_specs[[k]])) term_vars[[k]] else i_specs[[k]][["var"]]
+    num = num[vapply(num, function(v) identical(col_info[["types"]][[v]], "numeric"), logical(1))]
+    result[["numeric_vars"]] = c(result[["numeric_vars"]], rep(list(num), length(expanded[["sql"]])))
   }
   
   result[["factor_levels"]] = col_info[["levels"]]

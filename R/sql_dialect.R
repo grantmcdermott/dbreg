@@ -232,6 +232,21 @@ dialect_count = function(backend, expr = "*", distinct = FALSE, alias = NULL) {
   if (is.null(alias)) out else paste(out, "AS", alias)
 }
 
+#' Approximate count of distinct tuples
+#'
+#' DuckDB's `approx_count_distinct()` over a hash of the columns: HyperLogLog,
+#' within a few percent, in one scan and without the hash table of an exact
+#' count. `NULL` on backends without one (count exactly instead).
+#' @param backend Backend name from [detect_backend()], or a connection.
+#' @param cols Column names.
+#' @return SQL expression, or `NULL`.
+#' @keywords internal
+dialect_approx_count_distinct = function(backend, cols) {
+  if (dialect_backend(backend) == "duckdb") {
+    sprintf("approx_count_distinct(hash(%s))", paste(cols, collapse = ", "))
+  }
+}
+
 #' Random number expression
 #' @param backend Backend name from [detect_backend()], or a connection.
 #' @return SQL expression for a random value (e.g. `"RANDOM()"`, `"NEWID()"`).

@@ -15,6 +15,21 @@ e.g. \code{options(dbreg.verbose = TRUE)}.
 }
 }
 
+\section{Factor regressors}{
+
+Without fixed effects, the \code{"moments"} strategy aggregates cross-moments
+within factor cells when the regressors include factors or \code{i()} terms,
+rather than expanding every dummy row by row.
+\itemize{
+\item \code{dbreg.factor_moments_max}: Largest number of values in the table of
+cells read into R: at most one cell per combination of the factors'
+levels (or missing values), times the columns of that table (one per
+regressor, plus a count and the sums of the numeric cross-products).
+Larger designs are expanded row by row. Default \code{5e7}; \code{0} always expands
+row by row.
+}
+}
+
 \section{Direct fixed effects solver}{
 
 When the \code{"demean"} strategy can't demean analytically (unbalanced or

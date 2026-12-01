@@ -119,7 +119,11 @@
 #' 2. `"moments"`: computes sufficient statistics (\eqn{X'X, X'y}) directly via
 #'    SQL aggregation, returning a single-row result. This solves the standard
 #'    OLS normal equations \eqn{\hat{\beta} = (X'X)^{-1}X'y}. Limited to cases
-#'    without FE.
+#'    without FE. With factor regressors (or `i()` terms), the query instead
+#'    returns one row per factor cell, with the sums of the numeric
+#'    cross-products within the cell, from which X'X is assembled (see
+#'    `dbreg.factor_moments_max` in [dbreg-options]); `data_only = TRUE` keeps
+#'    the single-row result.
 #' 3. `"demean"` (alias `"within"`): subtracts group-level means from both Y and
 #'    X before computing sufficient statistics (per the `"moments"` strategy).
 #'    For example, given unit \eqn{i} and time \eqn{t} FE, we apply double
@@ -909,12 +913,6 @@ choose_strategy = function(inputs) {
       return(1)
     }
 
-    # Total rows
-    total_sql = glue(
-      "SELECT {dialect_count(conn, alias = 'n')} FROM (SELECT * {from_statement}) t"
-    )
-    total_n = db_query(conn, total_sql)[["n"]]
-
     # Helper to count distinct tuples (works for single or multi-column)
     count_distinct_tuples = function(cols) {
       cols_expr = paste(cols, collapse = ", ")
@@ -925,20 +923,47 @@ choose_strategy = function(inputs) {
       db_query(conn, sql)[["g"]]
     }
 
-    if (length(fe)) {
-      # count unique FE groups (may be single or multi-column)
+    approx_distinct = dialect_approx_count_distinct(conn, key_cols)
+    if (!is.null(approx_distinct)) {
+      # Rows and distinct tuples in one scan, the latter approximate (within
+      # a few percent: enough for the thresholds)
+      cols_expr = paste(key_cols, collapse = ", ")
+      res = db_query(conn, glue(
+        "SELECT {dialect_count(conn, alias = 'n')}, {approx_distinct} AS g ",
+        "FROM (SELECT {cols_expr} {from_statement}) t"
+      ))
+      total_n = res[["n"]]
+      n_groups_total = res[["g"]]
+      # Counted exactly near either threshold. The estimate was within 6% in
+      # tests, so one below half of compress_nmax (a limit on the rows
+      # fetched) is safe, and one above twice the limit only rules out
+      # "compress" whatever the ratio. Within 10% of compress_ratio the
+      # estimate could flip the decision, so that band is counted exactly too
+      within_nmax = n_groups_total <= 2 * compress_nmax
+      near_nmax = within_nmax && n_groups_total >= compress_nmax / 2
+      near_ratio = within_nmax &&
+        abs(n_groups_total / max(total_n, 1) - compress_ratio) <= 0.1 * compress_ratio
+      if (near_nmax || near_ratio) {
+        n_groups_total = tryCatch(count_distinct_tuples(key_cols), error = function(e) NA_integer_)
+      }
+    } else {
+      total_n = db_query(conn, glue(
+        "SELECT {dialect_count(conn, alias = 'n')} FROM (SELECT * {from_statement}) t"
+      ))[["n"]]
+      # count unique keys over regressors + FEs (may be multi-column)
+      n_groups_total = tryCatch(
+        count_distinct_tuples(key_cols),
+        error = function(e) NA_integer_
+      )
+    }
+
+    # unique FE groups: only reported
+    n_groups_fe = NA_integer_
+    if (verbose && length(fe)) {
       n_groups_fe = tryCatch(count_distinct_tuples(fe), error = function(e) {
         NA_integer_
       })
-    } else {
-      n_groups_fe = NA_integer_
     }
-
-    # count unique keys over regressors + FEs (may be multi-column)
-    n_groups_total = tryCatch(
-      count_distinct_tuples(key_cols),
-      error = function(e) NA_integer_
-    )
 
     if (verbose) {
       data_msg = paste0(
@@ -973,14 +998,20 @@ choose_strategy = function(inputs) {
     if (verbose) {
       message(sprintf("[%s] Auto strategy:", tag))
     }
-    est_cr = tryCatch(estimate_compression(), error = function(e) {
+    # (without FE, continuous regressors mean "moments" whatever the
+    # compression, so it isn't estimated)
+    est_cr = if (length(fe) == 0 && any_continuous) {
       NA_real_
-    })
+    } else {
+      tryCatch(estimate_compression(), error = function(e) {
+        NA_real_
+      })
+    }
     comp_size = attr(est_cr, "comp_size")
     fail_compress_ratio = !is.na(est_cr) && est_cr > compress_ratio
     fail_compress_nmax = !is.na(est_cr) && comp_size > compress_nmax
 
-    if (verbose) {
+    if (verbose && !is.na(est_cr)) {
       compress_ratio_msg_sign = if (fail_compress_ratio) " exceeds " else " satisfies "
       message(paste0(
         "        - ",

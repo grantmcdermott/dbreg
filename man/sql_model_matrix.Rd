@@ -48,6 +48,10 @@ List with:
   - `factor_levels`: list of factor levels by variable (for reference)
   - `i_columns`: data frame mapping each `i()` column `alias` to its factor
     `var`, `level` and interacted variable `by` (`NA` if none)
+  - `numeric_vars`: list with, for each column, the numeric variables it
+    is a multiple of (none for a dummy). Every column is a function of the
+    categorical variables (those in `factor_levels`) times the product of
+    these (see [factor_moments_plan()]).
 }
 \description{
 Expands formula terms into SQL SELECT expressions, handling factor one-hot

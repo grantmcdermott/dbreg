@@ -8,6 +8,18 @@
 #' - `dbreg.verbose`: Default for the `verbose` argument of [dbreg()],
 #'   [dbivreg()] and [dbbinsreg()]. Default `FALSE`.
 #'
+#' @section Factor regressors:
+#' Without fixed effects, the `"moments"` strategy aggregates cross-moments
+#' within factor cells when the regressors include factors or `i()` terms,
+#' rather than expanding every dummy row by row.
+#'
+#' - `dbreg.factor_moments_max`: Largest number of values in the table of
+#'   cells read into R: at most one cell per combination of the factors'
+#'   levels (or missing values), times the columns of that table (one per
+#'   regressor, plus a count and the sums of the numeric cross-products).
+#'   Larger designs are expanded row by row. Default `5e7`; `0` always expands
+#'   row by row.
+#'
 #' @section Direct fixed effects solver:
 #' When the `"demean"` strategy can't demean analytically (unbalanced or
 #' weighted two-way FE, or three or more FE), [dbreg()] and [dbivreg()] solve

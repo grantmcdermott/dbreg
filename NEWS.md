@@ -71,6 +71,20 @@ New features
   is tested on DuckDB and Spark; elsewhere, an error in it falls back to
   alternating projections with a warning asking for a bug report. Opt out
   with `options(dbreg.ap_solver = "iterative")`. (#89)
+- The `"moments"` strategy is much faster with factor regressors, including
+  `i()` terms and interactions with factors. Instead of expanding every factor
+  into dummies and summing the products of every pair of dummies on every row,
+  it aggregates the numeric cross-products within factor cells in a single
+  `GROUP BY` and assembles X'X in R. Same results, up to rounding. On 2e7 rows,
+  `y ~ x1 + x2 + f` with a 50-level factor `f` went from 9 s to 0.4 s, and
+  `y ~ x1 * f` from 49 s to 0.2 s. HC1 standard errors use the same
+  aggregation. See `dbreg.factor_moments_max` in `?dbreg-options`. (#92)
+- `strategy = "auto"` decides faster: without fixed effects, continuous
+  regressors now go straight to `"moments"` without estimating the
+  compression; on DuckDB the compression is estimated in one scan with an
+  approximate distinct count; and the distinct fixed-effect groups are only
+  counted for `verbose` output. On 2e7 rows, this cut the overhead of the
+  decision from about 0.3 s to 0.07 s. (#92)
 - `dbbinsreg()` is much faster and lighter on memory for unconstrained
   binscatters (`smooth = 0`, the default). Bin assignment, bin geometry and
   the regression now all run in the database, and only aggregates return to
