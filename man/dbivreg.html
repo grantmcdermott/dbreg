@@ -332,7 +332,7 @@ ul.task-list li input[type="checkbox"] {
 <p><code>strategy = “demean”</code> for one or more absorbed fixed effects.</p>
 </li>
 </ul>
-<p>Multi-way fixed effects use exact alternating projections when there are more than two fixed effects, or when two-way fixed effects are unbalanced or weights are supplied.</p>
+<p>Multi-way fixed effects (more than two, or two that are unbalanced or weighted) are solved exactly from sufficient statistics, with alternating projections as a fallback (see dbreg-options).</p>
 </section>
 <section id="usage" class="level3">
 <h3 class="anchored" data-anchor-id="usage">Usage</h3>

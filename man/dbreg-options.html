@@ -339,6 +339,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul class="collapse">
   <li><a href="#description" id="toc-description" class="nav-link" data-scroll-target="#description">Description</a></li>
   <li><a href="#general" id="toc-general" class="nav-link" data-scroll-target="#general">General</a></li>
+  <li><a href="#direct-fixed-effects-solver" id="toc-direct-fixed-effects-solver" class="nav-link" data-scroll-target="#direct-fixed-effects-solver">Direct fixed effects solver</a></li>
   <li><a href="#alternating-projections" id="toc-alternating-projections" class="nav-link" data-scroll-target="#alternating-projections">Alternating projections</a></li>
   <li><a href="#examples" id="toc-examples" class="nav-link" data-scroll-target="#examples">Examples</a></li>
   </ul></li>
@@ -365,9 +366,31 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
 </ul>
 </section>
+<section id="direct-fixed-effects-solver" class="level3">
+<h3 class="anchored" data-anchor-id="direct-fixed-effects-solver">Direct fixed effects solver</h3>
+<p>When the <code>“demean”</code> strategy can’t demean analytically (unbalanced or weighted two-way FE, or three or more FE), <code>dbreg()</code> and <code>dbivreg()</code> solve the FE normal equations directly from sufficient statistics: sums within FE levels and crosstabs of the FE, computed in SQL. The FE with the most levels is eliminated in the database and only the system over the levels of the other FE is solved in R, by preconditioned conjugate gradients. The demeaned rows are then formed in SQL. There is no iteration over the rows, so the cost does not grow with how poorly the FE are connected (e.g. workers who rarely change firms). Alternating projections remain the fallback.</p>
+<p>On well-connected FE, such as random assignment or products sold in most stores, alternating projections converge in a few cycles and can be 2-3x faster than the direct solver. But both are fast in these "dense" cases, taking about a second on 5M rows. On poorly connected FE, such as workers who rarely change firms or many FE levels observed only once, the direct solver is typically 50-100x faster and alternating projections may not converge at all. Since the potential loss is small and the potential gain is large, the direct solver is the default.</p>
+<ul>
+<li>
+<p><code>dbreg.ap_solver</code>: <code>“auto”</code> (default) uses the direct solver on every backend, and alternating projections when it fails. It is tested on DuckDB and Spark; on other backends, an error in the direct solver (e.g.&nbsp;an unsupported SQL feature) falls back to alternating projections with a warning asking you to report it. <code>“moments”</code> uses the direct solver without the cap below (an error if it fails). <code>“iterative”</code> always uses alternating projections. The reduced system is solved by Jacobi-preconditioned conjugate gradients, applied without forming it until the work spent reaches the cost of forming it (at most twice the cost of the better choice), with a sparse Cholesky preconditioner as a last resort.</p>
+</li>
+<li>
+<p><code>dbreg.fe_max_crosstab</code>: Largest number of crosstab rows that <code>“auto”</code> reads into R from a backend other than DuckDB, where they travel over the network; above it, <code>“auto”</code> falls back to alternating projections. The crosstabs have one row per distinct pair of levels of the largest FE and another FE (three numbers), so in a panel they can approach the number of data rows times the number of other FE. Default <code>1e7</code>. This is higher than <code>compress_nmax</code> because the rows are narrow and the fallback is costlier. Raise it on a fast connection to a large machine.</p>
+</li>
+<li>
+<p><code>dbreg.fe_tol</code>: Relative residual at which the reduced system is solved. Default <code>1e-12</code>.</p>
+</li>
+<li>
+<p><code>dbreg.fe_max_iter</code>: Maximum conjugate gradient iterations. Default <code>5000</code>.</p>
+</li>
+<li>
+<p><code>dbreg.fe_max_residual</code>: Largest relative residual accepted before falling back to alternating projections. Default <code>1e-6</code>.</p>
+</li>
+</ul>
+</section>
 <section id="alternating-projections" class="level3">
 <h3 class="anchored" data-anchor-id="alternating-projections">Alternating projections</h3>
-<p>Alternating projections (AP) recover exact fixed effects when the <code>“demean”</code> strategy can’t demean analytically, e.g.&nbsp;for unbalanced or weighted two-way FE, or three or more FE. Used by <code>dbreg()</code> and <code>dbivreg()</code>.</p>
+<p>Alternating projections (AP) recover exact fixed effects when the <code>“demean”</code> strategy can’t demean analytically and the direct solver is not used (see above). Used by <code>dbreg()</code> and <code>dbivreg()</code>.</p>
 <ul>
 <li>
 <p><code>dbreg.ap_max_iter</code>: Maximum number of AP cycles. Default <code>100</code>.</p>
