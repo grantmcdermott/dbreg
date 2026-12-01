@@ -43,22 +43,77 @@ gen_coeftable = function(betahat, vcov_mat, df_residual) {
   cbind(estimate = coefs, std.error = ses, statistic = tstats, p.value = pvals)
 }
 
+#' Linearly independent columns of a cross-product matrix
+#'
+#' A Cholesky factorization of `A` that drops, in order, each column whose sum
+#' of squares left after regressing it on the columns kept before it is at
+#' most `tol` times its own (1 - R^2 <= `tol`). Of collinear columns, the later
+#' ones are dropped, as in [lm()]. Columns are factored in blocks, with matrix
+#' products (fast with an optimized BLAS); a block in which a column is
+#' dropped is factored column by column.
+#'
+#' @param A Symmetric positive semi-definite matrix, e.g. X'X.
+#' @param tol Tolerance.
+#' @param block Columns per block.
+#' @return List: `keep`, the indices of the kept columns, and `chol`, the
+#'   upper triangular Cholesky factor of `A[keep, keep]`.
+#' @keywords internal
+independent_columns = function(A, tol = 1e-10, block = 256L) {
+  A = as.matrix(A)
+  d = diag(A)
+  keep = integer(0)
+  R = matrix(0, ncol(A), ncol(A)) # Cholesky factor of A[keep, keep], in its leading block
+  for (b0 in seq.int(1L, by = block, length.out = ceiling(ncol(A) / block))) {
+    j = b0:min(b0 + block - 1L, ncol(A))
+    m = length(keep)
+    L = if (m) backsolve(R, A[keep, j, drop = FALSE], k = m, transpose = TRUE) else matrix(0, 0L, length(j))
+    B = A[j, j, drop = FALSE] - crossprod(L) # block of the Schur complement
+    Rb = tryCatch(chol(B), error = function(e) NULL)
+    ok = !is.null(Rb) && all(diag(Rb)^2 > tol * d[j])
+    if (ok) {
+      ok = rep(TRUE, length(j))
+    } else {
+      # Column by column: each pivot is the sum of squares left in that column
+      Bk = B
+      ok = logical(length(j))
+      for (k in seq_along(j)) {
+        ok[k] = Bk[k, k] > tol * d[j[k]]
+        if (ok[k] && k < length(j)) {
+          r = (k + 1L):length(j)
+          v = Bk[r, k] / sqrt(Bk[k, k]) # (scaled first: no overflow of the square)
+          Bk[r, r] = Bk[r, r] - tcrossprod(v)
+        }
+      }
+      if (!any(ok)) next
+      Rb = chol(B[ok, ok, drop = FALSE])
+    }
+    n = m + seq_len(sum(ok))
+    R[seq_len(m), n] = L[, ok, drop = FALSE]
+    R[n, n] = Rb
+    keep = c(keep, j[ok])
+  }
+  m = length(keep)
+  list(keep = keep, chol = if (m == ncol(A)) R else R[seq_len(m), seq_len(m), drop = FALSE])
+}
+
 #' Detect and handle collinearity in design matrix
-#' 
-#' Uses QR decomposition with pivoting to identify rank deficiency.
-#' Returns reduced XtX/Xty matrices and lists of kept/dropped variables.
-#' 
+#'
+#' Drops the regressors that are (nearly) collinear with the ones before them
+#' (see [independent_columns()]). Returns reduced XtX/Xty matrices, lists of
+#' kept/dropped variables and the Cholesky factor of the reduced XtX (`chol`,
+#' for [solve_with_fallback()]).
+#'
 #' @keywords internal
 detect_collinearity = function(XtX, Xty, tol = 1e-10, verbose = FALSE) {
   p = ncol(XtX)
   var_names = colnames(XtX)
-  
-  qr_decomp = qr(XtX, tol = tol)
-  rank = qr_decomp[["rank"]]
-  
-  if (rank < p) {
-    keep_idx = qr_decomp[["pivot"]][seq_len(rank)]
-    drop_idx = qr_decomp[["pivot"]][(rank + 1):p]
+  ind = independent_columns(XtX, tol)
+  keep_idx = ind[["keep"]]
+  R = ind[["chol"]]
+  dimnames(R) = list(var_names[keep_idx], var_names[keep_idx])
+
+  if (length(keep_idx) < p) {
+    drop_idx = setdiff(seq_len(p), keep_idx)
     drop_names = var_names[drop_idx]
     keep_names = var_names[keep_idx]
     
@@ -75,7 +130,8 @@ detect_collinearity = function(XtX, Xty, tol = 1e-10, verbose = FALSE) {
       Xty = Xty[keep_idx, , drop = FALSE],
       keep_names = keep_names,
       drop_names = drop_names,
-      collinear = TRUE
+      collinear = TRUE,
+      chol = R
     )
   } else {
     list(
@@ -83,15 +139,22 @@ detect_collinearity = function(XtX, Xty, tol = 1e-10, verbose = FALSE) {
       Xty = Xty,
       keep_names = var_names,
       drop_names = character(0),
-      collinear = FALSE
+      collinear = FALSE,
+      chol = R
     )
   }
 }
 
 #' Solve linear system using Cholesky with QR fallback
+#'
+#' @param Rch Cholesky factor of `XtX`, if already known (e.g. from
+#'   [detect_collinearity()]); `XtX` is then not used.
 #' @keywords internal
-solve_with_fallback = function(XtX, Xty) {
-  Rch = tryCatch(chol(XtX), error = function(e) NULL)
+solve_with_fallback = function(XtX, Xty, Rch = NULL) {
+  dn = if (is.null(Rch)) dimnames(XtX) else dimnames(Rch)
+  if (is.null(Rch)) {
+    Rch = tryCatch(chol(XtX), error = function(e) NULL)
+  }
   if (is.null(Rch)) {
     # Cholesky failed, use QR fallback
     qr_decomp = qr(XtX)
@@ -102,7 +165,7 @@ solve_with_fallback = function(XtX, Xty) {
     betahat = backsolve(Rch, forwardsolve(Matrix::t(Rch), Xty))
     XtX_inv = chol2inv(Rch)
   }
-  dimnames(XtX_inv) = dimnames(XtX)
+  dimnames(XtX_inv) = dn
   list(betahat = betahat, XtX_inv = XtX_inv)
 }
 

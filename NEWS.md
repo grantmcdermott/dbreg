@@ -6,6 +6,19 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 Bug fixes
 
+- With `strategy = "demean"`, regressors absorbed by the fixed effects are now
+  dropped (and listed in `collin.var`) even when demeaning leaves rounding
+  noise rather than exact zeros, as in `fixest`. Previously they could be kept
+  with meaningless estimates and huge standard errors, e.g. a regressor
+  absorbed by a combination of two fixed effects, or one with non-integer
+  values that is constant within a fixed effect. (#91)
+- With `strategy = "moments"`, regressors dropped because of collinearity are
+  now reported in `collin.var` and printed, as with the other strategies. (#91)
+- `dbivreg()` with fixed effects now drops exogenous regressors and
+  instruments absorbed by the fixed effects (listed in `collin.var`), as
+  `fixest` does. Previously an exactly absorbed one stopped the fit with
+  "Instrument matrix is rank deficient", and one demeaned to rounding noise
+  was kept with a meaningless estimate. (#91)
 - `dbbinsreg()` quantile bins (`binspos = "qs"`) are now defined by value
   rather than with SQL `NTILE()`, which numbered rows and so split tied `x`
   values across bins depending on the backend's row order. Breaks are exact
@@ -73,6 +86,12 @@ New features
   in `dbreg()` and `dbivreg()` and across all strategies. Supports `i(f)`,
   `i(f, x)` with numeric or logical `x`, and the `ref` and `keep` arguments.
   Coefficients are named as in `fixest` (e.g. `period::1:treat`). (#82)
+- Collinear regressors are detected much faster with many regressors (e.g.
+  6,500: from 40 s to about 1 s), via a blocked Cholesky factorization rather
+  than R's unblocked QR. Of collinear regressors, the later ones are still
+  dropped; collinearity is now judged relative to each regressor's own scale,
+  so a regressor is no longer dropped just because another one is on a much
+  larger scale. (#91)
 
 Bug fixes
 

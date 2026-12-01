@@ -7,7 +7,9 @@
 detect_collinearity(XtX, Xty, tol = 1e-10, verbose = FALSE)
 }
 \description{
-Uses QR decomposition with pivoting to identify rank deficiency.
-Returns reduced XtX/Xty matrices and lists of kept/dropped variables.
+Drops the regressors that are (nearly) collinear with the ones before them
+(see [independent_columns()]). Returns reduced XtX/Xty matrices, lists of
+kept/dropped variables and the Cholesky factor of the reduced XtX (`chol`,
+for [solve_with_fallback()]).
 }
 \keyword{internal}
