@@ -299,7 +299,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
       fe_order = fv[["fe"]]
       new[["c"]] = fv[["mu"]][1] - sum(new[["b"]] * fv[["mu"]][-1])
       a_sql = sql_linear_predictor(sprintf("g%d", seq_along(fv[["mu"]]) - 1), c(1, -new[["b"]]))
-      new[["tables"]] = vapply(fv[["tables"]], function(tb) new_table(paste0("SELECT key AS dbreg_key, ", a_sql, " AS dbreg_a FROM ", tb)), character(1), USE.NAMES = FALSE)
+      new[["tables"]] = vapply(fv[["tables"]], function(tb) new_table(paste0("SELECT dbreg_key, ", a_sql, " AS dbreg_a FROM ", tb)), character(1), USE.NAMES = FALSE)
     }
     if (iter == 1 && length(fit[["dropped"]])) {
       # Collinear regressors are dropped once: with exact collinearity,

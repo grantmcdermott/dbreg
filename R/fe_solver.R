@@ -127,12 +127,12 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   lev = vapply(seq_along(fe), function(k) {
     tb = tmp(sprintf("lev%d", k))
     dialect_create_temp_table(backend, conn, tb, paste0(
-      "SELECT ", fe[k], " AS key, ROW_NUMBER() OVER (ORDER BY ", fe[k], ") AS idx, SUM(dbreg_fes_w) AS n, COUNT(*) AS cnt, ",
+      "SELECT ", fe[k], " AS dbreg_key, ROW_NUMBER() OVER (ORDER BY ", fe[k], ") AS idx, SUM(dbreg_fes_w) AS n, COUNT(*) AS cnt, ",
       sums, " FROM ", base, " WHERE dbreg_fes_w > 0 GROUP BY ", fe[k]
     ))
     tb
   }, character(1))
-  sizes = lapply(lev, function(tb) q(paste0("SELECT COUNT(*) AS g, COUNT(*) - COUNT(key) AS nulls FROM ", tb)))
+  sizes = lapply(lev, function(tb) q(paste0("SELECT COUNT(*) AS g, COUNT(*) - COUNT(dbreg_key) AS nulls FROM ", tb)))
   # (missing FE values, kept with drop_missings = FALSE: not a level here)
   if (any(vapply(sizes, function(x) as.numeric(x[["nulls"]]) > 0, logical(1)))) {
     fe_unsolved("missing fixed effect values")
@@ -171,10 +171,10 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   dialect_create_temp_table(backend, conn, ct, paste0(
     "SELECT l.idx AS bi, t.idx, t.n FROM (",
     paste(c(vapply(seq_along(others), function(o) paste0(
-      "SELECT b.", fe[big], " AS key, ", gidx(o, "k"), " AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b JOIN ", lk[o],
-      " k ON b.", fe[others[o]], " = k.key WHERE b.dbreg_fes_w > 0 GROUP BY b.", fe[big], ", k.idx"
-    ), character(1)), paste0("SELECT key, idx, n FROM ", lv, " WHERE 1 = 0")), collapse = " UNION ALL "), # (no rows: one FE)
-    ") t JOIN ", lv, " l ON t.key = l.key"
+      "SELECT b.", fe[big], " AS dbreg_key, ", gidx(o, "k"), " AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b JOIN ", lk[o],
+      " k ON b.", fe[others[o]], " = k.dbreg_key WHERE b.dbreg_fes_w > 0 GROUP BY b.", fe[big], ", k.idx"
+    ), character(1)), paste0("SELECT dbreg_key, idx, n FROM ", lv, " WHERE 1 = 0")), collapse = " UNION ALL "), # (no rows: one FE)
+    ") t JOIN ", lv, " l ON t.dbreg_key = l.dbreg_key"
   ))
   n_collect = 0
   if (is.finite(max_collect)) {
@@ -193,7 +193,7 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     b = pr[2]
     pair_sql = paste0(
       "SELECT ", gidx(a, "ka"), " AS i, ", gidx(b, "kb"), " AS j, SUM(r.dbreg_fes_w) AS n FROM ", base, " r ",
-      "JOIN ", lk[a], " ka ON r.", fe[others[a]], " = ka.key JOIN ", lk[b], " kb ON r.", fe[others[b]], " = kb.key ",
+      "JOIN ", lk[a], " ka ON r.", fe[others[a]], " = ka.dbreg_key JOIN ", lk[b], " kb ON r.", fe[others[b]], " = kb.dbreg_key ",
       "WHERE r.dbreg_fes_w > 0 GROUP BY ka.idx, kb.idx"
     )
     # (counted only when the product of the level counts could exceed the cap)
@@ -265,7 +265,7 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   dbWriteTable(conn, gt, stats::setNames(data.frame(seq_len(m), sol[["x"]]), c("idx", gn)), temporary = TRUE)
   vals = tmp(sprintf("v%d", big))
   dialect_create_temp_table(backend, conn, vals, paste0(
-    "SELECT l.key, ",
+    "SELECT l.dbreg_key, ",
     paste(sprintf("(l.s%d - COALESCE(t.c%d, 0)) / l.n AS g%d", j, j, j), collapse = ", "),
     " FROM ", lv, " l LEFT JOIN (SELECT c.bi, ", paste(sprintf("SUM(c.n * g.g%d) AS c%d", j, j), collapse = ", "),
     " FROM ", ct, " c JOIN ", gt, " g ON c.idx = g.idx GROUP BY c.bi) t ON l.idx = t.bi"
@@ -273,7 +273,7 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   for (o in seq_along(others)) {
     vals[o + 1] = tmp(sprintf("v%d", others[o]))
     dialect_create_temp_table(backend, conn, vals[o + 1], paste0(
-      "SELECT k.key, ", paste(sprintf("g.%s", gn), collapse = ", "),
+      "SELECT k.dbreg_key, ", paste(sprintf("g.%s", gn), collapse = ", "),
       " FROM ", lk[o], " k JOIN ", gt, " g ON ", gidx(o, "k"), " = g.idx"
     ))
   }
@@ -285,7 +285,7 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     "(b.%s - %.17g - %s) AS %s_tilde",
     zc, mu, vapply(j, function(jj) paste(sprintf("COALESCE(%s.g%d, 0)", alias, jj), collapse = " - "), character(1)), vars
   )
-  joins = sprintf("LEFT JOIN %s %s ON b.%s = %s.key", vals, alias, fe[c(big, others)], alias)
+  joins = sprintf("LEFT JOIN %s %s ON b.%s = %s.dbreg_key", vals, alias, fe[c(big, others)], alias)
   ok = TRUE
   list(
     cte_sql = paste0(
