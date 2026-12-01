@@ -32,6 +32,15 @@ DBREG_TEST_BACKENDS=postgres,spark make test-backends  # a subset
 make backends-down
 ```
 
+[Finch](https://runfinch.com) works too, and is used automatically when
+`docker` isn't installed (or force it with `make test-backends CONTAINER=finch`).
+Finch's compose has no `up --wait` and ignores healthchecks, so the test
+harness retries each database connection for up to `DBREG_BACKEND_WAIT`
+seconds (default 180); and since its `compose run` always needs a terminal and
+doesn't see host environment variables, the Makefile builds the R image with
+compose and starts it with `finch run`. Databricks credentials aren't passed
+through in that case: run `DBREG_TEST_BACKENDS=databricks` from R on the host.
+
 Or run R on the host against the published ports (you need the drivers
 installed locally):
 

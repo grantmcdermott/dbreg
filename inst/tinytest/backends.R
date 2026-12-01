@@ -74,7 +74,19 @@ backend_connect = function(name) {
   if (!name %in% names(backend_connectors)) {
     stop("Unknown backend '", name, "'. Known: ", toString(names(backend_connectors)))
   }
-  backend_connectors[[name]]()
+  # Container databases may still be starting: `docker compose up --wait`
+  # waits for their healthchecks, but finch compose has neither, so retry
+  # for up to DBREG_BACKEND_WAIT seconds (default 180)
+  if (!name %in% c("postgres", "mysql", "mariadb", "sqlserver", "spark")) {
+    return(backend_connectors[[name]]())
+  }
+  deadline = Sys.time() + as.numeric(Sys.getenv("DBREG_BACKEND_WAIT", "180"))
+  repeat {
+    con = tryCatch(backend_connectors[[name]](), error = function(e) e)
+    if (!inherits(con, "error")) return(con)
+    if (Sys.time() > deadline) stop(con)
+    Sys.sleep(2)
+  }
 }
 
 # dbWriteTable, falling back to CREATE TABLE + batched INSERTs for drivers
