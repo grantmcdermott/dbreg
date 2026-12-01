@@ -464,7 +464,7 @@ execute_compress_strategy = function(inputs) {
   if (verbose) {
     message(if (!is.null(weights)) "[dbreg] Executing weighted compress strategy SQL\n" else "[dbreg] Executing compress strategy SQL\n")
   }
-  compressed_dat = db_query(conn, query_string)
+  compressed_dat = db_query(conn, query_string, keys = group_cols)
   nobs_orig = sum(compressed_dat[["n"]])
   nobs_comp = nrow(compressed_dat)
   compression_ratio = nobs_comp / max(nobs_orig, 1)
@@ -500,7 +500,7 @@ execute_compress_strategy = function(inputs) {
   register_factor_display(inputs, lapply(setNames(nm = c(design_vars, fe)[is_cat]), function(v) unique(compressed_dat[[v]])))
   X = sparse.model.matrix(
     reformulate(c(design_vars, fe), intercept = intercept),
-    compressed_dat
+    integer64_to_double(compressed_dat, setdiff(design_vars, fe))
   )
   if (ncol(X) == 0) {
     stop("Design matrix has zero columns.")
@@ -651,7 +651,7 @@ nested_fe_df = function(inputs, from_statement = inputs[["from_statement"]]) {
     )
     count_sql = glue("SELECT COUNT(DISTINCT {f}) AS n FROM (SELECT * {from_statement}) t")
     n_levels = tryCatch(
-      if (nrow(db_query(conn, nested_sql)) == 0) db_query(conn, count_sql)[["n"]] else 0L,
+      if (nrow(dbGetQuery(conn, nested_sql)) == 0) db_query(conn, count_sql)[["n"]] else 0L,
       error = function(e) {
         # Fall back to keeping the FE in K (larger, conservative SEs), but say so
         warning(

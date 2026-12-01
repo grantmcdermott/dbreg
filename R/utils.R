@@ -772,12 +772,17 @@ sql_cast_double = function(sql, conn) {
 #' integers exactly up to 2^53.
 #' @param conn Database connection
 #' @param sql Query
+#' @param keys Columns to preserve for grouping and matching.
 #' @keywords internal
-db_query = function(conn, sql) {
+db_query = function(conn, sql, keys = character()) {
   res = dbGetQuery(conn, sql)
-  i64 = vapply(res, inherits, logical(1), "integer64")
-  res[i64] = lapply(res[i64], as.numeric)
-  res
+  integer64_to_double(res, setdiff(names(res), keys))
+}
+
+integer64_to_double = function(data, cols) {
+  convert = names(data) %in% cols & vapply(data, inherits, logical(1), "integer64")
+  data[convert] = lapply(data[convert], as.numeric)
+  data
 }
 
 #' Generate SQL COUNT expression with proper casting

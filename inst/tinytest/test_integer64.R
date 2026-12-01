@@ -55,5 +55,24 @@ expect_same(iv, iv64, "iv moments")
 fit64 = dbreg(y ~ x1 | fe1 + fe2 + fe3, conn = con64, table = "dat", strategy = "demean")
 expect_true(fit64[["coeftable"]]["x1", 4] < 1e-10, info = "p-value with integer64 counts")
 
+# Adjacent BIGINT identifiers that round to the same double.
+DBI::dbExecute(con64, "CREATE VIEW big_ids AS
+  SELECT y, CAST(d1 AS BIGINT) AS x,
+         9007199254740992::BIGINT + fe1 % 2 AS id FROM dat")
+DBI::dbExecute(con64, "CREATE VIEW text_ids AS
+  SELECT y, x, CAST(id AS VARCHAR) AS id FROM big_ids")
+
+fe_fit = function(tbl) dbreg(y ~ x | id, conn = con64, table = tbl, strategy = "compress")
+fe_big = fe_fit("big_ids")
+expect_equal(levels(fe_big$data$id), c("9007199254740992", "9007199254740993"))
+expect_equal(fe_big$coeftable, fe_fit("text_ids")$coeftable, tolerance = 1e-10)
+
+cluster_fit = function(tbl) dbreg(y ~ x, conn = con64, table = tbl, strategy = "compress",
+                                  vcov = ~id, drop_missings = FALSE)
+v_big = vcov(cluster_fit("big_ids"))
+expect_equal(attr(v_big, "n_clusters"), 2L)
+expect_true(all(is.finite(v_big)))
+expect_equal(v_big, vcov(cluster_fit("text_ids")), tolerance = 1e-10)
+
 DBI::dbDisconnect(con)
 DBI::dbDisconnect(con64)

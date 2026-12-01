@@ -149,7 +149,7 @@ compute_score_meat = function(
     }))
     sql = paste0(
       cte_sql,
-      ",\ncluster_scores AS (\n  SELECT ", cluster_var, ", ", paste(terms, collapse = ", "),
+      ",\ncluster_scores AS (\n  SELECT ", paste(terms, collapse = ", "),
       "\n  FROM ", cte_name, "\n  GROUP BY ", cluster_var, "\n)\nSELECT * FROM cluster_scores"
     )
   }
@@ -282,7 +282,7 @@ query_cluster_cells = function(inputs, from_statement, group_cols) {
     from_statement, "\n",
     "GROUP BY ", cluster_var, ", ", group_cols_sql
   )
-  db_query(conn, sql)
+  db_query(conn, sql, keys = c(cluster_var, group_cols))
 }
 
 #' Cluster meat from cluster-by-cell statistics
