@@ -7,13 +7,13 @@
 dialect_limit(backend, query, n)
 }
 \arguments{
-\item{backend}{Backend name from [detect_backend()], or a connection.}
+\item{backend}{Backend name from \code{\link[=detect_backend]{detect_backend()}}, or a connection.}
 
 \item{query}{The SQL query string}
 
 \item{n}{Number of rows to limit to}
 }
 \description{
-SQL Server uses `TOP` after `SELECT`, others `LIMIT` at the end.
+SQL Server uses \code{TOP} after \code{SELECT}, others \code{LIMIT} at the end.
 }
 \keyword{internal}

@@ -1,6 +1,5 @@
 #' Run a regression on a database backend
 #'
-#' @md
 #' @description
 #' Leverages the power of databases to run regressions on very large datasets,
 #' which may not fit into R's memory. Various acceleration strategies allow for
@@ -121,7 +120,11 @@
 #' 2. `"moments"`: computes sufficient statistics (\eqn{X'X, X'y}) directly via
 #'    SQL aggregation, returning a single-row result. This solves the standard
 #'    OLS normal equations \eqn{\hat{\beta} = (X'X)^{-1}X'y}. Limited to cases
-#'    without FE.
+#'    without FE. With factor regressors (or `i()` terms), the query instead
+#'    returns one row per factor cell, with the sums of the numeric
+#'    cross-products within the cell, from which X'X is assembled (see
+#'    `dbreg.factor_moments_max` in [dbreg-options]); `data_only = TRUE` keeps
+#'    the single-row result.
 #' 3. `"demean"` (alias `"within"`): subtracts group-level means from both Y and
 #'    X before computing sufficient statistics (per the `"moments"` strategy).
 #'    For example, given unit \eqn{i} and time \eqn{t} FE, we apply double
@@ -134,11 +137,15 @@
 #'    (TWFE) case if your panel is balanced. For unbalanced two-way panels,
 #'    however, the double demeaning strategy is not algebraically equivalent to
 #'    the fixed effects projection and therefore does not recover the exact TWFE
-#'    coefficients. In such cases, and also for weighted two-way FE, `dbreg`
-#'    uses alternating projections (AP) to recover the exact FE coefficients,
-#'    at the cost of extra passes over the data. AP also generalizes the
-#'    `"demean"` strategy to three or more FE. See [dbreg-options] for AP
-#'    tuning options.
+#'    coefficients. In such cases, and also for weighted two-way FE or three
+#'    or more FE, `dbreg` solves the FE normal equations directly from
+#'    sufficient statistics computed in SQL (sums within FE levels and
+#'    crosstabs of the FE), without iterating over the rows, and then forms
+#'    the demeaned rows in SQL. This recovers the exact FE coefficients. When
+#'    the FE crosstabs are too large to read into R from a backend other
+#'    than DuckDB (see `dbreg.fe_max_crosstab`), or if the direct solve fails,
+#'    it falls back to alternating projections (AP), at the cost of extra
+#'    passes over the data. See [dbreg-options] for tuning options.
 #' 4. `"mundlak"`: a generalized Mundlak (1978), or correlated random effects
 #'    (CRE) estimator that regresses Y on X plus group means of X:
 #'    \deqn{Y_{it} = \alpha + \beta X_{it} + \gamma \bar{X}_i + \varepsilon_{it} \quad \text{(one-way)}}
@@ -165,9 +172,10 @@
 #' However, the demeaning approaches invite tradeoffs of their own. For example,
 #' the single-pass double demeaning transformation only obtains exact TWFE
 #' results for balanced panels with two FE. For unbalanced panels, weighted
-#' regressions, or three or more FE, `dbreg` uses alternating projections
-#' (iterative demeaning) which is exact but requires multiple passes and may be
-#' slower to converge on very large datasets. In such cases, `"mundlak"` (CRE)
+#' regressions, or three or more FE, `dbreg` solves the FE exactly from
+#' sufficient statistics or, as a fallback, by alternating projections (iterative
+#' demeaning, exact but with multiple passes, and slow to converge when the FE
+#' are poorly connected). In such cases, `"mundlak"` (CRE)
 #' may be preferable as it is a single-pass estimator that obtains consistent
 #' coefficients regardless of panel structure and FE count, but at the "cost" of
 #' recovering a different estimand. (It is a different model to TWFE, after
@@ -196,9 +204,9 @@
 #'   `"demean"`.
 #' - ELSE IF 2 FE AND (poor compression ratio OR too big compressed data):
 #'   - IF balanced panel THEN `"demean"`.
-#'   - ELSE `"demean"` via alternating projections.
+#'   - ELSE `"demean"` via the direct FE solver (or alternating projections).
 #' - ELSE IF 3+ FE AND (poor compression ratio OR too big compressed data)
-#'   THEN `"demean"` via alternating projections.
+#'   THEN `"demean"` via the direct FE solver (or alternating projections).
 #' - ELSE THEN `"compress"`.
 #' 
 #' _Tip: set `dbreg(..., verbose = TRUE)` to print information about the auto
@@ -385,7 +393,8 @@ dbreg = function(
     chosen_strategy,
     # sufficient statistics with no fixed effects
     "moments" = execute_moments_strategy(inputs),
-    # fixed effects via demeaning (1 FE: analytic; 2+ FE: alternating projections)
+    # fixed effects via demeaning (1 FE: analytic; 2+ FE: direct solver, or
+    # alternating projections as a fallback)
     "demean" = execute_demean_strategy(inputs),
     # true Mundlak/CRE: Y ~ X + group means of X
     "mundlak" = execute_mundlak_strategy(inputs),
@@ -953,12 +962,6 @@ choose_strategy = function(inputs) {
       return(1)
     }
 
-    # Total rows
-    total_sql = glue(
-      "SELECT {dialect_count(conn, alias = 'n')} FROM (SELECT * {from_statement}) t"
-    )
-    total_n = db_query(conn, total_sql)[["n"]]
-
     # Helper to count distinct tuples (works for single or multi-column)
     count_distinct_tuples = function(cols) {
       cols_expr = paste(cols, collapse = ", ")
@@ -969,20 +972,47 @@ choose_strategy = function(inputs) {
       db_query(conn, sql)[["g"]]
     }
 
-    if (length(fe)) {
-      # count unique FE groups (may be single or multi-column)
+    approx_distinct = dialect_approx_count_distinct(conn, key_cols)
+    if (!is.null(approx_distinct)) {
+      # Rows and distinct tuples in one scan, the latter approximate (within
+      # a few percent: enough for the thresholds)
+      cols_expr = paste(key_cols, collapse = ", ")
+      res = db_query(conn, glue(
+        "SELECT {dialect_count(conn, alias = 'n')}, {approx_distinct} AS g ",
+        "FROM (SELECT {cols_expr} {from_statement}) t"
+      ))
+      total_n = res[["n"]]
+      n_groups_total = res[["g"]]
+      # Counted exactly near either threshold. The estimate was within 6% in
+      # tests, so one below half of compress_nmax (a limit on the rows
+      # fetched) is safe, and one above twice the limit only rules out
+      # "compress" whatever the ratio. Within 10% of compress_ratio the
+      # estimate could flip the decision, so that band is counted exactly too
+      within_nmax = n_groups_total <= 2 * compress_nmax
+      near_nmax = within_nmax && n_groups_total >= compress_nmax / 2
+      near_ratio = within_nmax &&
+        abs(n_groups_total / max(total_n, 1) - compress_ratio) <= 0.1 * compress_ratio
+      if (near_nmax || near_ratio) {
+        n_groups_total = tryCatch(count_distinct_tuples(key_cols), error = function(e) NA_integer_)
+      }
+    } else {
+      total_n = db_query(conn, glue(
+        "SELECT {dialect_count(conn, alias = 'n')} FROM (SELECT * {from_statement}) t"
+      ))[["n"]]
+      # count unique keys over regressors + FEs (may be multi-column)
+      n_groups_total = tryCatch(
+        count_distinct_tuples(key_cols),
+        error = function(e) NA_integer_
+      )
+    }
+
+    # unique FE groups: only reported
+    n_groups_fe = NA_integer_
+    if (verbose && length(fe)) {
       n_groups_fe = tryCatch(count_distinct_tuples(fe), error = function(e) {
         NA_integer_
       })
-    } else {
-      n_groups_fe = NA_integer_
     }
-
-    # count unique keys over regressors + FEs (may be multi-column)
-    n_groups_total = tryCatch(
-      count_distinct_tuples(key_cols),
-      error = function(e) NA_integer_
-    )
 
     if (verbose) {
       data_msg = paste0(
@@ -1017,14 +1047,20 @@ choose_strategy = function(inputs) {
     if (verbose) {
       message(sprintf("[%s] Auto strategy:", tag))
     }
-    est_cr = tryCatch(estimate_compression(), error = function(e) {
+    # (without FE, continuous regressors mean "moments" whatever the
+    # compression, so it isn't estimated)
+    est_cr = if (length(fe) == 0 && any_continuous) {
       NA_real_
-    })
+    } else {
+      tryCatch(estimate_compression(), error = function(e) {
+        NA_real_
+      })
+    }
     comp_size = attr(est_cr, "comp_size")
     fail_compress_ratio = !is.na(est_cr) && est_cr > compress_ratio
     fail_compress_nmax = !is.na(est_cr) && comp_size > compress_nmax
 
-    if (verbose) {
+    if (verbose && !is.na(est_cr)) {
       compress_ratio_msg_sign = if (fail_compress_ratio) " exceeds " else " satisfies "
       message(paste0(
         "        - ",
@@ -1064,11 +1100,11 @@ choose_strategy = function(inputs) {
             if (isTRUE(is_balanced)) {
               message("        - panel is balanced")
             } else {
-              message("        - panel is unbalanced (using alternating projections)")
+              message("        - panel is unbalanced (direct FE solver on DuckDB, else alternating projections)")
             }
           }
         } else if (length(fe) > 2 && verbose) {
-          message("        - more than 2 FEs, using alternating projections")
+          message("        - more than 2 FEs (direct FE solver on DuckDB, else alternating projections)")
         }
       } else {
         chosen_strategy = "compress"

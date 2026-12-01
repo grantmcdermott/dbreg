@@ -8,17 +8,19 @@ safe_source(conn, from_statement, vars)
 }
 \value{
 List with:
-  - `from_statement`: the (possibly wrapped) FROM clause, and `table`, the
-    same without the leading `FROM`;
-  - `map`: display names indexed by their safe names (empty if nothing was
-    renamed);
-  - `to_safe()`, `to_display()`: map names (character vectors, `NULL`, or
-    formulas for `to_safe()`) between the two. Identity if nothing was
-    renamed.
+\itemize{
+\item \code{from_statement}: the (possibly wrapped) FROM clause, and \code{table}, the
+same without the leading \code{FROM};
+\item \code{map}: display names indexed by their safe names (empty if nothing was
+renamed);
+\item \code{to_safe()}, \code{to_display()}: map names (character vectors, \code{NULL}, or
+formulas for \code{to_safe()}) between the two. Identity if nothing was
+renamed.
+}
 }
 \description{
-Wraps `from_statement` in a subquery that selects `vars`, quoting (via
-[glue::glue_sql()]) and aliasing any that are not safe identifiers.
+Wraps \code{from_statement} in a subquery that selects \code{vars}, quoting (via
+\code{\link[glue:glue_sql]{glue::glue_sql()}}) and aliasing any that are not safe identifiers.
 If every variable is already safe, the source is returned unchanged.
 }
 \keyword{internal}

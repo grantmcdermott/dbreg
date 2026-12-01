@@ -11,13 +11,15 @@ build_demean_frame(inputs, x_sql, x_names, tag = "dbreg")
 
 \item{x_sql, x_names}{SQL expressions and column names for the regressors.}
 
-\item{tag}{Prefix for messages, e.g. `"dbreg"`.}
+\item{tag}{Prefix for messages, e.g. \code{"dbreg"}.}
 }
 \description{
 Sweeps out the fixed effects from the outcome and regressors, producing
-`<var>_tilde` columns in a `demeaned` CTE. One FE and balanced, unweighted
+\verb{<var>_tilde} columns in a \code{demeaned} CTE. One FE and balanced, unweighted
 two-way panels are demeaned analytically in SQL. Otherwise (3+ FE, or two
-FE that are weighted or unbalanced) alternating projections are run into a
-temp table, which `cleanup()` drops.
+FE that are weighted or unbalanced) the FE are solved directly from
+sufficient statistics (\code{\link[=build_fe_solver_frame]{build_fe_solver_frame()}}), or by alternating
+projections (see \code{dbreg.ap_solver} in \link{dbreg-options}), into temp tables
+that \code{cleanup()} drops.
 }
 \keyword{internal}

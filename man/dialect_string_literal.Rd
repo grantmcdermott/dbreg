@@ -7,21 +7,21 @@
 dialect_string_literal(backend, x)
 }
 \arguments{
-\item{backend}{Backend name from [detect_backend()], or a connection.}
+\item{backend}{Backend name from \code{\link[=detect_backend]{detect_backend()}}, or a connection.}
 
 \item{x}{Character vector (or values to convert to one).}
 }
 \value{
-SQL expressions, one per element of `x`.
+SQL expressions, one per element of \code{x}.
 }
 \description{
 Standard SQL doubles a quote inside a literal and reads every other
-character as is. Spark and MySQL also read backslash escapes (`'b\\c'` is
-`bc`), and Spark reads `''` as the end of one literal and the start of
-another (`'O''Brien'` is `OBrien`), so a comparison with such a literal
+character as is. Spark and MySQL also read backslash escapes (\code{'b\\\\c'} is
+\code{bc}), and Spark reads \code{''} as the end of one literal and the start of
+another (\verb{'O''Brien'} is \code{OBrien}), so a comparison with such a literal
 matched no row. Server settings change both rules, so strings with these
 characters are written without them: on Spark as the concatenation of the
-other pieces and of `CHAR()` codes, on MySQL as a hexadecimal literal
-(which, unlike `CHAR()`, compares under the column's collation there).
+other pieces and of \code{CHAR()} codes, on MySQL as a hexadecimal literal
+(which, unlike \code{CHAR()}, compares under the column's collation there).
 }
 \keyword{internal}

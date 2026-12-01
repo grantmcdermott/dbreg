@@ -7,7 +7,7 @@
 restore_names(x, map)
 }
 \description{
-Maps each name via `map` (display names indexed by safe names), or else
-splits it on the interaction separators (`:` and `_x_`) and maps each token.
+Maps each name via \code{map} (display names indexed by safe names), or else
+splits it on the interaction separators (\code{:} and \verb{_x_}) and maps each token.
 }
 \keyword{internal}

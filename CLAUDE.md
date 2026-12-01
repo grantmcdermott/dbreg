@@ -28,7 +28,8 @@ dbreg(weight ~ Time | Diet + Chick, data = ChickWeight, strategy = "mundlak")
   - `dbreg.R` — public API, input processing, strategy selection, alternating projections, finalization
   - `dbivreg.R` — IV public API, IV formula parsing, IV strategies, first-stage/overid diagnostics
   - `strategies.R` — strategy execution functions (called from `dbreg.R`)
-  - `frames.R` — estimation frames: base, demeaned (incl. AP) CTEs and the moments query over them
+  - `frames.R` — estimation frames: base, demeaned (incl. AP) CTEs, the moments query over them, factor-cell moments and the absorbed-regressor check
+  - `fe_solver.R` — direct FE solver for `"demean"` (sufficient statistics, CG on the reduced system), the default over AP
   - `fit.R` — estimators on sufficient statistics (`cross_moments()`, `fit_ols()`, `fit_2sls()`, `fit_meat()`)
   - `vcov.R` — variance-covariance and meat matrix computation (shared across strategies)
   - `sql_dialect.R` — everything that differs between database backends (`detect_backend()`, `dialect_*()`)
@@ -95,8 +96,8 @@ Lower-level helpers take `inputs` too (e.g. `dbreg_alternating_projections(input
 ### Estimation Layers
 Moments-based strategies (and `dbivreg()`) compose five shared layers. Reuse them rather than writing strategy-specific SQL or linear algebra:
 
-1. **Frame** (`frames.R`) — `build_base_frame()` / `build_demean_frame()` return the CTE both passes read from, plus a name→column map (`cols`), `weights_expr`, `intercept`, `cast`, count `prefix_terms`, and `cleanup()` for AP temp tables.
-2. **Moments** — `frame_moments_sql()` aggregates via `build_weighted_moment_terms()`; `cross_moments()` reads the result into one symmetric matrix `S` over `(Intercept)`, regressors and `y`. Any sub-regression is indexing: `S[x, x]`, `S[x, y]`.
+1. **Frame** (`frames.R`) — `build_base_frame()` / `build_demean_frame()` return the CTE both passes read from, plus a name→column map (`cols`), `weights_expr`, `intercept`, `cast`, count `prefix_terms`, `ap_tol` and `cleanup()` for temp tables. Every demeaned frame must set `ap_tol` (0 unless AP ran): `absorbed_regressors()` reads it, and a missing value silently disables the check.
+2. **Moments** — `frame_moments_sql()` aggregates via `build_weighted_moment_terms()`; `cross_moments()` reads the result into one symmetric matrix `S` over `(Intercept)`, regressors and `y`. Any sub-regression is indexing: `S[x, x]`, `S[x, y]`. With factor regressors (no FE), `factor_moments_sql()` aggregates by factor cells instead and `factor_cross_moments()` assembles `S` (see `dbreg.factor_moments_max`).
 3. **Estimator** (`fit.R`) — `fit_ols()` / `fit_2sls()` work only on `S` and return a common shape: `coef`, `bread`, `rss`, `x`, `scores`, `project_meat()`. A new estimator (e.g. GMM) is another `fit_*()`.
 4. **Score pass** — `fit_meat()` → `compute_score_meat()` pushes coefficients back to SQL (`sql_linear_predictor()`) to form residuals and aggregate scores for HC1/cluster. Residual regressors and score columns can differ (IV: X vs Z).
 5. **Vcov** — `compute_vcov(XtX_inv = fit$bread, meat = fit$project_meat(meat))`.
@@ -105,16 +106,16 @@ The compress strategies build `S` and the meat in R from the compressed cells in
 
 ### Acceleration Strategies
 1. **compress** — GROUP BY compression → frequency-weighted least squares (Wong et al. 2021). Best when regressors are discrete.
-2. **moments** — Direct sufficient statistics (X'X, X'y) via SQL aggregation. No FE. Single-row result.
-3. **demean/within** — Demeaning for 1+ FE. Analytic for 1 FE or balanced 2-way panels; alternating projections (AP) for weighted, unbalanced, or 3+ FE cases.
+2. **moments** — Direct sufficient statistics (X'X, X'y) via SQL aggregation. No FE. Single-row result, or one row per factor cell with factor regressors.
+3. **demean/within** — Demeaning for 1+ FE. Analytic for 1 FE or balanced 2-way panels; otherwise the direct FE solver (`fe_solver.R`), with alternating projections (AP) as the fallback.
 4. **mundlak** — True Mundlak/CRE estimator: Y ~ X + group means of X. Any number of FE, any panel structure. Single-pass (no iteration).
 
 ### Auto Strategy Logic
 - No FE + (continuous vars OR poor compression) → `"moments"`
 - 1 FE + poor compression → `"demean"`
 - 2 FE + poor compression + balanced → `"demean"` (analytic double demeaning)
-- 2 FE + poor compression + unbalanced → `"demean"` (alternating projections)
-- 3+ FE + poor compression → `"demean"` (alternating projections)
+- 2 FE + poor compression + unbalanced → `"demean"` (direct FE solver)
+- 3+ FE + poor compression → `"demean"` (direct FE solver)
 - Otherwise → `"compress"`
 
 ### Variance-Covariance Computation
@@ -122,8 +123,11 @@ The compress strategies build `S` and the meat in R from the compressed cells in
 - `compute_score_meat()` — HC1/cluster meat via a SQL score pass (residuals from `sql_linear_predictor()`; score columns can differ from regressors, e.g. instruments for IV)
 - `compute_meat_cluster_compress()` — special cluster meat for compress strategy
 
+### Direct FE Solver
+Default for non-analytic demeaning on every backend (`options(dbreg.ap_solver = "auto")`; `"moments"` forces it, `"iterative"` forces AP). Computes FE sums and crosstabs in SQL, eliminates the largest FE exactly, solves the reduced system in R by preconditioned CG, and forms the demeaned rows in SQL. Columns are centered at their weighted means first, so large constant offsets don't stall CG. Off DuckDB, `dbreg.fe_max_crosstab` caps the crosstab rows read into R. Much faster than AP on poorly connected FE (low mobility, many singletons); AP can be 2-3x faster on well-connected FE, where both are fast.
+
 ### Alternating Projections (AP)
-Iterative demeaning for exact FE when analytic demeaning isn't available. Uses temp tables with a join-based approach (GROUP BY to compute means, then JOIN to subtract). Controlled by:
+Iterative demeaning for exact FE, now the fallback when the direct solver isn't used or fails. Uses temp tables with a join-based approach (GROUP BY to compute means, then JOIN to subtract). Controlled by:
 - `options(dbreg.ap_max_iter = 100)` — max iterations
 - `options(dbreg.ap_tol = 1e-10)` — convergence tolerance
 
@@ -134,9 +138,10 @@ Everything that differs between backends lives in `R/sql_dialect.R`; the rest of
 - DuckDB (default, with reservoir sampling)
 - SQL Server (COUNT_BIG, TOP N, #temp tables, NEWID)
 - PostgreSQL, SQLite, MySQL/MariaDB
-- Spark, Athena/Presto/Trino
+- Spark and Databricks (one backend name, `"spark"`): temporary objects are session temporary tables on Databricks SQL warehouses and cached temporary views on open-source Spark and Databricks clusters (`dialect_spark_temp_tables()` asks the server once per connection). R data goes up as SQL literals via `dialect_write_temp_table()`, never `dbWriteTable()`, which the Spark ODBC driver gets wrong.
+- Athena/Presto/Trino
 
-`make test-backends` runs `inst/tinytest/test_backends.R` in Docker against DuckDB, SQLite, PostgreSQL, MySQL, MariaDB, SQL Server and Spark (open source, not Databricks); Athena/Presto/Trino and BigQuery are not covered (see `docker/README.md`).
+`make test-backends` runs `inst/tinytest/test_backends.R` in Docker against DuckDB, SQLite, PostgreSQL, MySQL, MariaDB, SQL Server and Spark (open source, not Databricks); Athena/Presto/Trino and BigQuery are not covered. `DBREG_TEST_BACKENDS=databricks` runs the same file against a Databricks workspace of your own (see `docker/README.md`).
 
 ## Testing
 
@@ -164,11 +169,17 @@ aws s3 cp s3://arrow-datasets/nyc-taxi/year=2012 nyc-taxi/year=2012 --recursive 
 ### Makefile Commands
 ```bash
 make test        # Run tinytest::test_all()
+make testall     # Also the NYC taxi tests (DBREG_TEST_NYC=TRUE)
 make check       # Full R CMD check (--no-manual)
 make document    # Regenerate man pages (devtools::document)
 make install     # Install package locally
 make website     # Build docs website (altdoc::render_docs)
+make test-backends                                      # Cross-backend tests in containers (all backends)
+DBREG_TEST_BACKENDS=postgres,mysql make test-backends   # A subset
+make backends-up / make backends-down                   # Start/stop the database containers (ports on localhost)
 ```
+
+`make test-backends` uses `docker` if it is installed and `finch` otherwise (Finch is the container CLI available on this macOS machine; there is no Docker Desktop). Force one with `RUNTIME=finch` or `RUNTIME=docker`. Under Finch the Makefile works around three gaps: no `compose up --wait` (so `backend_connect()` in `inst/tinytest/backends.R` retries for up to `DBREG_BACKEND_WAIT` seconds, default 180), no way to run `compose run` without a TTY, and host environment variables not reaching compose (so the R image is run directly with `DBREG_TEST_BACKENDS` passed in). Databricks credentials are not passed to the Finch container: run `DBREG_TEST_BACKENDS=databricks` from host R instead. If neither CLI is available, say so rather than skipping backend tests silently.
 
 ### Documentation
 - Man pages: roxygen2 (`devtools::document()`)
@@ -177,7 +188,9 @@ make website     # Build docs website (altdoc::render_docs)
 
 ## Contributing
 
-- All code should be contributed via pull requests — don't push directly to main.
+- All code should be contributed via pull requests — never push directly to main, including docs and other small changes.
+- Create branches without tracking main: `git switch -c <name> --no-track origin/main`, then push with `git push -u origin <name>`. A branch created from `origin/main` without `--no-track` gets `origin/main` as its upstream, and a plain `git push` then goes straight to main. Before handing a branch over for pushing, check `git rev-parse --abbrev-ref @{u}`: it should be unset or `origin/<name>`, never `origin/main`.
+- Run `make test-backends` for any change to SQL generation or `R/sql_dialect.R`, rather than relying on DuckDB alone (see Makefile Commands above for Docker vs Finch). The containers cover MySQL, MariaDB, Postgres, SQLite and open-source Spark locally; the SQL Server image is x86_64 only, so it may not run on Apple Silicon. Databricks needs a workspace (`docker/README.md`).
 - PRs automatically trigger CI (`R CMD check` on Ubuntu, macOS, and Windows). Ensure CI passes before merging.
 - Use of automatic GitHub code reviewers (e.g., tagging `@copilot`) is encouraged but not required.
 

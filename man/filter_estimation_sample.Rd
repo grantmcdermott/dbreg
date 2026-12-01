@@ -13,8 +13,8 @@ filter_estimation_sample(
 )
 }
 \description{
-Appends a WHERE clause dropping rows with missing `vars` (if
-`drop_missings`) and non-positive weights. NaN counts as missing, as in R:
-see [sql_not_nan()].
+Appends a WHERE clause dropping rows with missing \code{vars} (if
+\code{drop_missings}) and non-positive weights. NaN counts as missing, as in R:
+see \code{\link[=sql_not_nan]{sql_not_nan()}}.
 }
 \keyword{internal}

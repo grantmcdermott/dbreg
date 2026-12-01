@@ -15,9 +15,9 @@ binsreg_where_sql(
 }
 \description{
 Rows used for counting, sampling, bin breaks, bin assignment and fitting
-must be the same, so they all use this filter. `cluster` is the clustering
-variable when clustered SEs will be computed, since `dbreg()` drops rows where
-it is missing. `nan_filter` holds the [sql_not_nan()] clauses of the same
+must be the same, so they all use this filter. \code{cluster} is the clustering
+variable when clustered SEs will be computed, since \code{dbreg()} drops rows where
+it is missing. \code{nan_filter} holds the \code{\link[=sql_not_nan]{sql_not_nan()}} clauses of the same
 variables.
 }
 \keyword{internal}

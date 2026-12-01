@@ -7,16 +7,16 @@
 fit_ols(S, y, x, drop_collinear = FALSE, verbose = FALSE)
 }
 \arguments{
-\item{S}{Cross-moment matrix from [cross_moments()].}
+\item{S}{Cross-moment matrix from \code{\link[=cross_moments]{cross_moments()}}.}
 
 \item{y}{Outcome name.}
 
 \item{x}{Regressor names.}
 
 \item{drop_collinear}{Logical. Drop collinear regressors first (via
-[detect_collinearity()]).}
+\code{\link[=detect_collinearity]{detect_collinearity()}}).}
 
-\item{verbose}{Passed to [detect_collinearity()].}
+\item{verbose}{Passed to \code{\link[=detect_collinearity]{detect_collinearity()}}.}
 }
 \description{
 OLS on sufficient statistics

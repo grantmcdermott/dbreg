@@ -1,6 +1,5 @@
 #' Run a binscatter regression on a database backend and plot the result
 #'
-#' @md
 #' @description Performs binned regression entirely in SQL, returning plot-ready data with
 #' estimated bin means or piecewise polynomial fits. The API is designed to be compatible
 #' with the \pkg{binsreg} package by Cattaneo, Crump, Farrell, and Feng (2024).
@@ -624,7 +623,7 @@ dbbinsreg = function(
   
   # Cleanup sample table if created
   if (!is.null(sampled_table_name)) {
-    on.exit(try(dbRemoveTable(conn, sampled_table_name, fail_if_missing = FALSE), silent = TRUE), add = TRUE)
+    on.exit(dialect_drop_table(backend, conn, sampled_table_name), add = TRUE)
   }
   
   # Bundle inputs (environment for reference semantics, consistent with dbreg)
@@ -983,7 +982,7 @@ query_bin_geometry = function(conn, binned_sql, x_name, backend) {
 #' SQL expressions for the per-bin polynomial basis (binsreg compatible)
 #'
 #' Uses binsreg's basis: u = (x - x_left) / h, where h is the bin width, so u is
-#' in [0, 1] within each bin. Returns one column per present bin and power:
+#' in `[0, 1]` within each bin. Returns one column per present bin and power:
 #' `u_<bin>` and `u<d>_<bin>`, which are u^d inside the bin and 0 elsewhere.
 #' These explicit columns stop the compress strategy pooling the interactions.
 #' @keywords internal
@@ -1198,7 +1197,7 @@ execute_constrained_binsreg = function(inputs) {
   dialect_create_temp_table(backend, conn, binned_table, select_sql)
   
   # Ensure cleanup of temp table
-  on.exit(try(dbRemoveTable(conn, binned_table, fail_if_missing = FALSE), silent = TRUE), add = TRUE)
+  on.exit(dialect_drop_table(backend, conn, binned_table), add = TRUE)
   
   # Compute bin geometry (boundaries and counts) using direct SQL
   geo_sql = glue("
@@ -1288,7 +1287,7 @@ execute_constrained_binsreg = function(inputs) {
     FROM {binned_table}
   ")
   dialect_create_temp_table(backend, conn, spline_table, spline_select_sql)
-  on.exit(try(dbRemoveTable(conn, spline_table, fail_if_missing = FALSE), silent = TRUE), add = TRUE)
+  on.exit(dialect_drop_table(backend, conn, spline_table), add = TRUE)
   
   # Step 4: Build formula for dbreg
   # y ~ basis_terms [+ controls] [| fe]

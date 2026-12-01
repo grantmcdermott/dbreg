@@ -60,6 +60,109 @@ expect_equal(detect(odbc_like("MySQL")), "mysql")
 expect_equal(detect(odbc_like("Trino")), "athena")
 expect_equal(detect(odbc_like("Oracle")), "other")
 
+## Spark temporary objects (no databases needed) ----
+
+# Databricks SQL warehouses have session temporary tables and reject CACHE
+# TABLE; open-source Spark and Databricks clusters are the reverse. A fake
+# connection records the statements it is sent. `dbsql`: the warehouse
+# version current_version() reports ("" on a cluster, NA where the function
+# doesn't exist: open-source Spark).
+sent = new.env()
+setClass("FakeSparkConnection", representation(dbsql = "character", ptr = "externalptr", connectionString = "list"))
+setMethod("dbGetInfo", "FakeSparkConnection", function(dbObj, ...) list(dbms.name = "Spark SQL"))
+setMethod("dbExecute", "FakeSparkConnection", function(conn, statement, ...) {
+  sent[["sql"]] = c(sent[["sql"]], as.character(statement))
+  0L
+})
+setMethod("dbGetQuery", "FakeSparkConnection", function(conn, statement, ...) {
+  sent[["sql"]] = c(sent[["sql"]], as.character(statement))
+  if (is.na(conn@dbsql)) stop("[UNRESOLVED_ROUTINE] Cannot resolve routine `current_version`")
+  data.frame(v = if (nzchar(conn@dbsql)) conn@dbsql else NA_character_)
+})
+spark_like = function(dbsql, host) {
+  new("FakeSparkConnection", dbsql = as.character(dbsql), ptr = new("externalptr"), connectionString = list(host = host))
+}
+statements = function(expr) {
+  sent[["sql"]] = NULL
+  force(expr)
+  sent[["sql"]]
+}
+warehouse = spark_like("2025.35", "warehouse")
+cluster = spark_like("", "cluster")
+open_source = spark_like(NA, "open-source")
+expect_equal(detect(warehouse), "spark")
+expect_true(dbreg:::dialect_spark_temp_tables(warehouse), info = "Databricks SQL warehouse")
+expect_false(dbreg:::dialect_spark_temp_tables(cluster), info = "Databricks cluster")
+expect_false(dbreg:::dialect_spark_temp_tables(open_source), info = "open-source Spark")
+expect_false(dbreg:::dialect_spark_temp_tables(fake("spark_connection")), info = "sparklyr")
+expect_null(statements(dbreg:::dialect_spark_temp_tables(warehouse)), info = "the server is asked once per connection")
+expect_null(statements(dbreg:::dialect_spark_temp_tables(open_source)), info = "the server is asked once per connection")
+
+expect_equal(
+  statements({
+    dbreg:::dialect_create_temp_table("spark", warehouse, "t", "SELECT 1 AS a")
+    dbreg:::dialect_drop_table("spark", warehouse, "t")
+  }),
+  c("CREATE OR REPLACE TEMP TABLE t AS SELECT 1 AS a", "DROP TEMP TABLE IF EXISTS t"),
+  info = "warehouse: temporary tables"
+)
+for (conn in list(cluster, open_source)) {
+  expect_equal(
+    statements({
+      dbreg:::dialect_create_temp_table("spark", conn, "t", "SELECT 1 AS a")
+      dbreg:::dialect_drop_table("spark", conn, "t")
+    }),
+    c("SET spark.sql.legacy.storeAnalyzedPlanForView = true", "CREATE OR REPLACE TEMPORARY VIEW t AS SELECT 1 AS a",
+      "CACHE TABLE t", "RESET spark.sql.legacy.storeAnalyzedPlanForView", "UNCACHE TABLE IF EXISTS t", "DROP VIEW IF EXISTS t"),
+    info = "other Spark: cached temporary views"
+  )
+}
+
+# R numbers go to Spark as literals (its ODBC driver miswrites data frames),
+# in several statements past max_bytes
+rows_json = function(json) {
+  paste0("SELECT CAST(r[0] AS INT) AS idx, r[1] AS g0 FROM (SELECT explode(from_json('", json, "', 'ARRAY<ARRAY<DOUBLE>>')) AS r) t")
+}
+values = data.frame(idx = 1:3, g0 = c(0.5, -2.25, 3))
+expect_equal(
+  statements(dbreg:::dialect_write_temp_table("spark", warehouse, "g", values)),
+  paste("CREATE OR REPLACE TEMP TABLE g AS", rows_json("[[1,0.5],[2,-2.25],[3,3]]")),
+  info = "literal upload, one statement"
+)
+expect_equal(
+  statements(dbreg:::dialect_write_temp_table("spark", warehouse, "g", values, max_bytes = 20)),
+  c(paste("CREATE OR REPLACE TEMP TABLE g_1 AS", rows_json("[[1,0.5],[2,-2.25]]")),
+    paste("CREATE OR REPLACE TEMP TABLE g_2 AS", rows_json("[[3,3]]")),
+    "CREATE OR REPLACE TEMP TABLE g AS SELECT * FROM g_1 UNION ALL SELECT * FROM g_2",
+    "DROP TEMP TABLE IF EXISTS g_1", "DROP TEMP TABLE IF EXISTS g_2"),
+  info = "literal upload, several statements"
+)
+expect_error(dbreg:::dialect_write_temp_table("spark", warehouse, "g", data.frame(idx = 1:2, g0 = c(1, NaN))),
+             "finite", info = "literal upload: no NaN")
+removeMethod("dbGetInfo", "FakeSparkConnection")
+removeMethod("dbExecute", "FakeSparkConnection")
+removeMethod("dbGetQuery", "FakeSparkConnection")
+removeClass("FakeSparkConnection")
+
+# Other backends take the data frame through the driver
+con = DBI::dbConnect(duckdb::duckdb())
+dbreg:::dialect_write_temp_table(con, con, "g", values)
+expect_equal(DBI::dbGetQuery(con, "SELECT * FROM g ORDER BY idx"), values, info = "dbWriteTable upload")
+
+# A UNION ALL, in one statement or (where a query can't read a temp table
+# twice) one per SELECT, inserted into the first
+selects = sprintf("SELECT idx, g0 * %d AS g0 FROM g", 1:3)
+union = do.call(rbind, lapply(1:3, function(k) transform(values, g0 = g0 * k)))
+union = union[order(union$g0), ]
+rownames(union) = NULL
+for (split in c(FALSE, TRUE)) {
+  dbreg:::dialect_create_temp_union(con, con, "u", selects, split = split)
+  expect_equal(DBI::dbGetQuery(con, "SELECT * FROM u ORDER BY g0"), union,
+               info = sprintf("temp union, split = %s", split))
+  DBI::dbExecute(con, "DROP TABLE u")
+}
+DBI::dbDisconnect(con, shutdown = TRUE)
+
 ## Models on each backend ----
 
 if (!nzchar(Sys.getenv("DBREG_TEST_BACKENDS"))) {
@@ -124,12 +227,17 @@ cases = list(
   list(label = "demean 1 FE",
        db = function(conn) dbreg(y ~ x1 + x2 | fe1, conn = conn, table = "dat", strategy = "demean", vcov = ~cl),
        ref = fx(y ~ x1 + x2 | fe1, vcov = ~cl)),
-  list(label = "demean 2 FE (AP)",
+  list(label = "demean 2 FE",
        db = function(conn) dbreg(y ~ x1 + x2 | fe1 + fe2, conn = conn, table = "dat", strategy = "demean"),
-       ref = fx(y ~ x1 + x2 | fe1 + fe2, vcov = "iid"), tol = tol_ap),
-  list(label = "demean 2 FE (AP), weights",
+       ref = fx(y ~ x1 + x2 | fe1 + fe2, vcov = "iid"), tol = tol_ap, solvers = TRUE),
+  list(label = "demean 2 FE, weights",
        db = function(conn) dbreg(y ~ x1 + x2 | fe1 + grp, conn = conn, table = "dat", strategy = "demean", weights = "w"),
-       ref = fx(y ~ x1 + x2 | fe1 + grp, vcov = "iid", weights = ~w), tol = tol_ap),
+       ref = fx(y ~ x1 + x2 | fe1 + grp, vcov = "iid", weights = ~w), tol = tol_ap, solvers = TRUE),
+  # (the direct solver's crosstab of the largest FE reads its rows once per
+  # other FE: MySQL can't do that in one query)
+  list(label = "demean 3 FE",
+       db = function(conn) dbreg(y ~ x1 + x2 | fe1 + fe2 + grp, conn = conn, table = "dat", strategy = "demean", vcov = "hc1"),
+       ref = fx(y ~ x1 + x2 | fe1 + fe2 + grp, vcov = "hc1"), tol = tol_ap, solvers = TRUE),
   list(label = "compress with FE",
        db = function(conn) dbreg(y ~ d1 | fe2, conn = conn, table = "dat", strategy = "compress"),
        ref = fx(y ~ d1 | fe2, vcov = "iid")),
@@ -140,9 +248,9 @@ cases = list(
   list(label = "demean 1 FE, integer outcome",
        db = function(conn) dbreg(cnt ~ d1 + x1 | fe1, conn = conn, table = "dat", strategy = "demean"),
        ref = fx(cnt ~ d1 + x1 | fe1, vcov = "iid")),
-  list(label = "demean 2 FE (AP), integer outcome",
+  list(label = "demean 2 FE, integer outcome",
        db = function(conn) dbreg(cnt ~ d1 + x1 | grp + d2, conn = conn, table = "dat", strategy = "demean"),
-       ref = fx(cnt ~ d1 + x1 | grp + d2, vcov = "iid")),
+       ref = fx(cnt ~ d1 + x1 | grp + d2, vcov = "iid"), solvers = TRUE),
   list(label = "compress, clustered",
        db = function(conn) dbreg(y ~ d1 + d2, conn = conn, table = "dat", strategy = "compress", vcov = ~cl),
        ref = fx(y ~ d1 + d2, vcov = ~cl)),
@@ -177,6 +285,17 @@ cases = list(
        ref = fx(y ~ x1 | fe1 | d ~ z, vcov = "iid"))
 )
 
+# FE that aren't demeaned analytically: once with the direct solver (an error
+# of it fails the case, rather than falling back) and once with alternating
+# projections
+solvers = c("direct solver" = "moments", "AP" = "iterative")
+cases = unlist(lapply(cases, function(case) {
+  if (!isTRUE(case[["solvers"]])) return(list(case))
+  lapply(names(solvers), function(nm) {
+    utils::modifyList(case, list(label = sprintf("%s (%s)", case[["label"]], nm), solver = solvers[[nm]]))
+  })
+}), recursive = FALSE)
+
 # GLMs, where this version of dbreg has them
 if ("family" %in% names(formals(dbreg))) {
   cases = c(cases, list(
@@ -201,13 +320,34 @@ for (backend in backends_requested()) {
     DBI::dbDisconnect(conn)
     next
   }
-  expect_equal(dbreg:::detect_backend(conn), sub("mariadb", "mysql", backend),
+  detected = c(mariadb = "mysql", databricks = "spark")
+  expect_equal(dbreg:::detect_backend(conn), if (backend %in% names(detected)) detected[[backend]] else backend,
                info = paste0("[", backend, "] detect_backend"))
+
+  # R numbers written to a temporary table, as the direct FE solver does:
+  # stored as sent (to the last digit), also over several statements where
+  # they go as SQL literals
+  up = data.frame(idx = 1:300, g0 = c(0.1, -1 / 3, 1e-300, 1e300, rnorm(296)), g1 = rnorm(300) * 10^sample(-20:20, 300, TRUE))
+  up_table = dbreg:::dialect_temp_name(conn, "dbreg_upload")
+  stored = tryCatch({
+    dbreg:::dialect_write_temp_table(conn, conn, up_table, up, max_bytes = 4000)
+    DBI::dbGetQuery(conn, paste("SELECT idx, g0, g1 FROM", up_table, "ORDER BY idx"))
+  }, error = function(e) e)
+  if (inherits(stored, "error")) {
+    expect_true(FALSE, info = paste0("[", backend, "] upload: ", conditionMessage(stored)))
+  } else {
+    expect_equal(as.numeric(stored[["idx"]]), as.numeric(up[["idx"]]), info = paste0("[", backend, "] upload (idx)"))
+    expect_identical(stored[["g0"]], up[["g0"]], info = paste0("[", backend, "] upload (g0)"))
+    expect_identical(stored[["g1"]], up[["g1"]], info = paste0("[", backend, "] upload (g1)"))
+  }
+  dbreg:::dialect_drop_table(conn, conn, up_table)
 
   for (case in cases) {
     info = paste0("[", backend, "] ", case[["label"]])
     if (nzchar(Sys.getenv("DBREG_TEST_TRACE"))) message(info)
+    old_solver = if (is.null(case[["solver"]])) list() else options(dbreg.ap_solver = case[["solver"]])
     fit = tryCatch(suppressMessages(case[["db"]](conn)), error = function(e) e)
+    options(old_solver)
     if (inherits(fit, "error")) {
       expect_true(FALSE, info = paste0(info, ": ", conditionMessage(fit)))
       next

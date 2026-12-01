@@ -7,9 +7,9 @@
 sql_not_nan(conn, from_statement, vars)
 }
 \arguments{
-\item{conn}{Database connection (`NULL`: no clauses).}
+\item{conn}{Database connection (\code{NULL}: no clauses).}
 
-\item{from_statement}{`FROM` clause the columns are read from.}
+\item{from_statement}{\code{FROM} clause the columns are read from.}
 
 \item{vars}{Column names.}
 }
@@ -17,11 +17,11 @@ sql_not_nan(conn, from_statement, vars)
 Character vector of SQL predicates (possibly empty).
 }
 \description{
-`NOT` [dialect_is_nan()] clauses for the floating-point columns among
-`vars`, on the backends where NaN is a value rather than a `NULL`: there a
-NaN passes `IS NOT NULL` and `> 0`, and one NaN makes every moment NaN. The
+\code{NOT} \code{\link[=dialect_is_nan]{dialect_is_nan()}} clauses for the floating-point columns among
+\code{vars}, on the backends where NaN is a value rather than a \code{NULL}: there a
+NaN passes \verb{IS NOT NULL} and \verb{> 0}, and one NaN makes every moment NaN. The
 columns tested are those an empty result returns as plain doubles. Dates
-and `integer64` columns carry a class and are skipped, but drivers that
+and \code{integer64} columns carry a class and are skipped, but drivers that
 return 64-bit integers or decimals as plain doubles (DuckDB's default, for
 instance) get a test on those too: harmless, and cheap.
 }

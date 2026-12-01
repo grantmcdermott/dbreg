@@ -8,8 +8,8 @@ basis_column_sql(geo, x_name, degree)
 }
 \description{
 Uses binsreg's basis: u = (x - x_left) / h, where h is the bin width, so u is
-in [0, 1] within each bin. Returns one column per present bin and power:
-`u_<bin>` and `u<d>_<bin>`, which are u^d inside the bin and 0 elsewhere.
+in \verb{[0, 1]} within each bin. Returns one column per present bin and power:
+\verb{u_<bin>} and \verb{u<d>_<bin>}, which are u^d inside the bin and 0 elsewhere.
 These explicit columns stop the compress strategy pooling the interactions.
 }
 \keyword{internal}

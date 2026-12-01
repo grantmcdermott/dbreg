@@ -8,10 +8,69 @@
 #' - `dbreg.verbose`: Default for the `verbose` argument of [dbreg()],
 #'   [dbivreg()] and [dbbinsreg()]. Default `FALSE`.
 #'
+#' @section Factor regressors:
+#' Without fixed effects, the `"moments"` strategy aggregates cross-moments
+#' within factor cells when the regressors include factors or `i()` terms,
+#' rather than expanding every dummy row by row.
+#'
+#' - `dbreg.factor_moments_max`: Largest number of values in the table of
+#'   cells read into R: at most one cell per combination of the factors'
+#'   levels (or missing values), times the columns of that table (one per
+#'   regressor, plus a count and the sums of the numeric cross-products).
+#'   Larger designs are expanded row by row. Default `5e7`; `0` always expands
+#'   row by row.
+#'
+#' @section Direct fixed effects solver:
+#' When the `"demean"` strategy can't demean analytically (unbalanced or
+#' weighted two-way FE, or three or more FE), [dbreg()] and [dbivreg()] solve
+#' the FE normal equations directly from sufficient statistics: sums within
+#' FE levels and crosstabs of the FE, computed in SQL. The FE with the most
+#' levels is eliminated in the database and only the system over the levels
+#' of the other FE is solved in R, by preconditioned conjugate gradients. The
+#' demeaned rows are then formed in SQL. There is no iteration over the rows,
+#' so the cost does not grow with how poorly the FE are connected (e.g.
+#' workers who rarely change firms). Alternating projections remain the
+#' fallback.
+#'
+#' On well-connected FE, such as random assignment or products sold in most
+#' stores, alternating projections converge in a few cycles and can be 2-3x
+#' faster than the direct solver. But both are fast in these "dense" cases,
+#' taking about a second on 5M rows. On poorly connected FE, such as workers
+#' who rarely change firms or many FE levels observed only once, the direct
+#' solver is typically 50-100x faster and alternating projections may not
+#' converge at all. Since the potential loss is small and the potential gain
+#' is large, the direct solver is the default.
+#'
+#' - `dbreg.ap_solver`: `"auto"` (default) uses the direct solver on every
+#'   backend, and alternating projections when it fails. It is tested on
+#'   DuckDB and Spark; on other backends, an error in the direct solver
+#'   (e.g. an unsupported SQL feature) falls back to alternating projections
+#'   with a warning asking you to report it. `"moments"` uses the direct
+#'   solver without the cap below (an error if it fails). `"iterative"`
+#'   always uses alternating projections.
+#'   The reduced system is solved by Jacobi-preconditioned conjugate
+#'   gradients, applied without forming it until the work spent reaches the
+#'   cost of forming it (at most twice the cost of the better choice), with a
+#'   sparse Cholesky preconditioner as a last resort.
+#' - `dbreg.fe_max_crosstab`: Largest number of crosstab rows that `"auto"`
+#'   reads into R from a backend other than DuckDB, where they travel over
+#'   the network; above it, `"auto"` falls back to alternating projections.
+#'   The crosstabs have one row per distinct pair of levels of the largest FE
+#'   and another FE (three numbers), so in a panel they can approach the
+#'   number of data rows times the number of other FE. Default `1e7`. This is
+#'   higher than `compress_nmax` because the rows are narrow and the
+#'   fallback is costlier. Raise it on a fast connection to a large machine.
+#' - `dbreg.fe_tol`: Relative residual at which the reduced system is solved.
+#'   Default `1e-12`.
+#' - `dbreg.fe_max_iter`: Maximum conjugate gradient iterations. Default
+#'   `5000`.
+#' - `dbreg.fe_max_residual`: Largest relative residual accepted before
+#'   falling back to alternating projections. Default `1e-6`.
+#'
 #' @section Alternating projections:
 #' Alternating projections (AP) recover exact fixed effects when the
-#' `"demean"` strategy can't demean analytically, e.g. for unbalanced or
-#' weighted two-way FE, or three or more FE. Used by [dbreg()] and [dbivreg()].
+#' `"demean"` strategy can't demean analytically and the direct solver is not
+#' used (see above). Used by [dbreg()] and [dbivreg()].
 #'
 #' - `dbreg.ap_max_iter`: Maximum number of AP cycles. Default `100`.
 #' - `dbreg.ap_tol`: Convergence tolerance, i.e. the largest absolute
@@ -33,5 +92,4 @@
 #' op = options(dbreg.ap_tol = 1e-8)
 #' options(op)
 #' @name dbreg-options
-#' @md
 NULL

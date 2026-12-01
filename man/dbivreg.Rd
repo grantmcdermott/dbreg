@@ -90,7 +90,7 @@ backend. The current implementation supports three exact strategies:
 \item \code{strategy = "demean"} for one or more absorbed fixed effects.
 }
 
-Multi-way fixed effects use exact alternating projections when there are
-more than two fixed effects, or when two-way fixed effects are unbalanced or
-weights are supplied.
+Multi-way fixed effects (more than two, or two that are unbalanced or
+weighted) are solved exactly from sufficient statistics, with alternating
+projections as a fallback (see \link{dbreg-options}).
 }

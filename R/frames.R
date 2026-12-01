@@ -90,8 +90,10 @@ absorbed_regressors = function(inputs, frame, x_sql, x_names, ss) {
 #' Sweeps out the fixed effects from the outcome and regressors, producing
 #' `<var>_tilde` columns in a `demeaned` CTE. One FE and balanced, unweighted
 #' two-way panels are demeaned analytically in SQL. Otherwise (3+ FE, or two
-#' FE that are weighted or unbalanced) alternating projections are run into a
-#' temp table, which `cleanup()` drops.
+#' FE that are weighted or unbalanced) the FE are solved directly from
+#' sufficient statistics ([build_fe_solver_frame()]), or by alternating
+#' projections (see `dbreg.ap_solver` in [dbreg-options]), into temp tables
+#' that `cleanup()` drops.
 #'
 #' @inheritParams build_base_frame
 #' @param tag Prefix for messages, e.g. `"dbreg"`.
@@ -117,11 +119,70 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
     }
     use_ap = !is.null(weights) || !isTRUE(is_balanced)
   }
-  if (use_ap && verbose) {
-    message(sprintf("[%s] Using alternating projections for FE demeaning", tag))
-  }
   if (use_ap && sql_only) {
     stop(sprintf("[%s] sql_only is not supported for alternating projections.", tag), call. = FALSE)
+  }
+
+  # Direct solver first (R/fe_solver.R; see `dbreg.ap_solver` in
+  # [dbreg-options]). AP remains the fallback.
+  if (use_ap) {
+    solver = getOption("dbreg.ap_solver", "auto")
+    if (!(is.character(solver) && length(solver) == 1L && solver %in% c("auto", "moments", "iterative"))) {
+      stop(sprintf("[%s] dbreg.ap_solver must be \"auto\", \"moments\" or \"iterative\".", tag), call. = FALSE)
+    }
+    backend = detect_backend(conn)
+    if (solver != "iterative") {
+      # Remote backends send the FE crosstabs over the network into R: under
+      # "auto", cap their rows (narrow rows, and AP is the dearer fallback,
+      # hence a higher default than compress_nmax; an explicit "moments" is
+      # not capped, as an explicit "compress" isn't)
+      max_collect = Inf
+      if (solver == "auto" && backend != "duckdb") {
+        max_collect = getOption("dbreg.fe_max_crosstab", 1e7)
+        if (!(is.numeric(max_collect) && length(max_collect) == 1L && !is.na(max_collect) && max_collect > 0)) {
+          stop(sprintf("[%s] dbreg.fe_max_crosstab must be a positive number.", tag), call. = FALSE)
+        }
+      }
+      # A failed solve, the cap or memory falls back to AP. Other errors are
+      # bugs on the tested backends; elsewhere they are more likely SQL
+      # dialect gaps, so "auto" falls back with a warning asking for a report
+      tested = backend %in% fe_solver_tested_backends
+      fallback = function(e) {
+        if (solver == "moments") stop(e)
+        message(sprintf("[%s] Direct FE solver not used (%s); using alternating projections", tag, conditionMessage(e)))
+        NULL
+      }
+      untested_failure = function(e) {
+        report = fe_solver_report(conn, backend, e)
+        if (solver == "moments") {
+          stop(sprintf("[%s] %s", tag, report), call. = FALSE)
+        }
+        warning(sprintf(
+          "[%s] %s\nUsing alternating projections instead. To skip the direct solver, set options(dbreg.ap_solver = \"iterative\").",
+          tag, report
+        ), call. = FALSE)
+        NULL
+      }
+      direct = tryCatch(
+        build_fe_solver_frame(inputs, x_sql, x_names, tag = tag, max_collect = max_collect),
+        dbreg_fe_unsolved = fallback,
+        error = function(e) {
+          if (grepl("cannot allocate", conditionMessage(e))) {
+            fallback(e)
+          } else if (!tested) {
+            untested_failure(e)
+          } else {
+            stop(e)
+          }
+        }
+      )
+      if (!is.null(direct)) {
+        return(direct)
+      }
+    }
+  }
+  if (use_ap && verbose) {
+    message(sprintf("[%s] Using alternating projections for FE demeaning", tag))
   }
 
   cleanup = function() invisible(NULL)
@@ -222,4 +283,129 @@ frame_moments_sql = function(frame, y, x, conn) {
     paste(terms, collapse = ",\n    "),
     "\n  FROM ", frame[["cte_name"]], "\n)\nSELECT * FROM moments"
   )
+}
+
+# Cross-moments by factor cells
+#
+# With factor regressors (or i() terms), every design column is a function of
+# the categorical variables (the "cell" of a row) times a product of numeric
+# variables: a dummy is c(cell), i(f, x) is c(cell) * x. Expanding the dummies
+# makes the moments pass sum p^2 / 2 products per row, most of them zero.
+# Instead, one GROUP BY over the cells sums the products of the few distinct
+# numeric parts, and R assembles
+#
+#   (X'WX)[j, k] = sum over cells c of c_j(c) c_k(c) M_c[j, k]
+#
+# with M_c[j, k] the sum of w times the numeric parts of columns j and k over
+# the rows of cell c. Exact (up to rounding), since c_j is constant within a
+# cell. The same aggregation with weights (w e)^2 gives the HC1 meat.
+
+#' Cross-moments by factor cells
+#'
+#' `factor_moments_plan()` describes the columns of the moment matrix (the
+#' intercept, the regressors and the outcome), `factor_moments_sql()` writes
+#' the query (one row per cell), `factor_cross_moments()` assembles the matrix
+#' from its result, and `factor_meat_hc1()` returns the HC1 meat of a fit.
+#'
+#' @param sql_design Result of [sql_model_matrix()].
+#' @param inputs Inputs environment.
+#' @return `factor_moments_plan()` returns `NULL` when the rows are not
+#'   aggregated by cells: no categorical variable, `data_only`,
+#'   `drop_missings = FALSE` (missing values make a cell's sums differ from
+#'   the row-wise ones, where a dummy's zeros are not missing), a variable
+#'   that is both categorical and numeric (`i(f) + f`), or a table of cells
+#'   that could exceed `getOption("dbreg.factor_moments_max", 5e7)` values
+#'   (at most one cell per combination of levels or missing values, times
+#'   the columns of the query; `0` turns the cells off).
+#' @keywords internal
+factor_moments_plan = function(sql_design, inputs) {
+  env2env(inputs, environment(), c("yvar", "conn", "intercept", "data_only", "drop_missings"))
+  levels = sql_design[["factor_levels"]]
+  # Columns of the moment matrix: name, SQL and numeric variables of each
+  const = !isFALSE(intercept)
+  cols = c(if (const) "(Intercept)", sql_design[["aliases"]], yvar)
+  exprs = c(if (const) "1.0", sql_design[["select_exprs"]], yvar)
+  num = c(if (const) list(NULL), sql_design[["numeric_vars"]], list(yvar))
+  # SQL of the numeric part of each column
+  num_sql = vapply(num, function(v) {
+    if (length(v)) paste(dialect_cast_double(conn, sort(v)), collapse = " * ") else "1.0"
+  }, character(1))
+  # Values in the table of cells: per cell, the value of each column, the
+  # count and the sums over pairs of distinct numeric parts
+  q = length(unique(num_sql))
+  size = prod(lengths(levels) + 1) * (length(cols) + 1 + q * (q + 1) / 2)
+  max_size = getOption("dbreg.factor_moments_max", 5e7)
+  if (
+    !length(levels) || isTRUE(data_only) || !isTRUE(drop_missings) || any(names(levels) %in% unlist(num)) ||
+      !(max_size > 0) || size > max_size
+  ) {
+    return(NULL)
+  }
+  list(
+    cols = cols,
+    exprs = stats::setNames(exprs, cols),
+    num_sql = num_sql,
+    group_vars = names(levels),
+    num_vars = unique(unlist(num))
+  )
+}
+
+#' @rdname factor_moments_plan
+#' @param plan Result of `factor_moments_plan()`.
+#' @param weights_expr SQL weight of each row, or `NULL`.
+factor_moments_sql = function(plan, inputs, weights_expr = sql_weight_expr(inputs[["weights"]])) {
+  u = unique(plan[["num_sql"]])
+  ab = which(upper.tri(diag(length(u)), diag = TRUE), arr.ind = TRUE)
+  sums = sprintf("dbreg_m%d_%d", ab[, 1], ab[, 2])
+  g = paste(plan[["group_vars"]], collapse = ", ")
+  paste0(
+    "WITH base AS (\n  SELECT ", paste(c(plan[["group_vars"]], plan[["num_vars"]]), collapse = ", "), ", ",
+    if (is.null(weights_expr)) "1.0" else weights_expr, " AS dbreg_w ", inputs[["from_statement"]], "\n),\n",
+    "cells AS (\n  SELECT ", g, ", ", dialect_count(inputs[["conn"]], alias = "dbreg_n"), ",\n    ",
+    paste(sprintf("SUM(dbreg_w * %s * %s) AS %s", u[ab[, 1]], u[ab[, 2]], sums), collapse = ",\n    "),
+    "\n  FROM base\n  GROUP BY ", g, "\n),\n",
+    # The value of a column in a cell: its expression with the numeric variables set to 1
+    "design AS (\n  SELECT cells.*, ", paste(sprintf("1.0 AS %s", plan[["num_vars"]]), collapse = ", "), " FROM cells\n)\n",
+    "SELECT ", paste(sprintf("%s AS dbreg_c%d", plan[["exprs"]], seq_along(plan[["exprs"]])), collapse = ", "),
+    ", dbreg_n, ", paste(sums, collapse = ", "), "\nFROM design"
+  )
+}
+
+#' @rdname factor_moments_plan
+#' @param cells Result of the query of `factor_moments_sql()`, read with
+#'   [db_query()] (no integer64 columns).
+factor_cross_moments = function(plan, cells) {
+  cols = plan[["cols"]]
+  key = match(plan[["num_sql"]], unique(plan[["num_sql"]]))
+  # Values of the columns in the cells, by numeric part: sparse, since a cell
+  # has one level of each factor
+  C = lapply(seq_len(max(key)), function(a) {
+    v = cells[sprintf("dbreg_c%d", which(key == a))]
+    nz = lapply(v, function(x) which(x != 0))
+    Matrix::sparseMatrix(
+      i = unlist(nz), j = rep(seq_along(v), lengths(nz)), x = unlist(Map(`[`, v, nz)),
+      dims = c(nrow(cells), length(v))
+    )
+  })
+  S = matrix(0, length(cols), length(cols), dimnames = list(cols, cols))
+  for (a in seq_along(C)) {
+    for (b in seq_along(C)) {
+      M = cells[[sprintf("dbreg_m%d_%d", min(a, b), max(a, b))]]
+      S[key == a, key == b] = as.matrix(Matrix::crossprod(C[[a]], Matrix::Diagonal(x = M) %*% C[[b]]))
+    }
+  }
+  S
+}
+
+#' @rdname factor_moments_plan
+#' @param fit Result of [fit_ols()].
+factor_meat_hc1 = function(plan, fit, inputs) {
+  env2env(inputs, environment(), c("conn", "yvar", "weights"))
+  x = fit[["x"]]
+  b = fit[["coef"]][, 1]
+  slopes = setdiff(x, "(Intercept)")
+  xb = sql_linear_predictor(unname(plan[["exprs"]][slopes]), b[slopes], if ("(Intercept)" %in% x) b[["(Intercept)"]])
+  we = paste(c(sql_weight_expr(weights), dialect_cast_double(conn, sprintf("(%s - %s)", yvar, xb))), collapse = " * ")
+  cells = db_query(conn, factor_moments_sql(plan, inputs, paste(we, we, sep = " * ")))
+  factor_cross_moments(plan, cells)[x, x, drop = FALSE]
 }

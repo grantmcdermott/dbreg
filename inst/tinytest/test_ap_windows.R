@@ -1,5 +1,8 @@
 library(dbreg)
 
+# These tests exercise alternating projections: bypass the direct FE solver
+old_solver = options(dbreg.ap_solver = "iterative")
+
 # Window implementation of alternating projections (AP). It is the Spark
 # default; `dbreg.ap_method = "window"` runs the same code on DuckDB.
 
@@ -116,3 +119,5 @@ expect_silent(dbreg(y ~ x1 | fe1 + fe2, conn = con, table = "fixture", strategy 
 expect_equal(sort(DBI::dbListTables(con)), c("decimal_fixture", "fixture"), info = "Tables dropped after fits")
 options(old)
 DBI::dbDisconnect(con, shutdown = TRUE)
+
+options(old_solver)

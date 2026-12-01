@@ -7,8 +7,8 @@
 restore_result_names(result, inputs)
 }
 \description{
-Applies `inputs$name_map` (see [safe_source()] and
-[register_factor_display()]) to coefficient, variable and data names, and
+Applies \code{inputs$name_map} (see \code{\link[=safe_source]{safe_source()}} and
+\code{\link[=register_factor_display]{register_factor_display()}}) to coefficient, variable and data names, and
 restores the user's formula.
 }
 \keyword{internal}

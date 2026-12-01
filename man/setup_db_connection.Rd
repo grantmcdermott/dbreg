@@ -20,12 +20,12 @@ and temp table naming (e.g., "dbreg" or "dbbinsreg")}
 }
 \value{
 A list containing:
-  \item{conn}{The database connection (created or provided)}
-  \item{table_name}{The table name to query from}
-  \item{from_statement}{SQL FROM clause (for dbreg-style queries)}
-  \item{own_conn}{Logical, TRUE if we created the connection}
-  \item{registered_table}{Name of registered table if data.frame was provided, else NULL}
-  \item{is_duckdb}{Logical, TRUE if the connection is DuckDB}
+\item{conn}{The database connection (created or provided)}
+\item{table_name}{The table name to query from}
+\item{from_statement}{SQL FROM clause (for dbreg-style queries)}
+\item{own_conn}{Logical, TRUE if we created the connection}
+\item{registered_table}{Name of registered table if data.frame was provided, else NULL}
+\item{is_duckdb}{Logical, TRUE if the connection is DuckDB}
 }
 \description{
 Handles the precedence logic for data sources (table > data > path),

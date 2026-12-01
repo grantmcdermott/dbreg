@@ -7,12 +7,12 @@
 dialect_cast_double(backend, x)
 }
 \arguments{
-\item{backend}{Backend name from [detect_backend()], or a connection.}
+\item{backend}{Backend name from \code{\link[=detect_backend]{detect_backend()}}, or a connection.}
 
 \item{x}{SQL expression(s).}
 }
 \description{
-`FLOAT` is single precision on DuckDB, MySQL, Spark and Athena (`REAL`),
+\code{FLOAT} is single precision on DuckDB, MySQL, Spark and Athena (\code{REAL}),
 which limits moment accuracy to ~1e-7. Use each backend's 8-byte type.
 }
 \keyword{internal}

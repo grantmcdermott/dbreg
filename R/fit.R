@@ -8,13 +8,13 @@
 
 #' Assemble a cross-moment matrix from aggregated SQL sums
 #'
-#' Reads the `sum_w*` columns produced by [build_weighted_moment_terms()] into
+#' Reads the `sum_w*` columns produced by `build_weighted_moment_terms()` into
 #' one symmetric matrix over `c("(Intercept)"?, vars, y)`. Any (sub-)regression
 #' can then be solved by indexing, e.g. `S[x, x]` and `S[x, y]`.
 #'
 #' @param moment_df One-row data frame of aggregated moments.
 #' @param vars Variable names, in the order passed to
-#'   [build_weighted_moment_terms()].
+#'   `build_weighted_moment_terms()`.
 #' @param y Name for the outcome row/column.
 #' @param intercept Logical. Include the constant (requires the linear sums).
 #' @keywords internal
