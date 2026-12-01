@@ -310,14 +310,15 @@ factor_moments_sql = function(plan, inputs, weights_expr = sql_weight_expr(input
 }
 
 #' @rdname factor_moments_plan
-#' @param cells Result of the query of `factor_moments_sql()`.
+#' @param cells Result of the query of `factor_moments_sql()`, read with
+#'   [db_query()] (no integer64 columns).
 factor_cross_moments = function(plan, cells) {
   cols = plan[["cols"]]
   key = match(plan[["num_sql"]], unique(plan[["num_sql"]]))
   # Values of the columns in the cells, by numeric part: sparse, since a cell
   # has one level of each factor
   C = lapply(seq_len(max(key)), function(a) {
-    v = lapply(cells[sprintf("dbreg_c%d", which(key == a))], as.numeric)
+    v = cells[sprintf("dbreg_c%d", which(key == a))]
     nz = lapply(v, function(x) which(x != 0))
     Matrix::sparseMatrix(
       i = unlist(nz), j = rep(seq_along(v), lengths(nz)), x = unlist(Map(`[`, v, nz)),
@@ -327,7 +328,7 @@ factor_cross_moments = function(plan, cells) {
   S = matrix(0, length(cols), length(cols), dimnames = list(cols, cols))
   for (a in seq_along(C)) {
     for (b in seq_along(C)) {
-      M = as.numeric(cells[[sprintf("dbreg_m%d_%d", min(a, b), max(a, b))]]) # (BIGINT may come back as integer64)
+      M = cells[[sprintf("dbreg_m%d_%d", min(a, b), max(a, b))]]
       S[key == a, key == b] = as.matrix(Matrix::crossprod(C[[a]], Matrix::Diagonal(x = M) %*% C[[b]]))
     }
   }
@@ -343,6 +344,6 @@ factor_meat_hc1 = function(plan, fit, inputs) {
   slopes = setdiff(x, "(Intercept)")
   xb = sql_linear_predictor(unname(plan[["exprs"]][slopes]), b[slopes], if ("(Intercept)" %in% x) b[["(Intercept)"]])
   we = paste(c(sql_weight_expr(weights), sql_cast_double(sprintf("(%s - %s)", yvar, xb), conn)), collapse = " * ")
-  cells = dbGetQuery(conn, factor_moments_sql(plan, inputs, paste(we, we, sep = " * ")))
+  cells = db_query(conn, factor_moments_sql(plan, inputs, paste(we, we, sep = " * ")))
   factor_cross_moments(plan, cells)[x, x, drop = FALSE]
 }

@@ -936,7 +936,7 @@ choose_strategy = function(inputs) {
       }
     } else {
       # Total rows (safe: COUNT(*) is supported pretty much everywhere)
-      total_n = dbGetQuery(conn, glue(
+      total_n = db_query(conn, glue(
         "SELECT CAST(COUNT(*) AS BIGINT) AS n FROM (SELECT * {from_statement}) t"
       ))[["n"]]
       # count unique keys over regressors + FEs (may be multi-column)
