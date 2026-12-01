@@ -80,6 +80,8 @@ dat$cnt = rpois(n, exp(0.3 + 0.4 * dat$x1 + dat$fe2 / 20))
 # Discrete instrument and endogenous regressor, for IV compress
 dat$zc = sample(0:2, n, TRUE)
 dat$dc = as.integer(dat$zc + rbinom(n, 1, 0.5) > 1)
+# Large integer outcome: its cluster-by-cell sums pass 2^31
+dat$big = as.integer(3e8 + round(1e5 * dat$y))
 # Group means of the regressors by fe1: the Mundlak reference (R side only)
 mundlak_dat = transform(dat, m_d1 = ave(d1, fe1), m_x1 = ave(x1, fe1))
 
@@ -136,6 +138,14 @@ cases = list(
   list(label = "iv compress, clustered",
        db = function(conn) dbivreg(y ~ d2 | dc ~ zc, conn = conn, table = "dat", strategy = "compress", vcov = ~cl),
        ref = fx(y ~ d2 | dc ~ zc, vcov = ~cl)),
+  # drop_missings = FALSE forces the cluster-by-cell fallback, which sums the
+  # outcome in SQL: no 32-bit integer overflow on SQL Server
+  list(label = "compress, clustered fallback, large integer outcome",
+       db = function(conn) dbreg(big ~ d1 + d2, conn = conn, table = "dat", strategy = "compress", vcov = ~cl, drop_missings = FALSE),
+       ref = fx(big ~ d1 + d2, vcov = ~cl)),
+  list(label = "iv compress, clustered fallback, large integer outcome",
+       db = function(conn) dbivreg(big ~ d2 | dc ~ zc, conn = conn, table = "dat", strategy = "compress", vcov = ~cl, drop_missings = FALSE),
+       ref = fx(big ~ d2 | dc ~ zc, vcov = ~cl)),
   list(label = "iv moments",
        db = function(conn) dbivreg(y ~ x1 | d ~ z, conn = conn, table = "dat", strategy = "moments", vcov = "hc1"),
        ref = fx(y ~ x1 | d ~ z, vcov = "hc1")),
