@@ -126,13 +126,14 @@ glm_fill = function(template, ...) as.character(glue::glue_data(list(...), templ
 
 # Source of an IRLS step: the rows of `from_statement` with eta (SQL in their
 # columns and those of the `joins`), eta bounded, mu, mu' and the working
-# response dbreg_z and weights dbreg_w
-glm_working_from = function(from_statement, fsql, eta, y, weights, joins = character(0)) {
+# response dbreg_z (less the offset, which the regression doesn't fit) and
+# weights dbreg_w
+glm_working_from = function(from_statement, fsql, eta, y, weights, joins = character(0), offset = NULL) {
   pw = if (is.null(weights)) "1.0" else weights
   b = fsql[["bounds"]]
   etac = if (is.null(b)) "dbreg_eta" else sprintf("CASE WHEN dbreg_eta < %1$.17g THEN %1$.17g WHEN dbreg_eta > %2$.17g THEN %2$.17g ELSE dbreg_eta END", b[1], b[2])
   paste0(
-    "FROM (SELECT *, dbreg_eta + (", y, " - dbreg_mu) / dbreg_mueta AS dbreg_z, ",
+    "FROM (SELECT *, dbreg_eta", if (!is.null(offset)) paste0(" - ", offset), " + (", y, " - dbreg_mu) / dbreg_mueta AS dbreg_z, ",
     pw, " * dbreg_mueta * dbreg_mueta / (", glm_fill(fsql[["var"]], mu = "dbreg_mu"), ") AS dbreg_w\n",
     "  FROM (SELECT *, ", glm_fill(fsql[["mu_eta"]], eta = "dbreg_etac", mu = "dbreg_mu"), " AS dbreg_mueta\n",
     "  FROM (SELECT *, ", glm_fill(fsql[["mu"]], eta = "dbreg_etac"), " AS dbreg_mu\n",
@@ -144,11 +145,11 @@ glm_working_from = function(from_statement, fsql, eta, y, weights, joins = chara
 
 # eta of a state of the iterations, list(b, c, tables, fe): x'b + c + the
 # values in `tables` (columns dbreg_key, dbreg_a) at each row's level of the
-# FE `fe`
-glm_eta = function(state, x_sql) {
+# FE `fe`, plus the offset
+glm_eta = function(state, x_sql, offset = NULL) {
   k = seq_along(state[["tables"]])
   list(
-    eta = sql_linear_predictor(c(x_sql, sprintf("COALESCE(a%d.dbreg_a, 0)", k)), c(state[["b"]], rep(1, length(k))), state[["c"]]),
+    eta = sql_linear_predictor(c(x_sql, sprintf("COALESCE(a%d.dbreg_a, 0)", k), offset), c(state[["b"]], rep(1, length(k) + length(offset))), state[["c"]]),
     joins = sprintf("LEFT JOIN %s a%d ON t.%s = a%d.dbreg_key", state[["tables"]], k, state[["fe"]], k)
   )
 }
@@ -197,7 +198,7 @@ glm_strategy = function(inputs) {
 execute_glm_strategy = function(inputs, chosen_strategy) {
   env2env(inputs, environment(), c(
     "conn", "fml", "fe", "yvar", "xvars", "weights", "intercept", "family",
-    "from_statement", "vcov_type_req", "ssc", "verbose"
+    "from_statement", "vcov_type_req", "ssc", "verbose", "offset"
   ))
   binomial = family[["family"]] %in% c("binomial", "quasibinomial")
   fsql = glm_family_sql(family)
@@ -269,21 +270,22 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   deviance_of = function(lp) {
     dbGetQuery(conn, paste0(
       "SELECT SUM(", pw, " * (", glm_fill(fsql[["dev"]], y = yvar, mu = "dbreg_mu"), ")) AS dev ",
-      glm_working_from(from_statement, fsql, lp[["eta"]], yvar, weights, lp[["joins"]])
+      glm_working_from(from_statement, fsql, lp[["eta"]], yvar, weights, lp[["joins"]], offset)
     ))[["dev"]]
   }
 
   # The first step starts from glm()'s starting values; the reference state
-  # of its step halving is eta = 1e-5 (as feglm())
+  # of its step halving is eta = 1e-5 plus the offset, and its reference
+  # deviance that of eta = 1e-5 (as feglm())
   eta = glm_fill(fsql[["start"]], y = yvar, w = pw)
   joins = character(0)
   old = list(b = setNames(numeric(length(x_names)), x_names), c = 1e-5, tables = character(0), fe = character(0))
-  dev_old = deviance_of(glm_eta(old, x_sql))
+  dev_old = deviance_of(list(eta = "1e-05", joins = character(0)))
   dropped = character(0)
   converged = FALSE
   halvings = 0L
   for (iter in seq_len(max_iter)) {
-    step[["from_statement"]] = glm_working_from(from_statement, fsql, eta, yvar, weights, joins)
+    step[["from_statement"]] = glm_working_from(from_statement, fsql, eta, yvar, weights, joins, offset)
     prev = frame
     frame = if (length(fe)) build_fe_solver_frame(step, x_sql, x_names) else build_base_frame(step, x_sql, x_names)
     # (the previous state's tables are read by the new frame's base table only)
@@ -315,7 +317,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
       new[["b"]] = new[["b"]][keep]
       old[["b"]] = old[["b"]][keep]
     }
-    lp = glm_eta(new, x_sql)
+    lp = glm_eta(new, x_sql, offset)
     dev = deviance_of(lp)
     dev_evol = dev - dev_old
     # Step halving (feglm()): while the deviance is not finite or has grown,
@@ -334,7 +336,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
         }
         h = h + 1L
         new = halfway(old, new)
-        lp = glm_eta(new, x_sql)
+        lp = glm_eta(new, x_sql, offset)
         dev = deviance_of(lp)
       }
       halvings = halvings + h
@@ -355,6 +357,17 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     warning(sprintf("[dbreg] IRLS did not converge in %d iterations (see `dbreg.glm_max_iter`).", max_iter), call. = FALSE)
   }
   deviance = dev
+  # The FE values of the fit, for predict(): eta = x'b + constant + values,
+  # one data frame (level, value) per FE, in the order of `fe`
+  fe_values = NULL
+  if (length(fe)) {
+    vals = lapply(old[["tables"]], function(tb) {
+      v = dbGetQuery(conn, paste0("SELECT dbreg_key AS level, dbreg_a AS value FROM ", tb))
+      v[["level"]] = as.character(v[["level"]])
+      v
+    })
+    fe_values = list(constant = old[["c"]], values = vals[match(fe, old[["fe"]])])
+  }
 
   n_total = as.numeric(moments_df[["n_total"]])
   n_fe_levels = vapply(seq_along(fe), function(k) as.integer(moments_df[[sprintf("n_fe%d", k)]]), integer(1))
@@ -366,12 +379,15 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     n_params = n_params - nested_fe_df(inputs, from_statement)
   }
   fixed_dispersion = !startsWith(family[["family"]], "quasi")
+  # (iid, as fixest: the dispersion times (n - 1) / (n - K), K the
+  # coefficients and the FE levels)
+  iid_adj = (n_total - 1) / max(n_total - p - df_fe, 1)
   vcov_mat = compute_vcov(
     vcov_type = vcov_type_req,
     strategy = chosen_strategy,
     XtX_inv = fit[["bread"]],
     # (iid: sigma^2 = rss / df_res, the dispersion)
-    rss = if (fixed_dispersion) df_res else fit[["rss"]],
+    rss = iid_adj * (if (fixed_dispersion) df_res else fit[["rss"]]),
     df_res = df_res,
     nobs_orig = n_total,
     n_params = n_params,
@@ -396,6 +412,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     family = family,
     deviance = deviance,
     iterations = iter,
-    step_halvings = halvings
+    step_halvings = halvings,
+    fe_values = fe_values
   )
 }

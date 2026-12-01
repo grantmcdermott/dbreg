@@ -34,6 +34,7 @@ globalVariables(c(
   "instr_names",
   "instr_vars",
   "intercept",
+  "offset",
   "path",
   "sql_only",
   "ssc",

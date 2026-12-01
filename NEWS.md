@@ -48,8 +48,13 @@ New features
   cloglog links). They are fit by iteratively reweighted least squares, each
   iteration a weighted least squares pass in SQL, with any number of fixed
   effects (solved directly at each iteration), weights, and iid, HC1 or
-  clustered standard errors. Convergence and step halving are those of
-  `fixest::feglm()`. Results match `glm()` and `fixest::feglm()`.
+  clustered standard errors. Convergence, step halving and the small sample
+  correction of iid standard errors are those of `fixest::feglm()`, whose
+  results they match. `predict()` returns the response or, with
+  `type = "link"`, the linear predictor.
+- `dbreg()` gains an `offset` argument (a column name or one-sided formula,
+  as in `fixest`): it enters the linear predictor of GLMs, and linear models
+  regress the outcome less the offset.
 - `dbbinsreg()` is much faster and lighter on memory for unconstrained
   binscatters (`smooth = 0`, the default). Bin assignment, bin geometry and
   the regression now all run in the database, and only aggregates return to

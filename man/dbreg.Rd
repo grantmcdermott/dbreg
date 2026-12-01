@@ -12,6 +12,7 @@ dbreg(
   path = NULL,
   family = "gaussian",
   weights = NULL,
+  offset = NULL,
   vcov = c("iid", "hc1"),
   strategy = c("auto", "compress", "moments", "demean", "within", "mundlak"),
   compress_ratio = NULL,
@@ -76,6 +77,13 @@ Generalized Linear Models section below.}
 or NULL (default) for unweighted regression. Weights must be non-negative;
 rows with zero weight are dropped. Weighted regressions support \code{"iid"},
 \code{"hc1"}, and clustered SEs, and are compatible with all strategies.}
+
+\item{offset}{A column whose values enter the linear predictor with a
+coefficient fixed at 1: a character string (column name) or a one-sided
+formula (e.g. \code{~log_exposure}), as in \code{fixest}. For linear models, the
+outcome less the offset is regressed on the regressors; for generalized
+linear models, the offset enters the linear predictor (e.g. the log of
+exposure in a Poisson model). Predictions add it back from \code{newdata}.}
 
 \item{vcov}{Character string or formula denoting the desired type of variance-
 covariance correction / standard errors. Options are \code{"iid"} (default),
@@ -282,9 +290,12 @@ changes by less than \code{dbreg.glm_tol} (relative), and a step that raises the
 deviance (or makes it non-finite) is halved until it doesn't; see
 \link{dbreg-options}. Standard errors (\code{"iid"}, \code{"hc1"} or clustered) are those
 of the last weighted least squares fit, which are those of
-\code{\link[stats:glm]{stats::glm()}} (and \code{fixest::feglm()} with FE); the iid ones are scaled
-by the estimated dispersion for the quasi families. The deviance is
-reported. \code{predict()} is not yet supported.
+\code{fixest::feglm()}: the iid ones carry its small sample correction
+\eqn{(n - 1) / (n - K)}, with K the coefficients and FE levels, and are
+scaled by the estimated dispersion for the quasi families. An \code{offset}
+enters the linear predictor. The deviance is reported, and \code{predict()}
+returns the response (default) or the linear predictor (\code{type = "link"}),
+with the estimated FE values of each row's levels.
 }
 
 \examples{

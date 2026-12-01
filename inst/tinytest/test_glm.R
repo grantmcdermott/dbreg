@@ -3,12 +3,13 @@ library(fixest)
 
 # GLMs by IRLS (R/glm.R). References: glm() without FE, and feglm() with
 # tight tolerances and dbreg's conventions: perfect-fit FE levels dropped,
-# ssc(K.fixef = "full"), and no small sample correction for iid (as glm()).
+# ssc(K.fixef = "full"). iid standard errors carry fixest's small sample
+# correction (n - 1) / (n - K), which glm() doesn't: `adj()`.
 tol = 1e-7
 tight = list(glm.tol = 3e-13, glm.iter = 100, fixef.tol = 1e-11, fixef.iter = 1e5, fixef.rm = "perfect_fit")
 glm_tight = glm.control(epsilon = 1e-14, maxit = 100)
 ssc_full = ssc(K.fixef = "full")
-ssc_iid = ssc(K.adj = FALSE, K.fixef = "full")
+adj = function(m) (nobs(m) - 1) / (nobs(m) - length(coef(m)))
 options(dbreg.glm_tol = 1e-14)
 
 set.seed(11)
@@ -44,7 +45,7 @@ check = function(fml, family, info, dbreg_args = list(), feglm_args = list(), da
 fit = dbreg(cnt ~ x1 + x2 + f, data = dat, family = poisson)
 ref = glm(cnt ~ x1 + x2 + f, poisson, dat, control = glm_tight)
 expect_equal(coef(fit), coef(ref), tolerance = tol, info = "poisson (coef)")
-expect_equal(vcov(fit), vcov(ref), tolerance = tol, check.attributes = FALSE, info = "poisson (vcov)")
+expect_equal(vcov(fit), adj(ref) * vcov(ref), tolerance = tol, check.attributes = FALSE, info = "poisson (vcov)")
 expect_equal(fit[["deviance"]], deviance(ref), tolerance = tol, info = "poisson (deviance)")
 expect_equal(gof(fit), c(deviance = fit[["deviance"]]), info = "gof() is the deviance")
 expect_equal(fit[["strategy"]], "moments")
@@ -53,7 +54,7 @@ expect_stdout(print(fit), "GLM \\(poisson\\)", info = "print")
 fit = dbreg(bin ~ x1 + x2, data = dat, family = "binomial", weights = "w")
 ref = suppressWarnings(glm(bin ~ x1 + x2, binomial, dat, weights = w, control = glm_tight))
 expect_equal(coef(fit), coef(ref), tolerance = tol, info = "weighted logit (coef)")
-expect_equal(vcov(fit), vcov(ref), tolerance = tol, check.attributes = FALSE, info = "weighted logit (vcov)")
+expect_equal(vcov(fit), adj(ref) * vcov(ref), tolerance = tol, check.attributes = FALSE, info = "weighted logit (vcov)")
 expect_equal(fit[["deviance"]], deviance(ref), tolerance = tol, info = "weighted logit (deviance)")
 
 # quasi families: iid scaled by the Pearson dispersion
@@ -63,7 +64,7 @@ for (fam in c("quasipoisson", "quasibinomial")) {
   fit = dbreg(fml, data = dat, family = fam)
   ref = glm(fml, fam, dat, control = glm_tight)
   expect_equal(coef(fit), coef(ref), tolerance = tol, info = paste(fam, "(coef)"))
-  expect_equal(vcov(fit), vcov(ref), tolerance = tol, check.attributes = FALSE, info = paste(fam, "(vcov)"))
+  expect_equal(vcov(fit), adj(ref) * vcov(ref), tolerance = tol, check.attributes = FALSE, info = paste(fam, "(vcov)"))
 }
 
 # no intercept; interactions
@@ -85,19 +86,19 @@ check(cnt ~ x1 + x2 + f, poisson(), "poisson cluster", list(vcov = ~cl), list(vc
 check(bin ~ x1 + x2, binomial(), "logit cluster, weights", list(vcov = ~cl, weights = "w"), list(vcov = ~cl, weights = ~w))
 
 ## FE: feglm() ----
-fit = check(cnt ~ x1 + x2 | fe1, poisson(), "poisson 1 FE", feglm_args = list(ssc = ssc_iid))
+fit = check(cnt ~ x1 + x2 | fe1, poisson(), "poisson 1 FE", feglm_args = list(ssc = ssc_full))
 expect_equal(fit[["strategy"]], "demean")
 expect_true(fit[["nobs_orig"]] < n, info = "perfect-fit levels dropped")
 check(cnt ~ x1 + x2 + f | fe1, poisson(), "poisson 1 FE hc1", list(vcov = "hc1"), list(vcov = "hetero"))
-check(cnt ~ x1 + x2 | fe1 + fe2, poisson(), "poisson 2 FE", feglm_args = list(ssc = ssc_iid))
-check(cnt ~ x1 + x2 | fe1_chr + fe2, poisson(), "poisson 2 FE, character keys", feglm_args = list(ssc = ssc_iid))
+check(cnt ~ x1 + x2 | fe1 + fe2, poisson(), "poisson 2 FE", feglm_args = list(ssc = ssc_full))
+check(cnt ~ x1 + x2 | fe1_chr + fe2, poisson(), "poisson 2 FE, character keys", feglm_args = list(ssc = ssc_full))
 check(cnt ~ x1 + x2 | fe1 + fe2 + fe3, poisson(), "poisson 3 FE, weights, cluster",
       list(vcov = ~cl, weights = "w"), list(vcov = ~cl, weights = ~w))
 check(cnt ~ x1 + x2 | fe1 + fe2 + fe3, poisson(), "poisson 3 FE, cluster, nested ssc",
       list(vcov = ~cl, ssc = "nested"), list(vcov = ~cl, ssc = ssc(K.fixef = "nested")))
-check(cnt ~ x1 + x2 | fe1, "quasipoisson", "quasipoisson 1 FE", feglm_args = list(ssc = ssc_iid))
-check(cnt ~ x2 + i(fe3, x1, ref = 1) | fe1, poisson(), "i() with FE", feglm_args = list(ssc = ssc_iid))
-check(bin ~ x1 + x2 | fe2, binomial(), "logit 1 FE", feglm_args = list(ssc = ssc_iid))
+check(cnt ~ x1 + x2 | fe1, "quasipoisson", "quasipoisson 1 FE", feglm_args = list(ssc = ssc_full))
+check(cnt ~ x2 + i(fe3, x1, ref = 1) | fe1, poisson(), "i() with FE", feglm_args = list(ssc = ssc_full))
+check(bin ~ x1 + x2 | fe2, binomial(), "logit 1 FE", feglm_args = list(ssc = ssc_full))
 check(bin ~ x1 + x2 | fe1 + fe2, binomial(), "logit 2 FE, clustered by an FE", list(vcov = ~fe2), list(vcov = ~fe2))
 check(bin ~ x1 + x2 + f | fe1 + fe2, binomial(), "logit 2 FE hc1", list(vcov = "hc1"), list(vcov = "hetero"))
 
@@ -107,7 +108,7 @@ d2 = dat
 d2$fe2[which(d2$fe1 == 150)[1:2]] = 2
 d2$bin[d2$fe2 == 2] = 0
 d2$bin[d2$fe1 == 150 & d2$fe2 != 2] = 1
-fit = check(bin ~ x1 + x2 | fe1 + fe2, binomial(), "perfect fit in a second round", feglm_args = list(ssc = ssc_iid), data = d2)
+fit = check(bin ~ x1 + x2 | fe1 + fe2, binomial(), "perfect fit in a second round", feglm_args = list(ssc = ssc_full), data = d2)
 expect_true(fit[["n_fe_levels"]][1] < length(unique(d2$fe1[!d2$fe2 %in% 1:2])), info = "fe1 level dropped in a second round")
 
 # poorly connected FE: workers who rarely change firms
@@ -129,7 +130,7 @@ pan = data.frame(worker, firm, year, x1 = rnorm(nw * yrs))
 pan$cnt = rpois(nrow(pan), exp(0.3 * pan$x1 + rnorm(nw, sd = 0.5)[worker] + rnorm(60, sd = 0.5)[firm]))
 pan = pan[sample(nrow(pan), 0.9 * nrow(pan)), ]
 check(cnt ~ x1 | worker + firm, poisson(), "low mobility, cluster", list(vcov = ~firm), list(vcov = ~firm), data = pan)
-check(cnt ~ x1 | worker + firm + year, poisson(), "low mobility, 3 FE", feglm_args = list(ssc = ssc_iid), data = pan)
+check(cnt ~ x1 | worker + firm + year, poisson(), "low mobility, 3 FE", feglm_args = list(ssc = ssc_full), data = pan)
 
 ## Non-canonical links: probit and cloglog ----
 # (IRLS is Fisher scoring for these links and converges linearly, so with FE
@@ -139,14 +140,14 @@ for (link in c("probit", "cloglog")) {
   fit = dbreg(bin ~ x1 + x2, data = dat, family = binomial(link), weights = "w")
   ref = suppressWarnings(glm(bin ~ x1 + x2, binomial(link), dat, weights = w, control = glm_tight))
   expect_equal(coef(fit), coef(ref), tolerance = tol, info = paste(link, "weighted (coef)"))
-  expect_equal(vcov(fit), vcov(ref), tolerance = tol, check.attributes = FALSE, info = paste(link, "weighted (vcov)"))
+  expect_equal(vcov(fit), adj(ref) * vcov(ref), tolerance = tol, check.attributes = FALSE, info = paste(link, "weighted (vcov)"))
   expect_equal(fit[["deviance"]], deviance(ref), tolerance = tol, info = paste(link, "weighted (deviance)"))
   check(bin ~ x1 + x2 + f | fe2, binomial(link), paste(link, "1 FE hc1"), list(vcov = "hc1"), list(vcov = "hetero"), tolerance = tol_nc)
   check(bin ~ x1 + x2 | fe1 + fe2, binomial(link), paste(link, "2 FE, cluster"), list(vcov = ~cl), list(vcov = ~cl), tolerance = tol_nc)
 }
 fit = dbreg(bin ~ x1 + x2 + f, data = dat, family = quasibinomial("probit"))
 ref = glm(bin ~ x1 + x2 + f, quasibinomial("probit"), dat, control = glm_tight)
-expect_equal(vcov(fit), vcov(ref), tolerance = tol, check.attributes = FALSE, info = "quasibinomial probit (vcov)")
+expect_equal(vcov(fit), adj(ref) * vcov(ref), tolerance = tol, check.attributes = FALSE, info = "quasibinomial probit (vcov)")
 
 ## Step halving ----
 # A heavy-tailed regressor: full steps raise the deviance at the second and
@@ -155,11 +156,50 @@ set.seed(10)
 nh = 1500L
 dh = data.frame(x1 = rt(nh, 2), fe1 = sample.int(60, nh, TRUE), fe2 = sample.int(15, nh, TRUE))
 dh$cnt = rpois(nh, exp(pmin(1.2 * dh$x1 + rnorm(60)[dh$fe1], 8)))
-check(cnt ~ x1 | fe1 + fe2, poisson(), "step halving", feglm_args = list(ssc = ssc_iid), data = dh)
+check(cnt ~ x1 | fe1 + fe2, poisson(), "step halving", feglm_args = list(ssc = ssc_full), data = dh)
 expect_message(
   dbreg(cnt ~ x1 | fe1 + fe2, data = dh, family = poisson, verbose = TRUE),
   "iteration [2-9]: .* step halvings", info = "step halving after the first iteration"
 )
+
+## Offsets ----
+dat$exposure = runif(n, 1, 5)
+dat$lexp = log(dat$exposure)
+dat$cnt_exp = rpois(n, dat$exposure * exp(0.3 * dat$x1 - 0.2 * dat$x2 + sin(dat$fe1) / 2))
+fit = dbreg(cnt_exp ~ x1 + x2, data = dat, family = poisson, offset = ~lexp)
+ref = glm(cnt_exp ~ x1 + x2, poisson, dat, offset = lexp, control = glm_tight)
+expect_equal(coef(fit), coef(ref), tolerance = tol, info = "offset (coef)")
+expect_equal(vcov(fit), adj(ref) * vcov(ref), tolerance = tol, check.attributes = FALSE, info = "offset (vcov)")
+expect_equal(fit[["deviance"]], deviance(ref), tolerance = tol, info = "offset (deviance)")
+check(cnt_exp ~ x1 + x2 | fe1 + fe2, poisson(), "offset, 2 FE, cluster", list(offset = "lexp", vcov = ~cl), list(offset = ~lexp, vcov = ~cl))
+check(bin ~ x1 + x2 | fe1, binomial(), "offset, logit 1 FE", list(offset = ~x2), list(offset = ~x2))
+# linear models: the outcome less the offset
+dat$y_lin = dat$x1 - dat$x2 + 0.5 * dat$lexp + sin(dat$fe1) + rnorm(n)
+for (s in c("compress", "moments", "demean")) {
+  fml = if (s == "moments") y_lin ~ x1 + x2 else y_lin ~ x1 + x2 | fe1
+  fit = dbreg(fml, data = dat, offset = "lexp", strategy = s, vcov = "hc1")
+  ref = feols(fml, dat, offset = ~lexp, vcov = "hetero", ssc = ssc_full)
+  expect_equal(coef(fit), coef(ref)[names(coef(fit))], tolerance = tol, info = paste("OLS offset", s, "(coef)"))
+  nm = names(coef(fit))
+  expect_equal(c(as.matrix(vcov(fit))[nm, nm]), c(vcov(ref)[nm, nm]), tolerance = tol, info = paste("OLS offset", s, "(vcov)"))
+  expect_equal(predict(fit, newdata = dat), unname(predict(ref, newdata = dat)), tolerance = tol, info = paste("OLS offset", s, "(predict)"))
+}
+
+## Predictions ----
+fit = dbreg(cnt_exp ~ x1 + x2 + f, data = dat, family = poisson, offset = ~lexp)
+ref = glm(cnt_exp ~ x1 + x2 + f, poisson, dat, offset = lexp, control = glm_tight)
+expect_equal(predict(fit, newdata = dat), unname(fitted(ref)), tolerance = tol, info = "predict, response")
+expect_equal(predict(fit, newdata = dat, type = "link"), unname(predict(ref)), tolerance = tol, info = "predict, link")
+for (case in list(list(fml = cnt_exp ~ x1 + x2 | fe1 + fe2, fam = poisson(), off = "lexp"), list(fml = bin ~ x1 + x2 | fe1 + fe2 + fe3, fam = binomial("probit"), off = NULL))) {
+  fit = dbreg(case[["fml"]], data = dat, family = case[["fam"]], offset = case[["off"]])
+  ref = suppressMessages(do.call(feglm, c(list(case[["fml"]], dat, family = case[["fam"]], offset = if (!is.null(case[["off"]])) ~lexp), tight)))
+  info = paste("predict with FE,", case[["fam"]][["link"]])
+  expect_equal(predict(fit, newdata = dat), unname(predict(ref, newdata = dat)), tolerance = 1e-6, info = info)
+  expect_equal(predict(fit, newdata = dat, type = "link"), unname(predict(ref, newdata = dat, type = "link")), tolerance = 1e-6, info = paste(info, "(link)"))
+}
+new = dat[1:3, ]
+new$fe1[2] = 999 # a level not seen in estimation
+expect_true(is.na(predict(fit, newdata = new)[2]) && !anyNA(predict(fit, newdata = new)[-2]), info = "predict, unseen FE level")
 
 ## Data sources: a table and a Parquet file give the in-memory results ----
 con = DBI::dbConnect(duckdb::duckdb())
@@ -197,6 +237,6 @@ expect_error(dbreg(x1 ~ x2, data = dat, family = poisson), "non-negative", info 
 expect_error(dbreg(cnt ~ x1, data = dat, family = poisson, strategy = "compress"), "strategy", info = "compress")
 expect_error(dbreg(cnt ~ x1 | fe1, data = dat, family = poisson, strategy = "mundlak"), "strategy", info = "mundlak")
 expect_error(dbreg(cnt ~ x1, data = dat, family = poisson, sql_only = TRUE), "sql_only", info = "sql_only")
-expect_error(predict(dbreg(cnt ~ x1, data = dat, family = poisson), newdata = dat), "GLMs", info = "predict")
+expect_error(dbreg(cnt ~ x1, data = dat, family = poisson, offset = c("x1", "x2")), "offset", info = "offset")
 
 options(dbreg.glm_tol = NULL)

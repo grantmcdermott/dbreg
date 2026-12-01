@@ -47,6 +47,12 @@
 #' directly; see [dbreg-options]). FE levels whose outcome is all 0 (or, for
 #' binomial, all 1) are dropped first, as in `fixest::feglm()`. See the
 #' Generalized Linear Models section below.
+#' @param offset A column whose values enter the linear predictor with a
+#' coefficient fixed at 1: a character string (column name) or a one-sided
+#' formula (e.g. `~log_exposure`), as in `fixest`. For linear models, the
+#' outcome less the offset is regressed on the regressors; for generalized
+#' linear models, the offset enters the linear predictor (e.g. the log of
+#' exposure in a Poisson model). Predictions add it back from `newdata`.
 #' @param weights Character string specifying the column name to use as weights,
 #' or NULL (default) for unweighted regression. Weights must be non-negative;
 #' rows with zero weight are dropped. Weighted regressions support `"iid"`,
@@ -232,9 +238,12 @@
 #' deviance (or makes it non-finite) is halved until it doesn't; see
 #' [dbreg-options]. Standard errors (`"iid"`, `"hc1"` or clustered) are those
 #' of the last weighted least squares fit, which are those of
-#' [stats::glm()] (and `fixest::feglm()` with FE); the iid ones are scaled
-#' by the estimated dispersion for the quasi families. The deviance is
-#' reported. `predict()` is not yet supported.
+#' `fixest::feglm()`: the iid ones carry its small sample correction
+#' \eqn{(n - 1) / (n - K)}, with K the coefficients and FE levels, and are
+#' scaled by the estimated dispersion for the quasi families. An `offset`
+#' enters the linear predictor. The deviance is reported, and `predict()`
+#' returns the response (default) or the linear predictor (`type = "link"`),
+#' with the estimated FE values of each row's levels.
 #'
 #' @references
 #' Arkhangelsky, D. & Imbens, G. (2024)
@@ -364,6 +373,7 @@ dbreg = function(
   path = NULL,
   family = "gaussian",
   weights = NULL,
+  offset = NULL,
   vcov = c("iid", "hc1"),
   strategy = c("auto", "compress", "moments", "demean", "within", "mundlak"),
   compress_ratio = NULL,
@@ -385,6 +395,12 @@ dbreg = function(
   strategy = match.arg(strategy)
   if (strategy == "within") strategy = "demean"  # alias
   family = glm_family(family) # NULL for OLS
+  if (inherits(offset, "formula")) {
+    offset = all.vars(offset)
+  }
+  if (!is.null(offset) && !(is.character(offset) && length(offset) == 1L)) {
+    stop("`offset` must be a single column name or a one-sided formula, e.g. ~log_exposure.", call. = FALSE)
+  }
 
   # superseded args handled through ...
   dots = list(...)
@@ -402,7 +418,7 @@ dbreg = function(
     environment(),
     inputs,
     c(
-      "fml", "conn", "table", "data", "path", "family", "weights", "vcov_type_req",
+      "fml", "conn", "table", "data", "path", "family", "weights", "offset", "vcov_type_req",
       "cluster_var", "ssc", "strategy", "sql_only", "data_only", "compress_ratio",
       "compress_nmax", "drop_missings", "verbose"
     )
@@ -456,7 +472,7 @@ process_dbreg_inputs = function(inputs) {
     inputs,
     environment(),
     c(
-      "fml", "conn", "table", "data", "path", "weights", "cluster_var",
+      "fml", "conn", "table", "data", "path", "weights", "offset", "family", "cluster_var",
       "compress_ratio", "drop_missings"
     )
   )
@@ -477,12 +493,13 @@ process_dbreg_inputs = function(inputs) {
 
   # Give model variables SQL-safe names (see safe_source()) and re-parse;
   # results are mapped back to display names at the end
-  src = safe_source(conn, from_statement, c(model_vars(fml_parsed[["fml"]]), weights, cluster_var))
+  src = safe_source(conn, from_statement, c(model_vars(fml_parsed[["fml"]]), weights, cluster_var, offset))
   from_statement = src[["from_statement"]]
   name_map = src[["map"]]
   source_map = name_map
   fml_parsed = parse_regression_formula(src[["to_safe"]](fml))
   weights = src[["to_safe"]](weights)
+  offset = src[["to_safe"]](offset)
   cluster_var = src[["to_safe"]](cluster_var)
   fml = fml_parsed[["fml"]]
   yvar = fml_parsed[["yvar"]]
@@ -501,11 +518,18 @@ process_dbreg_inputs = function(inputs) {
 
   from_statement = filter_estimation_sample(
     from_statement,
-    vars = c(yvar, xvars, fe, cluster_var),
+    vars = c(yvar, xvars, fe, cluster_var, offset),
     weights = weights,
     drop_missings = drop_missings
   )
   is_balanced = NULL
+  # Linear models with an offset regress the outcome less the offset (GLMs add
+  # it to the linear predictor: R/glm.R)
+  if (!is.null(offset) && is.null(family)) {
+    from_statement = glue("FROM (SELECT *, {yvar} - {offset} AS dbreg_y_offset {from_statement}) AS dbreg_offset")
+    name_map = c(name_map, dbreg_y_offset = unname(ifelse(yvar %in% names(name_map), name_map[yvar], yvar)))
+    yvar = "dbreg_y_offset"
+  }
 
   env2env(
     environment(),
@@ -513,7 +537,7 @@ process_dbreg_inputs = function(inputs) {
     c(
       "fml", "yvar", "xvars", "term_labels", "has_interactions", "intercept", "fe",
       "from_statement", "compress_ratio", "any_continuous", "is_balanced",
-      "weights", "cluster_var", "name_map", "source_map"
+      "weights", "offset", "cluster_var", "name_map", "source_map"
     )
   )
   invisible(inputs)
@@ -1096,6 +1120,9 @@ finalize_dbreg_result = function(result, inputs, chosen_strategy, class = "dbreg
     return(result)
   }
   result[["strategy"]] = chosen_strategy
+  if (!is.null(inputs[["offset"]])) {
+    result[["offset"]] = restore_names(inputs[["offset"]], inputs[["name_map"]])
+  }
   # i() columns (display names), for predict()
   result[["i_columns"]] = inputs[["i_columns"]]
   class(result) = c(class, class(result))
