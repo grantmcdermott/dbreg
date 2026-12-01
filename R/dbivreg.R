@@ -165,7 +165,10 @@ process_dbivreg_inputs = function(inputs) {
   # Raw variables behind X and Z: their distinct tuples define the compress
   # cells, so the "auto" strategy estimates compression over them
   raw_vars = unique(c(parsed_fml[["exog_vars"]], parsed_fml[["endog_vars"]], parsed_fml[["instr_vars"]]))
-  any_continuous = any_continuous_vars(data, raw_vars)
+  # Only the "auto" strategy without FE uses this (see choose_dbivreg_strategy())
+  any_continuous = inputs[["strategy"]] == "auto" && !length(fe) &&
+    !is.null(registered_table) &&
+    any_continuous_vars(data, raw_vars, conn, from_statement)
   weights_display = weights
 
   # Give model variables SQL-safe names (see safe_source()) and re-parse;
@@ -386,9 +389,34 @@ dbivreg_run_frame = function(inputs, frame, label) {
   if (data_only) {
     return(moments_df)
   }
-  dbivreg_finalize_fit(
+  S = cross_moments(moments_df, union_names, yvar, intercept = frame[["intercept"]])
+  # Variables absorbed by the fixed effects (see execute_demean_strategy())
+  # are dropped from the regressors and instruments
+  absorbed = character(0)
+  if (length(fe)) {
+    absorbed = absorbed_regressors(inputs, frame, inputs[["union_sql"]], union_names, diag(S))
+    for (nm in c("exog_names", "endog_names", "instr_names", "x_all_names", "z_all_names")) {
+      inputs[[nm]] = setdiff(inputs[[nm]], absorbed)
+    }
+    # (the model must still be an IV model, and identified)
+    if (!length(inputs[["endog_names"]])) {
+      stop("[dbivreg] All endogenous regressors are absorbed by the fixed effects: ", paste(absorbed, collapse = ", "), ".", call. = FALSE)
+    }
+    if (length(inputs[["instr_names"]]) < length(inputs[["endog_names"]])) {
+      stop(
+        "[dbivreg] Fewer excluded instruments than endogenous regressors once those absorbed by the fixed effects are dropped (",
+        paste(absorbed, collapse = ", "), ").", call. = FALSE
+      )
+    }
+    inputs[["endog_vars"]] = standardize_coef_names(inputs[["endog_names"]])
+    inputs[["instr_vars"]] = standardize_coef_names(inputs[["instr_names"]])
+    if (verbose && length(absorbed)) {
+      message(sprintf("[dbivreg] %d variable(s) absorbed by the fixed effects: %s", length(absorbed), paste(absorbed, collapse = ", ")))
+    }
+  }
+  out = dbivreg_finalize_fit(
     inputs = inputs,
-    S = cross_moments(moments_df, union_names, yvar, intercept = frame[["intercept"]]),
+    S = S,
     n_total = moments_df[["n_total"]],
     n_fe_levels = setNames(
       vapply(seq_along(fe), function(k) as.numeric(moments_df[[sprintf("n_fe%d", k)]]), numeric(1)),
@@ -397,6 +425,10 @@ dbivreg_run_frame = function(inputs, frame, label) {
     meats_fn = function(fits, ys) fit_meats(fits, frame, ys, inputs),
     query_string = moments_sql
   )
+  if (length(absorbed)) {
+    out[["collin.var"]] = standardize_coef_names(absorbed)
+  }
+  out
 }
 
 #' @keywords internal
