@@ -2,14 +2,14 @@
 % Please edit documentation in R/utils.R
 \name{is_safe_identifier}
 \alias{is_safe_identifier}
-\title{Is `x` usable as an unquoted SQL identifier?}
+\title{Is \code{x} usable as an unquoted SQL identifier?}
 \usage{
 is_safe_identifier(x, fold_case = FALSE)
 }
 \arguments{
-\item{fold_case}{Logical. Require lower case (see [dialect_folds_case()]).}
+\item{fold_case}{Logical. Require lower case (see \code{\link[=dialect_folds_case]{dialect_folds_case()}}).}
 }
 \description{
-Is `x` usable as an unquoted SQL identifier?
+Is \code{x} usable as an unquoted SQL identifier?
 }
 \keyword{internal}

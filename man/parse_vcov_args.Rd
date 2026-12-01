@@ -16,8 +16,8 @@ c("iid", "hc1"). Case-insensitive matching is used.}
 }
 \value{
 A list containing:
-  \item{vcov_type}{Character string: "iid", "hc1", or "cluster"}
-  \item{cluster_var}{Character name of cluster variable, or NULL if not clustered}
+\item{vcov_type}{Character string: "iid", "hc1", or "cluster"}
+\item{cluster_var}{Character name of cluster variable, or NULL if not clustered}
 }
 \description{
 Parses the vcov and cluster arguments to determine the variance-covariance

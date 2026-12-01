@@ -10,9 +10,9 @@ detect_backend(conn)
 \item{conn}{A DBI database connection object.}
 }
 \value{
-Backend name: one of `"duckdb"`, `"postgres"`, `"mysql"` (also
-  MariaDB), `"sqlite"`, `"sqlserver"`, `"spark"` (also Databricks),
-  `"athena"` (also Presto/Trino), `"bigquery"`, `"other"` or `"unknown"`.
+Backend name: one of \code{"duckdb"}, \code{"postgres"}, \code{"mysql"} (also
+MariaDB), \code{"sqlite"}, \code{"sqlserver"}, \code{"spark"} (also Databricks),
+\code{"athena"} (also Presto/Trino), \code{"bigquery"}, \code{"other"} or \code{"unknown"}.
 }
 \description{
 Detect the SQL backend of a connection

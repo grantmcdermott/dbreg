@@ -11,17 +11,17 @@ build_fe_solver_frame(inputs, x_sql, x_names, tag = "dbreg", max_collect = Inf)
 
 \item{x_sql, x_names}{SQL expressions and column names for the regressors.}
 
-\item{tag}{Prefix for messages, e.g. `"dbreg"`.}
+\item{tag}{Prefix for messages, e.g. \code{"dbreg"}.}
 
 \item{max_collect}{Largest number of crosstab rows to read into R (the
-`dbreg.fe_max_crosstab` option, on backends other than DuckDB); above
-it the solve is not attempted (`dbreg_fe_unsolved`, so `"auto"` falls
+\code{dbreg.fe_max_crosstab} option, on backends other than DuckDB); above
+it the solve is not attempted (\code{dbreg_fe_unsolved}, so \code{"auto"} falls
 back to alternating projections).}
 }
 \description{
 Same contract as the alternating projections branch of
-[build_demean_frame()]: a `demeaned` CTE with the FE and cluster
-identifiers, `dbreg_fes_w` and `<var>_tilde` columns, read from temporary tables
-that `cleanup()` drops.
+\code{\link[=build_demean_frame]{build_demean_frame()}}: a \code{demeaned} CTE with the FE and cluster
+identifiers, \code{dbreg_fes_w} and \verb{<var>_tilde} columns, read from temporary tables
+that \code{cleanup()} drops.
 }
 \keyword{internal}

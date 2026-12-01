@@ -22,36 +22,38 @@ the LHS (response variable) is ignored.}
 
 \item{table}{Table name or FROM clause}
 
-\item{expand}{Character: `"all"` expands factors and interactions, 
-`"interactions"` only expands interaction terms (factors in main effects 
+\item{expand}{Character: \code{"all"} expands factors and interactions,
+\code{"interactions"} only expands interaction terms (factors in main effects
 kept as-is for grouping)}
 
 \item{sep}{Character separator for interaction term names. Default is
-`"_x_"`. Use `":"` for standard R naming convention.}
+\code{"_x_"}. Use \code{":"} for standard R naming convention.}
 
 \item{fe_vars}{Character vector of fixed effect variable names. These are
 treated as "in the model" for determining whether to drop reference levels
 in interactions.}
 
 \item{intercept}{Logical. Whether the model has an intercept. As in
-[stats::model.matrix()], without an intercept the first factor main effect
+\code{\link[stats:model.matrix]{stats::model.matrix()}}, without an intercept the first factor main effect
 keeps all of its levels (no reference level is dropped).}
 }
 \value{
 List with:
-  - `select_exprs`: character vector of SQL expressions
-  - `col_names`: corresponding column names
-  - `aliases`: SQL-safe versions of `col_names` (identical unless, e.g.,
-    factor levels contain spaces or other special characters)
-  - `level_aliases`: data frame mapping each factor dummy `alias` to its
-    `var` and `level`
-  - `factor_levels`: list of factor levels by variable (for reference)
-  - `i_columns`: data frame mapping each `i()` column `alias` to its factor
-    `var`, `level` and interacted variable `by` (`NA` if none)
-  - `numeric_vars`: list with, for each column, the numeric variables it
-    is a multiple of (none for a dummy). Every column is a function of the
-    categorical variables (those in `factor_levels`) times the product of
-    these (see [factor_moments_plan()]).
+\itemize{
+\item \code{select_exprs}: character vector of SQL expressions
+\item \code{col_names}: corresponding column names
+\item \code{aliases}: SQL-safe versions of \code{col_names} (identical unless, e.g.,
+factor levels contain spaces or other special characters)
+\item \code{level_aliases}: data frame mapping each factor dummy \code{alias} to its
+\code{var} and \code{level}
+\item \code{factor_levels}: list of factor levels by variable (for reference)
+\item \code{i_columns}: data frame mapping each \code{i()} column \code{alias} to its factor
+\code{var}, \code{level} and interacted variable \code{by} (\code{NA} if none)
+\item \code{numeric_vars}: list with, for each column, the numeric variables it
+is a multiple of (none for a dummy). Every column is a function of the
+categorical variables (those in \code{factor_levels}) times the product of
+these (see \code{\link[=factor_moments_plan]{factor_moments_plan()}}).
+}
 }
 \description{
 Expands formula terms into SQL SELECT expressions, handling factor one-hot
@@ -59,13 +61,13 @@ encoding and interaction terms. Only the right-hand side of the formula is
 processed; the response variable (LHS) is ignored.
 }
 \details{
-Terms can also use `fixest`-style `i()` syntax: `i(f)` expands `f` like a
-factor (numeric `f` included), and `i(f, x)` interacts each level of `f`
-with a numeric or logical `x`. `ref` drops the given level(s) and `keep`
-keeps only the given levels. Columns are named as in `fixest`, e.g.
-`period::5:treat`. One difference: in a model without an intercept, a plain
-`i(f)` drops its first level if another factor comes first, whereas
-`fixest` drops its last level (via collinearity) instead.
+Terms can also use \code{fixest}-style \code{i()} syntax: \code{i(f)} expands \code{f} like a
+factor (numeric \code{f} included), and \code{i(f, x)} interacts each level of \code{f}
+with a numeric or logical \code{x}. \code{ref} drops the given level(s) and \code{keep}
+keeps only the given levels. Columns are named as in \code{fixest}, e.g.
+\verb{period::5:treat}. One difference: in a model without an intercept, a plain
+\code{i(f)} drops its first level if another factor comes first, whereas
+\code{fixest} drops its last level (via collinearity) instead.
 }
 \examples{
 library(DBI)

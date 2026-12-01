@@ -1,6 +1,5 @@
 #' Run a regression on a database backend
 #'
-#' @md
 #' @description
 #' Leverages the power of databases to run regressions on very large datasets,
 #' which may not fit into R's memory. Various acceleration strategies allow for

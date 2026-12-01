@@ -7,16 +7,16 @@
 dialect_approx_count_distinct(backend, cols)
 }
 \arguments{
-\item{backend}{Backend name from [detect_backend()], or a connection.}
+\item{backend}{Backend name from \code{\link[=detect_backend]{detect_backend()}}, or a connection.}
 
 \item{cols}{Column names.}
 }
 \value{
-SQL expression, or `NULL`.
+SQL expression, or \code{NULL}.
 }
 \description{
-DuckDB's `approx_count_distinct()` over a hash of the columns: HyperLogLog,
+DuckDB's \code{approx_count_distinct()} over a hash of the columns: HyperLogLog,
 within a few percent, in one scan and without the hash table of an exact
-count. `NULL` on backends without one (count exactly instead).
+count. \code{NULL} on backends without one (count exactly instead).
 }
 \keyword{internal}
