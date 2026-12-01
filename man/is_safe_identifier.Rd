@@ -7,7 +7,7 @@
 is_safe_identifier(x, fold_case = FALSE)
 }
 \arguments{
-\item{fold_case}{Logical. Require lower case (see [folds_identifier_case()]).}
+\item{fold_case}{Logical. Require lower case (see [dialect_folds_case()]).}
 }
 \description{
 Is `x` usable as an unquoted SQL identifier?

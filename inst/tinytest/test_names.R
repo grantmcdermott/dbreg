@@ -76,10 +76,10 @@ expect_equal(
 )
 
 # End to end with case folding (forced here, since CI only has DuckDB)
-folds_orig = dbreg:::folds_identifier_case
-assignInNamespace("folds_identifier_case", function(conn) TRUE, "dbreg")
+folds_orig = dbreg:::dialect_folds_case
+assignInNamespace("dialect_folds_case", function(conn) TRUE, "dbreg")
 db_fold = dbreg(Sepal.Length ~ Petal.Length + Petal.Width:`my grp` | Species, data = ir, strategy = "demean")
-assignInNamespace("folds_identifier_case", folds_orig, "dbreg")
+assignInNamespace("dialect_folds_case", folds_orig, "dbreg")
 fx_fold = feols(Sepal.Length ~ Petal.Length + Petal.Width:`my grp` | Species, data = ir)
 expect_equal(coef(db_fold)[names(coef(fx_fold))], coef(fx_fold), tolerance = 1e-6, info = "fold_case end to end: coefficients and names")
 

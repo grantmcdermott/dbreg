@@ -75,24 +75,24 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     environment(),
     c("conn", "fe", "yvar", "weights", "cluster_var", "verbose", "from_statement")
   )
-  backend = detect_backend(conn)[["name"]]
+  backend = detect_backend(conn)
   vars = c(yvar, x_names)
   nv = length(vars)
   j = seq_len(nv) - 1L # columns of Z: 0 is y
   weights_expr = sql_weight_expr(weights)
   if (is.null(weights_expr)) weights_expr = "1.0"
-  dbl = function(x) sql_cast_double(x, conn)
+  dbl = function(x) dialect_cast_double(conn, x)
 
   seed = paste0(format(Sys.time(), "%Y%m%d_%H%M%S"), "_", sprintf("%06d", sample.int(1e6, 1)))
   created = new.env() # temp tables, shared by tmp() and cleanup()
   created[["tables"]] = character(0)
   tmp = function(stem) {
-    nm = temp_table_name(paste0("dbreg_fes_", stem, "_", seed), backend)
+    nm = dialect_temp_name(backend, paste0("dbreg_fes_", stem, "_", seed))
     created[["tables"]] = c(nm, created[["tables"]]) # dropped in reverse order of creation
     nm
   }
   cleanup = function() {
-    for (tb in created[["tables"]]) drop_table_if_exists(conn, tb, backend)
+    for (tb in created[["tables"]]) dialect_drop_table(backend, conn, tb)
   }
   ok = FALSE
   on.exit(if (!ok) cleanup(), add = TRUE)
@@ -112,7 +112,7 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   )
   # (an FE or cluster identifier that is also a regressor is selected once,
   # under the regressor's alias, which carries the same values)
-  create_temp_table_as(conn, base, paste0("SELECT ", paste(base_select, collapse = ", "), " ", from_statement), backend)
+  dialect_create_temp_table(backend, conn, base, paste0("SELECT ", paste(base_select, collapse = ", "), " ", from_statement))
 
   # Center Z at its weighted means, so that large constant offsets don't swamp
   # the residual scale of the solve (FE absorb constants: E is unchanged)
@@ -126,10 +126,10 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   sums = paste(sprintf("SUM(dbreg_fes_w * %s) AS s%d", zcm, j), collapse = ", ")
   lev = vapply(seq_along(fe), function(k) {
     tb = tmp(sprintf("lev%d", k))
-    create_temp_table_as(conn, tb, paste0(
+    dialect_create_temp_table(backend, conn, tb, paste0(
       "SELECT ", fe[k], " AS key, ROW_NUMBER() OVER (ORDER BY ", fe[k], ") AS idx, SUM(dbreg_fes_w) AS n, COUNT(*) AS cnt, ",
       sums, " FROM ", base, " WHERE dbreg_fes_w > 0 GROUP BY ", fe[k]
-    ), backend)
+    ))
     tb
   }, character(1))
   sizes = lapply(lev, function(tb) q(paste0("SELECT COUNT(*) AS g, COUNT(*) - COUNT(key) AS nulls FROM ", tb)))
@@ -167,14 +167,14 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
 
   # Crosstab of FE 1 with the others (kept, for a1), read as a sparse N1
   ct = tmp("ct")
-  create_temp_table_as(conn, ct, paste0(
+  dialect_create_temp_table(backend, conn, ct, paste0(
     "SELECT l.idx AS bi, t.idx, t.n FROM (",
     paste(vapply(seq_along(others), function(o) paste0(
       "SELECT b.", fe[big], " AS key, ", gidx(o, "k"), " AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b JOIN ", lk[o],
       " k ON b.", fe[others[o]], " = k.key WHERE b.dbreg_fes_w > 0 GROUP BY b.", fe[big], ", k.idx"
     ), character(1)), collapse = " UNION ALL "),
     ") t JOIN ", lv, " l ON t.key = l.key"
-  ), backend)
+  ))
   n_collect = 0
   if (is.finite(max_collect)) {
     n_collect = as.numeric(q(paste0("SELECT COUNT(*) AS n FROM ", ct))[["n"]])
@@ -257,18 +257,18 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   gn = sprintf("g%d", j)
   dbWriteTable(conn, gt, stats::setNames(data.frame(seq_len(m), sol[["x"]]), c("idx", gn)), temporary = TRUE)
   vals = tmp(sprintf("v%d", big))
-  create_temp_table_as(conn, vals, paste0(
+  dialect_create_temp_table(backend, conn, vals, paste0(
     "SELECT l.key, ",
     paste(sprintf("(l.s%d - COALESCE(t.c%d, 0)) / l.n AS g%d", j, j, j), collapse = ", "),
     " FROM ", lv, " l LEFT JOIN (SELECT c.bi, ", paste(sprintf("SUM(c.n * g.g%d) AS c%d", j, j), collapse = ", "),
     " FROM ", ct, " c JOIN ", gt, " g ON c.idx = g.idx GROUP BY c.bi) t ON l.idx = t.bi"
-  ), backend)
+  ))
   for (o in seq_along(others)) {
     vals[o + 1] = tmp(sprintf("v%d", others[o]))
-    create_temp_table_as(conn, vals[o + 1], paste0(
+    dialect_create_temp_table(backend, conn, vals[o + 1], paste0(
       "SELECT k.key, ", paste(sprintf("g.%s", gn), collapse = ", "),
       " FROM ", lk[o], " k JOIN ", gt, " g ON ", gidx(o, "k"), " = g.idx"
-    ), backend)
+    ))
   }
 
   # The demeaned rows: Z less the FE values of each row (levels without
@@ -291,8 +291,8 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     intercept = FALSE,
     cast = TRUE,
     prefix_terms = c(
-      sql_count(conn, "n_total"),
-      vapply(seq_along(fe), function(k) sql_count(conn, sprintf("n_fe%d", k), fe[k], distinct = TRUE), character(1))
+      dialect_count(conn, alias = "n_total"),
+      vapply(seq_along(fe), function(k) dialect_count(conn, fe[k], distinct = TRUE, alias = sprintf("n_fe%d", k)), character(1))
     ),
     ap_tol = 0, # (no AP: only rounding noise left, see absorbed_regressors())
     cleanup = cleanup

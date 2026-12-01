@@ -1,0 +1,330 @@
+# SQL dialects
+#
+# Everything that differs between database backends lives here, so the rest
+# of the package writes portable SQL and asks this file for the parts that
+# vary. Conventions:
+#
+# - Functions are named dialect_*() and take `backend` first: a backend name
+#   from detect_backend(), or a connection to detect it from.
+# - dialect_*() functions that return SQL don't run it; the ones that run it
+#   (temp tables) take the connection second.
+# - Backend capabilities are dialect_*() predicates (e.g.
+#   dialect_reopens_temp_table()), so other files never test backend names.
+#
+# Portable SQL builders (sql_weighted_mean(), sql_linear_predictor(), ...)
+# keep the sql_ prefix and live with the code that uses them.
+
+# Backends ----
+
+#' Detect the SQL backend of a connection
+#'
+#' @param conn A DBI database connection object.
+#' @return Backend name: one of `"duckdb"`, `"postgres"`, `"mysql"` (also
+#'   MariaDB), `"sqlite"`, `"sqlserver"`, `"spark"` (also Databricks),
+#'   `"athena"` (also Presto/Trino), `"bigquery"`, `"other"` or `"unknown"`.
+#' @keywords internal
+detect_backend = function(conn) {
+  name = backend_from_class(conn)
+  if (!is.null(name)) {
+    return(name)
+  }
+  # odbc connections (SQL Server, Spark/Databricks, ...) report the DBMS
+  info = try(dbGetInfo(conn), silent = TRUE)
+  if (inherits(info, "try-error")) {
+    return("unknown")
+  }
+  dbms = tolower(paste(info[["dbms.name"]], collapse = " "))
+  if (grepl("duckdb", dbms)) {
+    "duckdb"
+  } else if (grepl("sql server|azure sql|microsoft sql server", dbms)) {
+    "sqlserver"
+  } else if (grepl("postgres|redshift", dbms)) {
+    "postgres"
+  } else if (grepl("sqlite", dbms)) {
+    "sqlite"
+  } else if (grepl("mysql|mariadb", dbms)) {
+    "mysql"
+  } else if (grepl("spark|databricks", dbms)) {
+    "spark"
+  } else if (grepl("athena|presto|trino", dbms)) {
+    "athena"
+  } else {
+    "other"
+  }
+}
+
+#' Backend from the connection class
+#'
+#' Native DBI drivers (RPostgres, RMariaDB, RSQLite, ...) don't report
+#' `dbms.name` in [DBI::dbGetInfo()], so they are recognised by class. Class
+#' names are matched as strings, so no driver package is needed.
+#' @param conn A DBI database connection object.
+#' @return Backend name, or `NULL` when the class isn't known.
+#' @keywords internal
+backend_from_class = function(conn) {
+  classes = list(
+    duckdb = "duckdb_connection",
+    bigquery = "BigQueryConnection",
+    postgres = c("PqConnection", "PostgreSQLConnection"), # RPostgres (incl. Redshift), RPostgreSQL
+    mysql = c("MariaDBConnection", "MySQLConnection"), # RMariaDB, RMySQL
+    sqlite = "SQLiteConnection",
+    athena = c("AthenaConnection", "PrestoConnection"), # noctua/RAthena, RPresto
+    spark = "spark_connection" # sparklyr
+  )
+  for (name in names(classes)) {
+    if (inherits(conn, classes[[name]])) return(name)
+  }
+  NULL
+}
+
+# A backend name, from a name or a connection
+dialect_backend = function(backend) {
+  if (is.character(backend)) backend else detect_backend(backend)
+}
+
+# Capabilities ----
+
+#' Backend capabilities
+#'
+#' - `dialect_folds_case()`: Postgres folds unquoted identifiers to lower case,
+#'   and Athena/Trino stores and returns them in lower case. On these backends,
+#'   safe identifiers must be lower case (both to reference columns and to read
+#'   results back by name).
+#' - `dialect_reopens_temp_table()`: whether one query can read a temporary
+#'   table more than once. MySQL can't ("Can't reopen table").
+#' - `dialect_ap_method()`: default implementation of alternating projections
+#'   (see `dbreg.ap_method` in [dbreg-options]): `"window"` on Spark, where
+#'   each table write is costly, `"join"` elsewhere.
+#' @param backend Backend name from [detect_backend()], or a connection.
+#' @name dialect-capabilities
+#' @keywords internal
+NULL
+
+#' @rdname dialect-capabilities
+dialect_folds_case = function(backend) {
+  dialect_backend(backend) %in% c("postgres", "athena")
+}
+
+#' @rdname dialect-capabilities
+dialect_reopens_temp_table = function(backend) {
+  dialect_backend(backend) != "mysql"
+}
+
+#' @rdname dialect-capabilities
+dialect_ap_method = function(backend) {
+  if (dialect_backend(backend) == "spark") "window" else "join"
+}
+
+# Expressions ----
+
+#' Cast to double precision
+#'
+#' `FLOAT` is single precision on DuckDB, MySQL, Spark and Athena (`REAL`),
+#' which limits moment accuracy to ~1e-7. Use each backend's 8-byte type.
+#' @param backend Backend name from [detect_backend()], or a connection.
+#' @param x SQL expression(s).
+#' @keywords internal
+dialect_cast_double = function(backend, x) {
+  type = switch(
+    dialect_backend(backend),
+    postgres = "DOUBLE PRECISION",
+    sqlserver = "FLOAT",
+    bigquery = "FLOAT64",
+    "DOUBLE"
+  )
+  sprintf("CAST(%s AS %s)", x, type)
+}
+
+#' Cast an expression to an integer type
+#'
+#' Bin ids from `FLOOR()` are doubles on some backends; casting before
+#' [dialect_cast_string()] keeps the labels as "1", "2", ... rather than "1.0".
+#' @inheritParams dialect_cast_double
+#' @keywords internal
+dialect_cast_int = function(backend, x) {
+  type = switch(dialect_backend(backend),
+    "mysql" = "SIGNED",
+    "bigquery" = "INT64",
+    "sqlserver" = "INT",
+    "spark" = "INT",
+    "INTEGER"
+  )
+  sprintf("CAST(%s AS %s)", x, type)
+}
+
+#' Cast an expression to a string type
+#'
+#' Used to make integer codes (e.g. bin ids) categorical, since dbreg treats
+#' character columns as factors.
+#' @inheritParams dialect_cast_double
+#' @keywords internal
+dialect_cast_string = function(backend, x) {
+  type = switch(dialect_backend(backend),
+    "spark" = "STRING",
+    "bigquery" = "STRING",
+    "mysql" = "CHAR",
+    "VARCHAR(20)"
+  )
+  sprintf("CAST(%s AS %s)", x, type)
+}
+
+#' Count rows or values
+#'
+#' `COUNT_BIG` on SQL Server, where `COUNT` is a 32-bit `INT` that overflows
+#' on large tables, and `COUNT` elsewhere, which already returns a 64-bit
+#' integer (and `CAST(... AS BIGINT)` is invalid on MySQL). [db_query()] reads
+#' 64-bit results as doubles.
+#' @param backend Backend name from [detect_backend()], or a connection.
+#' @param expr Expression to count (default `"*"`).
+#' @param distinct Logical; if `TRUE`, count distinct values.
+#' @param alias Optional column alias.
+#' @return SQL expression, e.g. `"COUNT(*)"` or `"COUNT(*) AS n"`.
+#' @keywords internal
+dialect_count = function(backend, expr = "*", distinct = FALSE, alias = NULL) {
+  fn = if (dialect_backend(backend) == "sqlserver") "COUNT_BIG" else "COUNT"
+  out = paste0(fn, "(", if (distinct) "DISTINCT ", expr, ")")
+  if (is.null(alias)) out else paste(out, "AS", alias)
+}
+
+#' Random number expression
+#' @param backend Backend name from [detect_backend()], or a connection.
+#' @return SQL expression for a random value (e.g. `"RANDOM()"`, `"NEWID()"`).
+#' @keywords internal
+dialect_random = function(backend) {
+  switch(dialect_backend(backend),
+    "sqlserver" = "NEWID()",
+    "mysql" = "RAND()",
+    "RANDOM()"
+  )
+}
+
+# Queries ----
+
+#' Random sample of rows
+#'
+#' Returns about `n` rows drawn at random from the rows matching `where_clause`.
+#' The filter is applied *before* sampling, so the sample isn't thinned by
+#' missing values. Uses native sampling where it is a real random sample and
+#' otherwise `ORDER BY RANDOM() LIMIT n`.
+#'
+#' Spark's `TABLESAMPLE (n ROWS)` is a `LIMIT n` (the first rows the scan
+#' returns, not a random sample), so Spark uses a Bernoulli filter on `rand()`
+#' with a small oversampling factor, then a random shuffle of that subset down
+#' to `n` rows.
+#'
+#' @param backend Backend name from [detect_backend()], or a connection.
+#' @param select_clause The SELECT clause (e.g., "*" or "col1, col2")
+#' @param table_name Table to sample from
+#' @param where_clause WHERE clause without "WHERE" keyword (or NULL)
+#' @param n Number of rows to sample
+#' @param n_rows Number of rows matching `where_clause`. Needed for Spark to
+#'   choose the sampling probability.
+#' @return Complete SQL query for sampling
+#' @keywords internal
+dialect_sample = function(backend, select_clause, table_name, where_clause, n, n_rows = NULL) {
+  backend = dialect_backend(backend)
+  where_sql = if (!is.null(where_clause)) paste("WHERE", where_clause) else ""
+
+  if (backend == "duckdb") {
+    # DuckDB: efficient reservoir sampling. USING SAMPLE runs before WHERE in
+    # the same SELECT, so filter in a subquery first.
+    glue("SELECT {select_clause} FROM (SELECT * FROM {table_name} {where_sql}) __dbbinsreg_filtered USING SAMPLE {n} ROWS")
+  } else if (backend == "spark") {
+    # Spark: TABLESAMPLE (n ROWS) is a LIMIT, not random. Filter randomly with
+    # ~20% headroom (the exact size is trimmed by LIMIT after a shuffle).
+    p = if (is.null(n_rows) || n_rows <= 0) 1 else min(1, 1.2 * n / n_rows)
+    rand_where = if (p < 1) {
+      paste(c(if (!is.null(where_clause)) where_clause, sprintf("rand() < %.10g", p)), collapse = " AND ")
+    } else {
+      where_clause
+    }
+    rand_where_sql = if (!is.null(rand_where)) paste("WHERE", rand_where) else ""
+    glue("SELECT {select_clause} FROM {table_name} {rand_where_sql} ORDER BY rand() LIMIT {n}")
+  } else if (backend == "sqlserver") {
+    # SQL Server: TABLESAMPLE is block-level, not row-level; use TOP with NEWID()
+    glue("SELECT TOP {n} {select_clause} FROM {table_name} {where_sql} ORDER BY NEWID()")
+  } else {
+    # Postgres and Athena/Presto/Trino (whose TABLESAMPLE BERNOULLI only takes
+    # a percentage), SQLite, MySQL and others: ORDER BY RANDOM() LIMIT n
+    glue("SELECT {select_clause} FROM {table_name} {where_sql} ORDER BY {dialect_random(backend)} LIMIT {n}")
+  }
+}
+
+#' Limit the rows of a query
+#'
+#' SQL Server uses `TOP` after `SELECT`, others `LIMIT` at the end.
+#' @param backend Backend name from [detect_backend()], or a connection.
+#' @param query The SQL query string
+#' @param n Number of rows to limit to
+#' @keywords internal
+dialect_limit = function(backend, query, n) {
+  if (dialect_backend(backend) == "sqlserver") {
+    sub("^SELECT", paste("SELECT TOP", n), query, ignore.case = TRUE)
+  } else {
+    paste(query, "LIMIT", n)
+  }
+}
+
+# Temporary tables ----
+
+#' Temporary tables
+#'
+#' - `dialect_temp_name()`: name for a temporary table (`#` prefix for SQL
+#'   Server's local temp tables).
+#' - `dialect_create_temp_table()`: creates one from a `SELECT` (`SELECT ...
+#'   INTO` on SQL Server, a cached temporary view on Spark, `CREATE TEMPORARY
+#'   TABLE ... AS` elsewhere).
+#' - `dialect_drop_table()`: drops one if it exists, ignoring errors.
+#' @param backend Backend name from [detect_backend()], or a connection.
+#' @param conn Database connection.
+#' @param name Table name (from `dialect_temp_name()`), or base name.
+#' @param select_sql The `SELECT` statement (without `CREATE TABLE`).
+#' @name dialect-temp-tables
+#' @keywords internal
+NULL
+
+#' @rdname dialect-temp-tables
+dialect_temp_name = function(backend, name) {
+  if (dialect_backend(backend) == "sqlserver") paste0("#", name) else name
+}
+
+#' @rdname dialect-temp-tables
+dialect_create_temp_table = function(backend, conn, name, select_sql) {
+  backend = dialect_backend(backend)
+  if (backend == "spark") {
+    # Spark/Databricks: no CREATE TEMPORARY TABLE ... AS. A temporary view is
+    # lazy, so it would be recomputed by every query that reads it: cache it
+    # (CACHE TABLE is eager and spills to disk). By default a view stores its
+    # SQL text, so it breaks when a view it reads from is dropped (as the
+    # alternating projections do); store the analyzed plan instead, for this
+    # statement only. Replace rather than fail, since session temp views can
+    # linger across scopes.
+    plan_conf = "spark.sql.legacy.storeAnalyzedPlanForView"
+    tryCatch(dbExecute(conn, glue("SET {plan_conf} = true")), error = function(e) NULL)
+    on.exit(tryCatch(dbExecute(conn, glue("RESET {plan_conf}")), error = function(e) NULL), add = TRUE)
+    dbExecute(conn, glue("CREATE OR REPLACE TEMPORARY VIEW {name} AS {select_sql}"))
+    return(dbExecute(conn, glue("CACHE TABLE {name}")))
+  }
+  sql = if (backend == "sqlserver") {
+    # SQL Server: SELECT ... INTO #table FROM ...
+    paste0(sub("^SELECT", paste0("SELECT * INTO ", name, " FROM (SELECT"), select_sql, ignore.case = TRUE), ") AS __subq")
+  } else {
+    glue("CREATE TEMPORARY TABLE {name} AS {select_sql}")
+  }
+  dbExecute(conn, sql)
+}
+
+#' @rdname dialect-temp-tables
+dialect_drop_table = function(backend, conn, name) {
+  backend = dialect_backend(backend)
+  if (backend == "spark") {
+    # (temp views, cached by dialect_create_temp_table())
+    tryCatch(dbExecute(conn, glue("UNCACHE TABLE IF EXISTS {name}")), error = function(e) NULL)
+  }
+  sql = switch(backend,
+    sqlserver = glue("IF OBJECT_ID('tempdb..{name}') IS NOT NULL DROP TABLE {name}"),
+    spark = glue("DROP VIEW IF EXISTS {name}"),
+    glue("DROP TABLE IF EXISTS {name}")
+  )
+  tryCatch(dbExecute(conn, sql), error = function(e) NULL)
+}
