@@ -529,7 +529,7 @@ Logical indicating whether only the compressed dataset should be returned (i.e.,
 <code id="drop_missings">drop_missings</code>
 </td>
 <td>
-Logical indicating whether incomplete cases (i.e., rows where any of the dependent, independent or FE variables are missing) should be dropped. The default is <code>TRUE</code>, according with standard regression software. It is <em>strongly</em> recommended not to change this value unless you are absolutely sure that your data have no missings and you wish to skip some internal checks. (Even then, it probably isn’t worth it.)
+Logical indicating whether incomplete cases (i.e., rows where any of the dependent, independent or FE variables are missing) should be dropped. Missing means <code>NULL</code>, and also <code>NaN</code> on DuckDB, Spark and Postgres, where it is a value rather than a <code>NULL</code>. The default is <code>TRUE</code>, according with standard regression software. It is <em>strongly</em> recommended not to change this value unless you are absolutely sure that your data have no missings and you wish to skip some internal checks. (Even then, it probably isn’t worth it.)
 </td>
 </tr>
 <tr>
