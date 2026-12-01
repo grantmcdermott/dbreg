@@ -922,10 +922,16 @@ choose_strategy = function(inputs) {
       ))
       total_n = as.numeric(res[["n"]])
       n_groups_total = as.numeric(res[["g"]])
-      # Counted exactly near compress_nmax, a limit on the rows fetched: the
-      # estimate was within 6% in tests, so one below half the limit is safe,
-      # and one above twice the limit only rules out "compress"
-      if (n_groups_total >= compress_nmax / 2 && n_groups_total <= 2 * compress_nmax) {
+      # Counted exactly near either threshold. The estimate was within 6% in
+      # tests, so one below half of compress_nmax (a limit on the rows
+      # fetched) is safe, and one above twice the limit only rules out
+      # "compress" whatever the ratio. Within 10% of compress_ratio the
+      # estimate could flip the decision, so that band is counted exactly too
+      within_nmax = n_groups_total <= 2 * compress_nmax
+      near_nmax = within_nmax && n_groups_total >= compress_nmax / 2
+      near_ratio = within_nmax &&
+        abs(n_groups_total / max(total_n, 1) - compress_ratio) <= 0.1 * compress_ratio
+      if (near_nmax || near_ratio) {
         n_groups_total = tryCatch(count_distinct_tuples(key_cols), error = function(e) NA_integer_)
       }
     } else {
