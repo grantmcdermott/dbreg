@@ -466,6 +466,9 @@ dbbinsreg = function(
   # Rows with a missing cluster are dropped when fitting clustered SEs, so they
   # must not count towards bins either
   cluster_filter = if (isTRUE(ci)) cluster_var else NULL
+  # NaN is missing too, as in dbreg(), on the backends where it is a value
+  # rather than a NULL (see sql_not_nan())
+  nan_filter = sql_not_nan(conn, paste("FROM", table_name), c(y_name, x_name, controls, fe, cluster_filter))
   
   # -------------------------------------------------------------------------
   # BIN BREAKS: always value-based, computed once
@@ -484,7 +487,7 @@ dbbinsreg = function(
   n_rows_orig = NULL  # Track original dataset size
   if (partition_method != "manual") {
     # Rows that will be used: complete cases on every model variable
-    where_sql = binsreg_where_sql(x_name, y_name, controls, fe, cluster_filter)
+    where_sql = binsreg_where_sql(x_name, y_name, controls, fe, cluster_filter, nan_filter)
     count_expr = dialect_count(backend)
     # Break values live in double precision, in R and in every SQL comparison.
     # Comparing an exact-decimal (NUMERIC) column to a double literal can
@@ -631,7 +634,7 @@ dbbinsreg = function(
     c(
       "conn", "table_name", "sampled_table_name", "y_name", "x_name", "degree",
       "smooth", "controls", "fe", "cluster_var", "partition_method", "breaks",
-      "ci", "cb", "nsims", "vcov", "alpha", "strategy", "sample_fit", "cluster_filter",
+      "ci", "cb", "nsims", "vcov", "alpha", "strategy", "sample_fit", "cluster_filter", "nan_filter",
       "n_rows_orig", "verbose", "linegrid", "points_on", "line_on", "binspos",
       "plot"
     )
@@ -794,11 +797,12 @@ execute_separate_binsreg = function(inputs) {
 #' Rows used for counting, sampling, bin breaks, bin assignment and fitting
 #' must be the same, so they all use this filter. `cluster` is the clustering
 #' variable when clustered SEs will be computed, since `dbreg()` drops rows where
-#' it is missing.
+#' it is missing. `nan_filter` holds the [sql_not_nan()] clauses of the same
+#' variables.
 #' @keywords internal
-binsreg_where_sql = function(x_name, y_name, controls = NULL, fe = NULL, cluster = NULL) {
+binsreg_where_sql = function(x_name, y_name, controls = NULL, fe = NULL, cluster = NULL, nan_filter = NULL) {
   vars = unique(c(y_name, x_name, controls, fe, cluster))
-  paste(sprintf("%s IS NOT NULL", vars), collapse = " AND ")
+  paste(c(sprintf("%s IS NOT NULL", vars), nan_filter), collapse = " AND ")
 }
 
 
@@ -937,7 +941,7 @@ binned_data_sql = function(inputs) {
     paste(col_exprs, collapse = ", "),
     sql_bin_case(x_dbl, breaks, left_closed = inputs[["partition_method"]] != "quantile"),
     inputs[["table_name"]],
-    binsreg_where_sql(x_name, inputs[["y_name"]], controls, fe, inputs[["cluster_filter"]]),
+    binsreg_where_sql(x_name, inputs[["y_name"]], controls, fe, inputs[["cluster_filter"]], inputs[["nan_filter"]]),
     sql_bin_range(x_dbl, breaks)
   )
 }
@@ -1182,7 +1186,7 @@ execute_constrained_binsreg = function(inputs) {
   # Step 1: Create binned data table with bin assignments (value breaks,
   # same convention and filter as the unconstrained path)
   breaks = inputs[["breaks"]]
-  bin_where = binsreg_where_sql(x_name, y_name, controls, fe, inputs[["cluster_filter"]])
+  bin_where = binsreg_where_sql(x_name, y_name, controls, fe, inputs[["cluster_filter"]], inputs[["nan_filter"]])
   x_dbl = dialect_cast_double(conn, x_name)
   bin_expr = sql_bin_case(x_dbl, breaks, left_closed = inputs[["partition_method"]] != "quantile")
   select_sql = glue("

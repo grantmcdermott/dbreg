@@ -217,6 +217,66 @@ dialect_cast_string = function(backend, x) {
   sprintf("CAST(%s AS %s)", x, type)
 }
 
+#' String literal
+#'
+#' Standard SQL doubles a quote inside a literal and reads every other
+#' character as is. Spark and MySQL also read backslash escapes (`'b\\c'` is
+#' `bc`), and Spark reads `''` as the end of one literal and the start of
+#' another (`'O''Brien'` is `OBrien`), so a comparison with such a literal
+#' matched no row. Server settings change both rules, so strings with these
+#' characters are written without them: on Spark as the concatenation of the
+#' other pieces and of `CHAR()` codes, on MySQL as a hexadecimal literal
+#' (which, unlike `CHAR()`, compares under the column's collation there).
+#' @inheritParams dialect_cast_double
+#' @param x Character vector (or values to convert to one).
+#' @return SQL expressions, one per element of `x`.
+#' @keywords internal
+dialect_string_literal = function(backend, x) {
+  backend = dialect_backend(backend)
+  x = as.character(x)
+  quoted = function(s) paste0("'", gsub("'", "''", s, fixed = TRUE), "'")
+  out = quoted(x)
+  special = switch(backend, spark = "[\\\\']", mysql = "\\\\", NULL)
+  if (is.null(special)) {
+    return(out)
+  }
+  hit = grepl(special, x)
+  out[hit] = vapply(x[hit], function(s) {
+    if (backend == "mysql") {
+      return(sprintf("_utf8mb4 X'%s'", paste(toupper(as.character(charToRaw(enc2utf8(s)))), collapse = "")))
+    }
+    at = gregexpr(special, s)
+    codes = vapply(regmatches(s, at)[[1L]], utf8ToInt, integer(1))
+    pieces = quoted(regmatches(s, at, invert = TRUE)[[1L]])
+    # pieces and codes in turn (one more piece than codes), less empty pieces
+    parts = c(rbind(pieces, c(sprintf("CHAR(%d)", codes), "''")))
+    parts = parts[parts != "''"]
+    if (length(parts) == 1L) parts else sprintf("CONCAT(%s)", paste(parts, collapse = ", "))
+  }, character(1), USE.NAMES = FALSE)
+  out
+}
+
+#' NaN test
+#'
+#' On DuckDB, Spark and Postgres a floating-point NaN is a value, not a
+#' `NULL`: it passes `IS NOT NULL`, sorts above every number (so a NaN weight
+#' passes `> 0`) and turns every sum it enters into NaN. Postgres has no
+#' `isnan()`, but there NaN equals NaN (also for `NUMERIC`). SQL Server, MySQL
+#' and SQLite store no NaN. `NULL` is returned for those and for the backends
+#' where NaN is not handled yet (e.g. BigQuery, Athena).
+#' @inheritParams dialect_cast_double
+#' @return SQL predicate(s), or `NULL`.
+#' @keywords internal
+dialect_is_nan = function(backend, x) {
+  backend = dialect_backend(backend)
+  switch(backend,
+    duckdb = ,
+    spark = sprintf("isnan(%s)", dialect_cast_double(backend, x)),
+    postgres = sprintf("(%s = %s)", dialect_cast_double(backend, x), dialect_cast_double(backend, "'NaN'")),
+    NULL
+  )
+}
+
 #' Count rows or values
 #'
 #' `COUNT_BIG` on SQL Server, where `COUNT` is a 32-bit `INT` that overflows

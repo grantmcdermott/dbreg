@@ -6,6 +6,16 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 Bug fixes
 
+- Factor and `i()` levels that contain a backslash (MySQL, MariaDB, Spark) or
+  a single quote (Spark) are now matched. These backends read such characters
+  differently inside a string literal, so the level's dummy matched no row: it
+  was dropped without a message and its rows were counted in the reference
+  level, which changed the other estimates.
+- `NaN` now counts as missing in `dbreg()`, `dbivreg()` and `dbbinsreg()` on
+  DuckDB, Spark and Postgres, like `NA` and as in R. A floating-point `NaN` is a value
+  there rather than a `NULL`, so it passed the missing-value filter and the
+  fit stopped with "missing value where TRUE/FALSE needed". This includes
+  `NaN` in a data frame passed as `data`.
 - On connections that return 64-bit integers (such as RPostgres and SQL Server
   via ODBC), `dbreg()` and `dbivreg()` now handle observation and cluster
   counts correctly when calculating standard errors, p-values, and confidence
@@ -33,7 +43,8 @@ Bug fixes
   `binsreg`'s bins. The constrained (`smooth > 0`) path uses the same bins.
   Evenly spaced bins (`binspos = "es"`) and user-supplied breaks keep their
   existing left-closed convention, `[b_{i-1}, b_i)`.
-- `dbbinsreg()` now stops with a clear message if `x` contains `NaN` or `Inf`.
+- `dbbinsreg()` now stops with a clear message if `x` contains `Inf` (or
+  `NaN`, on a backend where it does not count as missing: see above).
   Previously these values ended up in the last bin and gave it a non-finite
   `x` mean.
 - `dbbinsreg()` no longer returns fewer, oddly numbered bins when `x` is
