@@ -63,12 +63,15 @@ moment_tss = function(S, y) {
 #' @keywords internal
 fit_ols = function(S, y, x, drop_collinear = FALSE, verbose = FALSE) {
   dropped = character(0)
+  R = NULL
   if (drop_collinear) {
     collin = detect_collinearity(S[x, x, drop = FALSE], S[x, y, drop = FALSE], verbose = verbose)
     x = collin[["keep_names"]]
     dropped = collin[["drop_names"]]
+    R = collin[["chol"]]
   }
-  sol = solve_with_fallback(S[x, x, drop = FALSE], S[x, y, drop = FALSE])
+  # (with R known, S[x, x] is never evaluated)
+  sol = solve_with_fallback(S[x, x, drop = FALSE], S[x, y, drop = FALSE], R)
   beta = sol[["betahat"]]
   rownames(beta) = x
   list(

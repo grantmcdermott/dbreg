@@ -127,7 +127,8 @@ predict.dbreg = function(
     interval = "none"
   }
 
-  if (is.null(newdata)) {
+  stored_cells = is.null(newdata)
+  if (stored_cells) {
     if (strategy == "compress" && !is.null(object[["data"]])) {
       newdata = object[["data"]]
     } else {
@@ -151,11 +152,6 @@ predict.dbreg = function(
   yvar = object[["yvar"]]
   intercept = "(Intercept)" %in% names(betas)
 
-  # Ensure FE columns are factors
-  for (f in fe) {
-    newdata[[f]] = factor(newdata[[f]])
-  }
-
   # Rebuild the design from the model's own terms (so factors, interactions and
   # no-intercept models expand exactly as in estimation), then align its
   # columns to the coefficients by name
@@ -164,10 +160,13 @@ predict.dbreg = function(
   i_cols = object[["i_columns"]]
   if (NROW(i_cols)) {
     terms_rhs = terms_rhs[vapply(terms_rhs, function(t) is.null(parse_i_term(t)), logical(1))]
-    for (k in seq_len(nrow(i_cols))) {
-      col = as.numeric(as.character(newdata[[i_cols[["var"]][k]]]) == i_cols[["level"]][k])
-      if (!is.na(i_cols[["by"]][k])) col = col * newdata[[i_cols[["by"]][k]]]
-      newdata[[i_cols[["name"]][k]]] = col
+    # Stored cells already contain the indicator columns constructed in SQL.
+    if (!stored_cells) {
+      for (k in seq_len(nrow(i_cols))) {
+        col = as.numeric(as.character(newdata[[i_cols[["var"]][k]]]) == i_cols[["level"]][k])
+        if (!is.na(i_cols[["by"]][k])) col = col * newdata[[i_cols[["by"]][k]]]
+        newdata[[i_cols[["name"]][k]]] = col
+      }
     }
     terms_rhs = c(terms_rhs, paste0("`", i_cols[["name"]], "`"))
   }
@@ -179,6 +178,8 @@ predict.dbreg = function(
     terms_rhs = "1"
   }
   fml_mm = reformulate(terms_rhs, intercept = intercept)
+  numeric_vars = c(all.vars(fml_mm), if (strategy == "demean") yvar)
+  newdata = prepare_model_data(newdata, numeric_vars, fe)
   # (sparse.model.matrix() can't handle backticked, non-syntactic names)
   mm = tryCatch(
     sparse.model.matrix(fml_mm, data = newdata),

@@ -149,11 +149,11 @@ compute_score_meat = function(
     }))
     sql = paste0(
       cte_sql,
-      ",\ncluster_scores AS (\n  SELECT ", cluster_var, ", ", paste(terms, collapse = ", "),
+      ",\ncluster_scores AS (\n  SELECT ", paste(terms, collapse = ", "),
       "\n  FROM ", cte_name, "\n  GROUP BY ", cluster_var, "\n)\nSELECT * FROM cluster_scores"
     )
   }
-  res = dbGetQuery(conn, sql)
+  res = db_query(conn, sql)
 
   meats = lapply(seq_along(resid), function(r) {
     if (vcov_type == "hc1") {
@@ -256,7 +256,7 @@ compute_meat_cluster_compress_sql = function(inputs, cells_from, group_cols, cel
     paste(sprintf("SUM(u%d_%d * u%d_%d) AS m%d_%d_%d", fij[["f"]], fij[["i"]], fij[["f"]], fij[["j"]], fij[["f"]], fij[["i"]], fij[["j"]]), collapse = ", "),
     "\nFROM scores"
   )
-  res = dbGetQuery(conn, sql)
+  res = db_query(conn, sql)
   lapply(fits, function(f) {
     meat = matrix(0, ncol(Z), ncol(Z), dimnames = list(colnames(Z), colnames(Z)))
     meat[ij] = unlist(res[1, sprintf("m%d_%d_%d", f, ij[, 1], ij[, 2])], use.names = FALSE)
@@ -282,7 +282,7 @@ query_cluster_cells = function(inputs, from_statement, group_cols) {
     from_statement, "\n",
     "GROUP BY ", cluster_var, ", ", group_cols_sql
   )
-  dbGetQuery(conn, sql)
+  db_query(conn, sql, keys = c(cluster_var, group_cols))
 }
 
 #' Cluster meat from cluster-by-cell statistics

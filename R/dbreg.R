@@ -488,7 +488,10 @@ process_dbreg_inputs = function(inputs) {
 
   # Parse (and validate) the formula with the user's names
   fml_parsed = parse_regression_formula(fml)
-  any_continuous = any_continuous_vars(data, fml_parsed[["xvars"]])
+  # Only the "auto" strategy without FE uses this (see choose_strategy())
+  any_continuous = inputs[["strategy"]] == "auto" && !length(fml_parsed[["fe"]]) &&
+    !is.null(registered_table) &&
+    any_continuous_vars(data, fml_parsed[["xvars"]], conn, from_statement)
   weights_display = weights
 
   # Give model variables SQL-safe names (see safe_source()) and re-parse;
@@ -545,24 +548,33 @@ process_dbreg_inputs = function(inputs) {
 
 #' Heuristic: does any regressor look continuous?
 #'
-#' Only checkable for in-memory `data`; returns `FALSE` otherwise. Used by
-#' the `"auto"` strategy to steer away from `"compress"`.
+#' Only checkable for in-memory `data` registered with DuckDB; callers skip it
+#' otherwise. Used by the `"auto"` strategy to steer away from `"compress"`.
+#' Distinct values are counted in the database, stopping as soon as the
+#' threshold is exceeded.
 #' @keywords internal
-any_continuous_vars = function(data, vars) {
+any_continuous_vars = function(data, vars, conn, from_statement) {
   if (is.null(data)) {
     return(FALSE)
   }
   is_continuous = function(v) {
     xv = data[[v]]
-    if (is.factor(xv) || is.character(xv) || is.logical(xv) || is.integer(xv)) {
+    if (!is.numeric(xv) || is.integer(xv)) {
       return(FALSE)
     }
-    if (is.numeric(xv)) {
-      return(length(unique(xv)) > min(50, 0.2 * length(xv)))
-    }
-    FALSE
+    thr = min(50, 0.2 * length(xv))
+    sql = glue_sql(
+      "SELECT COUNT(*) AS k FROM (SELECT DISTINCT {`v`} {DBI::SQL(from_statement)} LIMIT {floor(thr) + 1}) t",
+      .con = conn
+    )
+    db_query(conn, sql)[["k"]] > thr
   }
-  any(vapply(vars, is_continuous, logical(1)))
+  for (v in vars) {
+    if (is_continuous(v)) {
+      return(TRUE)
+    }
+  }
+  FALSE
 }
 
 #' Validate or default the `compress_ratio` threshold
@@ -607,7 +619,7 @@ validate_weights = function(weights, data, conn, from_statement) {
       1,
       detect_backend(conn)[["name"]]
     )
-    has_neg = tryCatch(nrow(dbGetQuery(conn, neg_sql)) > 0, error = function(e) {
+    has_neg = tryCatch(nrow(db_query(conn, neg_sql)) > 0, error = function(e) {
       stop("Could not validate weight column '", weights, "': ", conditionMessage(e), call. = FALSE)
     })
     if (isTRUE(has_neg)) {
@@ -729,7 +741,7 @@ dbreg_is_balanced_panel = function(inputs) {
     "(COUNT(DISTINCT {fe[1]}) * COUNT(DISTINCT {fe[2]})) AS n_expected ",
     "FROM (SELECT COUNT(*) AS cnt, {fe[1]}, {fe[2]} {from_statement} GROUP BY {fe_expr}) t"
   )
-  res = tryCatch(dbGetQuery(conn, balance_sql), error = function(e) NULL)
+  res = tryCatch(db_query(conn, balance_sql), error = function(e) NULL)
   if (is.null(res)) {
     return(NA)
   }
@@ -913,7 +925,7 @@ dbreg_alternating_projections = function(
       collapse = " UNION ALL "
     )
     outer_cols = paste(sprintf("MAX(ABS(%s)) AS max_%s", mean_names, vars_all), collapse = ", ")
-    res = dbGetQuery(conn, paste0("SELECT ", outer_cols, " FROM (", inner_sql, ") t"))
+    res = db_query(conn, paste0("SELECT ", outer_cols, " FROM (", inner_sql, ") t"))
     max_abs = max(0, max(res[1, ], na.rm = TRUE))
 
     if (isTRUE(verbose)) {
@@ -961,7 +973,7 @@ choose_strategy = function(inputs) {
     total_sql = glue(
       "SELECT CAST(COUNT(*) AS BIGINT) AS n FROM (SELECT * {from_statement}) t"
     )
-    total_n = dbGetQuery(conn, total_sql)[["n"]]
+    total_n = db_query(conn, total_sql)[["n"]]
 
     # Helper to count distinct tuples (works for single or multi-column)
     count_distinct_tuples = function(cols) {
@@ -970,7 +982,7 @@ choose_strategy = function(inputs) {
       sql = glue(
         "SELECT CAST(COUNT(*) AS BIGINT) AS g FROM (SELECT DISTINCT {cols_expr} {from_statement}) t"
       )
-      dbGetQuery(conn, sql)[["g"]]
+      db_query(conn, sql)[["g"]]
     }
 
     if (length(fe)) {

@@ -332,7 +332,9 @@ expand_i_term = function(spec, col_info, k, keep_all_levels = FALSE) {
   }
   # Numeric levels are compared unquoted (doubles at full precision, since
   # as.character() rounds to 15 digits); others as (escaped) strings
-  literal = if (is.double(lvls) && !inherits(lvls, "Date")) {
+  literal = if (inherits(lvls, "integer64")) {
+    lvl_chr
+  } else if (is.double(lvls) && !inherits(lvls, "Date")) {
     sprintf("%.17g", lvls)
   } else if (is.numeric(lvls)) {
     lvl_chr

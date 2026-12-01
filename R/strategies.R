@@ -38,7 +38,7 @@ execute_moments_strategy = function(inputs) {
   if (verbose) {
     message(if (!is.null(weights)) "[dbreg] Executing weighted moments SQL\n" else "[dbreg] Executing moments SQL\n")
   }
-  moments_df = dbGetQuery(conn, moments_sql)
+  moments_df = db_query(conn, moments_sql)
   if (data_only) {
     return(moments_df)
   }
@@ -85,7 +85,8 @@ execute_moments_strategy = function(inputs) {
     nobs_orig = n_total,
     strategy = "moments",
     compression_ratio_est = compression_ratio_est,
-    df_residual = df_res
+    df_residual = df_res,
+    collin.var = standardize_coef_names(fit[["dropped"]])
   )
 }
 
@@ -130,7 +131,7 @@ execute_demean_strategy = function(inputs) {
   if (verbose) {
     message(if (!is.null(weights)) "[dbreg] Executing weighted demean SQL\n" else "[dbreg] Executing demean SQL\n")
   }
-  demean_df = dbGetQuery(conn, demean_sql)
+  demean_df = db_query(conn, demean_sql)
   if (data_only) {
     return(demean_df)
   }
@@ -141,10 +142,18 @@ execute_demean_strategy = function(inputs) {
   }, integer(1))
 
   S = cross_moments(demean_df, xvar_names, yvar, intercept = FALSE)
-  fit = fit_ols(S, yvar, xvar_names, drop_collinear = TRUE, verbose = verbose)
+  # Regressors absorbed by the fixed effects, demeaned to noise
+  absorbed = absorbed_regressors(inputs, frame, xvars_sql, xvar_names, diag(S))
+  if (length(absorbed) == length(xvar_names)) {
+    stop("[dbreg] All regressors are absorbed by the fixed effects: ", paste(absorbed, collapse = ", "), ".", call. = FALSE)
+  }
+  if (verbose && length(absorbed)) {
+    message(sprintf("[dbreg] %d variable(s) absorbed by the fixed effects: %s", length(absorbed), paste(absorbed, collapse = ", ")))
+  }
+  fit = fit_ols(S, yvar, setdiff(xvar_names, absorbed), drop_collinear = TRUE, verbose = verbose)
   betahat = fit[["coef"]]
   xvar_names_kept = fit[["x"]]
-  collin_vars = fit[["dropped"]]
+  collin_vars = intersect(xvar_names, c(absorbed, fit[["dropped"]]))
   p_kept = length(xvar_names_kept)
   rss = fit[["rss"]]
   n_fe = length(fe)
@@ -328,7 +337,7 @@ execute_mundlak_strategy = function(inputs) {
   if (verbose) {
     message(if (!is.null(weights)) "[dbreg] Executing weighted mundlak SQL\n" else "[dbreg] Executing mundlak SQL\n")
   }
-  mundlak_df = dbGetQuery(conn, mundlak_sql)
+  mundlak_df = db_query(conn, mundlak_sql)
   if (data_only) {
     return(mundlak_df)
   }
@@ -464,7 +473,7 @@ execute_compress_strategy = function(inputs) {
   if (verbose) {
     message(if (!is.null(weights)) "[dbreg] Executing weighted compress strategy SQL\n" else "[dbreg] Executing compress strategy SQL\n")
   }
-  compressed_dat = dbGetQuery(conn, query_string)
+  compressed_dat = db_query(conn, query_string, keys = group_cols)
   nobs_orig = sum(compressed_dat[["n"]])
   nobs_comp = nrow(compressed_dat)
   compression_ratio = nobs_comp / max(nobs_orig, 1)
@@ -479,28 +488,22 @@ execute_compress_strategy = function(inputs) {
     ))
   }
 
-  if (length(fe)) {
-    for (f in fe) {
-      compressed_dat[[f]] = factor(compressed_dat[[f]])
-    }
-  }
   if (data_only) {
     compressed_dat[["dbreg_cell"]] = NULL
-    return(compressed_dat)
+    return(prepare_model_data(compressed_dat, character(), fe))
   }
 
-  # Build design matrix
-  # Use expanded column names if interactions were present
   design_vars = if (isTRUE(has_interactions)) xvar_names else xvars
+  model_data = prepare_model_data(compressed_dat, design_vars, fe)
   # Factor dummies (incl. FE) built in R are named after their (safe) variable
   # and level; register display names for them
   is_cat = vapply(c(design_vars, fe), function(v) {
-    v %in% names(compressed_dat) && (is.factor(compressed_dat[[v]]) || is.character(compressed_dat[[v]]))
+    v %in% names(model_data) && (is.factor(model_data[[v]]) || is.character(model_data[[v]]))
   }, logical(1))
-  register_factor_display(inputs, lapply(setNames(nm = c(design_vars, fe)[is_cat]), function(v) unique(compressed_dat[[v]])))
+  register_factor_display(inputs, lapply(setNames(nm = c(design_vars, fe)[is_cat]), function(v) unique(model_data[[v]])))
   X = sparse.model.matrix(
     reformulate(c(design_vars, fe), intercept = intercept),
-    compressed_dat
+    model_data
   )
   if (ncol(X) == 0) {
     stop("Design matrix has zero columns.")
@@ -522,7 +525,7 @@ execute_compress_strategy = function(inputs) {
     X = X[, keep_idx, drop = FALSE]
   }
 
-  solve_result = solve_with_fallback(XtX, XtY)
+  solve_result = solve_with_fallback(XtX, XtY, collin[["chol"]])
   betahat = solve_result[["betahat"]]
   XtX_inv = solve_result[["XtX_inv"]]
   if (is.null(dim(betahat))) {
@@ -603,7 +606,7 @@ execute_compress_strategy = function(inputs) {
   return(
     list(
       coeftable = coeftable,
-      data = compressed_dat,
+      data = model_data,
       vcov = vcov_mat,
       fml = fml,
       yvar = yvar,
@@ -651,7 +654,7 @@ nested_fe_df = function(inputs, from_statement = inputs[["from_statement"]]) {
     )
     count_sql = glue("SELECT COUNT(DISTINCT {f}) AS n FROM (SELECT * {from_statement}) t")
     n_levels = tryCatch(
-      if (nrow(dbGetQuery(conn, nested_sql)) == 0) dbGetQuery(conn, count_sql)[["n"]] else 0L,
+      if (nrow(dbGetQuery(conn, nested_sql)) == 0) db_query(conn, count_sql)[["n"]] else 0L,
       error = function(e) {
         # Fall back to keeping the FE in K (larger, conservative SEs), but say so
         warning(
