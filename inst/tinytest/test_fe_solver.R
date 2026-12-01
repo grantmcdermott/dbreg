@@ -32,6 +32,14 @@ check = function(fml, info, data = dat, dbreg_args = list(), feols_args = list()
   invisible(fit)
 }
 
+## Regressors the FE absorb are dropped ----
+# (the solve leaves them as rounding noise, not exact zeros as AP does)
+dat$xc = dat$fe1 %% 7 # constant within fe1
+fit = check(y ~ x1 + xc + x2 | fe1 + fe2, "regressor absorbed by an FE")
+expect_equal(fit[["collin.var"]], "xc", info = "absorbed regressor reported as collinear")
+fit = check(y ~ x1 + xc | fe1 + fe2 + fe3, "regressor absorbed by an FE, 3 FE", dbreg_args = list(vcov = "hc1"), feols_args = list(vcov = "hetero"))
+expect_equal(fit[["collin.var"]], "xc", info = "absorbed regressor reported as collinear, 3 FE")
+
 ## Uses the direct solver ----
 expect_message(
   dbreg(y ~ x1 | fe1 + fe2, data = dat, strategy = "demean", verbose = TRUE),
