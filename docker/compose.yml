@@ -54,9 +54,12 @@ services:
     volumes: ["..:/dbreg"]
     environment:
       DBREG_TEST_BACKENDS: ${DBREG_TEST_BACKENDS:-all}
+      DBREG_TEST_TRACE:
       # DBREG_TEST_BACKENDS=databricks: passed through from your environment
       DATABRICKS_HOST:
       DATABRICKS_TOKEN:
+      DATABRICKS_SQL_PATH:
+      DATABRICKS_ODBC_DRIVER:
       DBREG_DATABRICKS_HTTP_PATH:
       DBREG_DATABRICKS_CATALOG:
       DBREG_DATABRICKS_SCHEMA:

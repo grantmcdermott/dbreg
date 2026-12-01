@@ -64,18 +64,21 @@ con = backend_connect("postgres")
 
 `DBREG_TEST_BACKENDS=databricks` runs the same tests on a Databricks SQL
 warehouse or cluster of your own, through `odbc::databricks()`. It is never
-part of `all`. The tests create and drop a table named `dat` and session
-temporary tables or views, so point them at a schema you can write to:
+part of `all`. On a SQL warehouse, the fixture is a session temporary table
+(no catalog write permissions needed); on a cluster without session temporary
+tables, set `DBREG_DATABRICKS_CATALOG` and `DBREG_DATABRICKS_SCHEMA` to a
+schema you can write to.
 
 ```bash
 export DATABRICKS_HOST=https://<workspace>.cloud.databricks.com
 export DATABRICKS_TOKEN=<personal access token>     # or any credentials odbc::databricks() finds
-export DBREG_DATABRICKS_HTTP_PATH=/sql/1.0/warehouses/<id>
-export DBREG_DATABRICKS_CATALOG=<catalog>           # optional
-export DBREG_DATABRICKS_SCHEMA=<schema>             # optional
+export DBREG_DATABRICKS_HTTP_PATH=/sql/1.0/warehouses/<id>   # or DATABRICKS_SQL_PATH
+export DATABRICKS_ODBC_DRIVER=<driver name or path> # optional, if odbc cannot discover the driver
+export DBREG_DATABRICKS_CATALOG=<catalog>           # optional (clusters)
+export DBREG_DATABRICKS_SCHEMA=<schema>             # optional (clusters)
 
 # with R and the Databricks ODBC driver on the host
-DBREG_TEST_BACKENDS=databricks Rscript -e 'pkgload::load_all(); tinytest::run_test_file("inst/tinytest/test_backends.R")'
+DBREG_TEST_BACKENDS=databricks DBREG_TEST_TRACE=1 Rscript -e 'pkgload::load_all(); tinytest::run_test_file("inst/tinytest/test_backends.R")'
 # or in the R runner image, which has the driver
 DBREG_TEST_BACKENDS=databricks make test-backends
 ```

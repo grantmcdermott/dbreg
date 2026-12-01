@@ -10,10 +10,12 @@
 #
 # "databricks" is not a container: it connects with odbc::databricks(), which
 # reads DATABRICKS_HOST and your credentials (e.g. DATABRICKS_TOKEN), to the
-# SQL warehouse or cluster in DBREG_DATABRICKS_HTTP_PATH. The tests create and
-# drop a table named `dat`: set DBREG_DATABRICKS_CATALOG and
-# DBREG_DATABRICKS_SCHEMA to a schema you can write to (the connection's
-# defaults otherwise). It is run only when named, never by "all".
+# SQL warehouse or cluster in DBREG_DATABRICKS_HTTP_PATH (or DATABRICKS_SQL_PATH).
+# Set DATABRICKS_ODBC_DRIVER if odbc cannot auto-discover the driver.
+# On a SQL warehouse, the fixture is a session temporary table (no schema write
+# permissions needed). On a cluster without session temporary tables, set
+# DBREG_DATABRICKS_CATALOG and DBREG_DATABRICKS_SCHEMA to a writable schema.
+# It is run only when named, never by "all".
 
 backend_env = function(var, default) {
   val = Sys.getenv(var)
@@ -50,9 +52,13 @@ backend_connectors = list(
     UseNativeQuery = 1
   ),
   databricks = function() {
-    http_path = backend_env("DBREG_DATABRICKS_HTTP_PATH", "")
-    if (!nzchar(http_path)) stop("Set DBREG_DATABRICKS_HTTP_PATH (and DATABRICKS_HOST) to test on Databricks")
-    conn = DBI::dbConnect(odbc::databricks(), httpPath = http_path)
+    http_path = backend_env("DBREG_DATABRICKS_HTTP_PATH", backend_env("DATABRICKS_SQL_PATH", ""))
+    if (!nzchar(http_path)) {
+      stop("Set DBREG_DATABRICKS_HTTP_PATH (or DATABRICKS_SQL_PATH) and DATABRICKS_HOST to test on Databricks",
+           call. = FALSE)
+    }
+    conn = DBI::dbConnect(odbc::databricks(), httpPath = http_path,
+                          driver = backend_env("DATABRICKS_ODBC_DRIVER", NULL))
     for (level in c("CATALOG", "SCHEMA")) {
       value = backend_env(paste0("DBREG_DATABRICKS_", level), "")
       if (nzchar(value)) DBI::dbExecute(conn, paste("USE", level, value))
@@ -89,10 +95,8 @@ backend_connect = function(name) {
   }
 }
 
-# dbWriteTable, falling back to CREATE TABLE + batched INSERTs for drivers
-# whose dbWriteTable doesn't work against the server: through the Spark ODBC
-# driver it fails on open-source Spark, and on Databricks it has stored other
-# rows than the ones sent without an error, hence the check of the sums
+# dbWriteTable with a sum check, falling back to CREATE TABLE + batched
+# INSERTs for drivers whose dbWriteTable fails or miswrites rows
 backend_write = function(conn, name, df) {
   try(DBI::dbRemoveTable(conn, name), silent = TRUE)
   ok = tryCatch({
@@ -106,14 +110,56 @@ backend_write = function(conn, name, df) {
   }, error = function(e) FALSE)
   if (ok) return(invisible(TRUE))
   try(DBI::dbExecute(conn, paste("DROP TABLE IF EXISTS", name)), silent = TRUE)
+  backend_write_sql(conn, name, df)
+}
+
+backend_write_sql = function(conn, name, df, kind = "TABLE") {
   type = vapply(df, function(v) {
     if (is.character(v)) "STRING" else if (is.integer(v)) "INT" else "DOUBLE"
   }, "")
-  DBI::dbExecute(conn, sprintf("CREATE TABLE %s (%s)", name, paste(names(df), type, collapse = ", ")))
-  lit = function(v) if (is.character(v)) dbreg:::dialect_string_literal(conn, v) else format(v, digits = 17, scientific = FALSE, trim = TRUE)
+  DBI::dbExecute(conn, sprintf("CREATE %s %s (%s)", kind, name, paste(names(df), type, collapse = ", ")))
+  lit = function(v) {
+    if (is.character(v)) {
+      out = dbreg:::dialect_string_literal(conn, v)
+      out[is.na(v)] = "NULL"
+      return(out)
+    }
+    out = format(v, digits = 17, scientific = FALSE, trim = TRUE)
+    out[is.na(v)] = "NULL"
+    if (any(is.nan(v))) out[is.nan(v)] = dbreg:::dialect_cast_double(conn, "'NaN'")
+    out
+  }
   rows = do.call(paste, c(lapply(df, lit), sep = ", "))
   for (chunk in split(rows, ceiling(seq_along(rows) / 500))) {
     DBI::dbExecute(conn, sprintf("INSERT INTO %s VALUES (%s)", name, paste(chunk, collapse = "), (")))
   }
   invisible(TRUE)
+}
+
+# Set up the fixture and return a function that drops it and reports leftover
+# dbreg temp tables. On Spark/Databricks, skip dbWriteTable() (which fails on
+# Spark and hangs/miswrites on Databricks ODBC) and check session temp objects
+# via SHOW TABLES instead of dbListTables() (which lists permanent tables).
+backend_fixture = function(backend, conn, name, df) {
+  if (backend %in% c("databricks", "spark")) {
+    temp_tbl = isTRUE(dbreg:::dialect_spark_temp_tables(conn))
+    if (temp_tbl) {
+      backend_write_sql(conn, name, df, kind = "OR REPLACE TEMPORARY TABLE")
+    } else {
+      try(DBI::dbExecute(conn, paste("DROP TABLE IF EXISTS", name)), silent = TRUE)
+      backend_write_sql(conn, name, df, kind = "TABLE")
+    }
+    return(function() {
+      drop_sql = if (temp_tbl) paste("DROP TEMPORARY TABLE IF EXISTS", name) else paste("DROP TABLE IF EXISTS", name)
+      try(DBI::dbExecute(conn, drop_sql), silent = TRUE)
+      tables = DBI::dbGetQuery(conn, "SHOW TABLES LIKE 'dbreg*'")
+      tables[["tableName"]][as.logical(tables[["isTemporary"]])]
+    })
+  }
+  backend_write(conn, name, df)
+  function() {
+    leftover = grep("dbreg", DBI::dbListTables(conn), value = TRUE)
+    try(DBI::dbRemoveTable(conn, name), silent = TRUE)
+    leftover
+  }
 }
