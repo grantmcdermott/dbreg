@@ -51,12 +51,18 @@ execute_moments_strategy = function(inputs) {
     n_total = sum(as.numeric(moments_df[["dbreg_n"]]))
     S = factor_cross_moments(plan, moments_df)
   }
+  # Variables far from zero are centered and summed again (#97)
+  centered = center_moments(inputs, frame, S, yvar, xvar_names, moments_sql, plan, moments_df)
+  S = centered[["S"]]
+  frame = centered[["frame"]]
+  moments_sql = centered[["sql"]]
+  plan = centered[["plan"]]
   vars_all = c(if (frame[["intercept"]]) "(Intercept)", xvar_names)
   p = length(vars_all)
   fit = fit_ols(S, yvar, vars_all, drop_collinear = TRUE, verbose = verbose)
   betahat = fit[["coef"]]
   p = length(fit[["x"]])
-  rss = fit[["rss"]]
+  rss = fit_rss(fit, frame, yvar, S, inputs)
   tss = moment_tss(S, yvar)
   df_res = max(n_total - p, 1)
   
@@ -77,6 +83,9 @@ execute_moments_strategy = function(inputs) {
     n_params = p,
     meat = meat
   )
+  est = uncenter_fit(betahat, vcov_mat, frame[["center"]], yvar)
+  betahat = est[["coef"]]
+  vcov_mat = est[["vcov"]]
   attr(vcov_mat, "rss") = rss
   attr(vcov_mat, "tss") = tss
 
@@ -357,6 +366,11 @@ execute_mundlak_strategy = function(inputs) {
   n_fe2 = mundlak_df[["n_fe2"]]
 
   S = cross_moments(mundlak_df, all_regressors, yvar)
+  # Variables far from zero are centered and summed again (#97)
+  centered = center_moments(inputs, frame, S, yvar, all_regressors, mundlak_sql)
+  S = centered[["S"]]
+  frame = centered[["frame"]]
+  mundlak_sql = centered[["sql"]]
   vars_all = c("(Intercept)", all_regressors)
   p = length(vars_all)
   fit = fit_ols(S, yvar, vars_all, drop_collinear = TRUE, verbose = verbose)
@@ -379,6 +393,9 @@ execute_mundlak_strategy = function(inputs) {
     n_params = p,
     meat = meat
   )
+  est = uncenter_fit(betahat, vcov_mat, frame[["center"]], yvar)
+  betahat = est[["coef"]]
+  vcov_mat = est[["vcov"]]
   attr(vcov_mat, "rss") = rss
   attr(vcov_mat, "tss") = tss
 
@@ -458,27 +475,29 @@ execute_compress_strategy = function(inputs) {
   group_cols_sql = paste(group_cols, collapse = ", ")
   # Outcome cast to double: SUM() of an integer column is an integer, and
   # sum_wy / sum_w below would truncate on Postgres, SQL Server and SQLite
-  moment_terms = build_weighted_moment_terms(
-    y_sql = dialect_cast_double(conn, yvar),
-    weights_expr = weights_expr,
-    prefix_terms = dialect_count(conn, alias = "n"),
-    include_w_sq = TRUE,
-    count = dialect_count(conn)
-  )
-  
-  query_string = paste0(
-    "WITH cte AS (\n    SELECT\n        ",
-    all_cols_sql,
-    ",\n        ",
-    paste(moment_terms, collapse = ",\n        "),
-    "\n    ",
-    from_statement,
-    "\n    GROUP BY ",
-    group_cols_sql,
-    "\n    )\n    SELECT\n    *,\n    sum_wy / sum_w AS mean_y,\n    sqrt(sum_w) AS wts,\n",
-    # Cell ids, reproducible in later queries (see compute_meat_cluster_compress_sql())
-    "    ROW_NUMBER() OVER (ORDER BY ", group_cols_sql, ") AS dbreg_cell\n    FROM cte"
-  )
+  compress_sql = function(y_sql) {
+    moment_terms = build_weighted_moment_terms(
+      y_sql = y_sql,
+      weights_expr = weights_expr,
+      prefix_terms = dialect_count(conn, alias = "n"),
+      include_w_sq = TRUE,
+      count = dialect_count(conn)
+    )
+    paste0(
+      "WITH cte AS (\n    SELECT\n        ",
+      all_cols_sql,
+      ",\n        ",
+      paste(moment_terms, collapse = ",\n        "),
+      "\n    ",
+      from_statement,
+      "\n    GROUP BY ",
+      group_cols_sql,
+      "\n    )\n    SELECT\n    *,\n    sum_wy / sum_w AS mean_y,\n    sqrt(sum_w) AS wts,\n",
+      # Cell ids, reproducible in later queries (see compute_meat_cluster_compress_sql())
+      "    ROW_NUMBER() OVER (ORDER BY ", group_cols_sql, ") AS dbreg_cell\n    FROM cte"
+    )
+  }
+  query_string = compress_sql(dialect_cast_double(conn, yvar))
 
   if (sql_only) {
     return(query_string)
@@ -521,7 +540,26 @@ execute_compress_strategy = function(inputs) {
   if (ncol(X) == 0) {
     stop("Design matrix has zero columns.")
   }
-  Y = compressed_dat[, "mean_y"]
+  # Variables far from zero are centered (#97): the regressors here, and the
+  # outcome in a second pass over the data. The fit is on the shifted
+  # variables until uncenter_fit().
+  has_const = "(Intercept)" %in% colnames(X)
+  centered = center_design(X, compressed_dat[["sum_w"]])
+  X = centered[["X"]]
+  center = centered[["center"]]
+  y_center = 0
+  centered = center_compressed_y(inputs, compressed_dat, compress_sql, group_cols)
+  if (!is.null(centered[["center"]])) {
+    compressed_dat = centered[["dat"]]
+    query_string = centered[["sql"]]
+    y_center = centered[["center"]][[yvar]]
+    if (has_const) {
+      center = c(center, centered[["center"]])
+    }
+  }
+  # The cells now hold the sums of the shifted outcome. Without a constant to
+  # absorb the shift, the outcome itself is fitted.
+  Y = compressed_dat[, "mean_y"] + if (has_const) 0 else y_center
   wts = compressed_dat[["wts"]]
   Xw = X * wts
   Yw = Y * wts
@@ -545,7 +583,8 @@ execute_compress_strategy = function(inputs) {
     betahat = matrix(betahat, ncol = 1)
   }
   rownames(betahat) = colnames(X)
-  yhat = as.numeric(X %*% betahat)
+  # Fitted values of the shifted outcome
+  yhat = as.numeric(X %*% betahat) - if (has_const) 0 else y_center
 
   sum_w = compressed_dat[["sum_w"]]
   sum_wy = compressed_dat[["sum_wy"]]
@@ -582,9 +621,9 @@ execute_compress_strategy = function(inputs) {
     # Many clusters but few cells: sum the scores by cluster in the database
     # instead of fetching one row per cluster and cell
     meat = if (use_cluster_sql(nrow(compressed_dat), ncol(X), inputs)) {
-      compute_meat_cluster_compress_sql(inputs, cells_from, group_cols, compressed_dat[["dbreg_cell"]], X, list(yhat))[[1]]
+      compute_meat_cluster_compress_sql(inputs, cells_from, group_cols, compressed_dat[["dbreg_cell"]], X, list(yhat), y_shift = y_center)[[1]]
     } else {
-      compute_meat_cluster_compress(inputs, cells_from, group_cols, compressed_dat, X, yhat)
+      compute_meat_cluster_compress(inputs, cells_from, group_cols, compressed_dat, X, yhat, y_shift = y_center)
     }
     # For ssc = "nested", exclude nested FE levels from K
     if (ssc == "nested") {
@@ -604,6 +643,9 @@ execute_compress_strategy = function(inputs) {
     rss_g = rss_g,
     meat = meat
   )
+  est = uncenter_fit(betahat, vcov_mat, center, yvar)
+  betahat = est[["coef"]]
+  vcov_mat = est[["vcov"]]
   attr(vcov_mat, "rss") = rss_total
   attr(vcov_mat, "tss") = tss
 

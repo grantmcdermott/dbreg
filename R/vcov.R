@@ -180,9 +180,11 @@ compute_score_meat = function(
 #' For compress strategy, we need to query cluster-by-cell stats from the
 #' original data, then compute cluster scores using the cell-level fitted values.
 #'
+#' @param y_shift Shift of the outcome that `yhat` fits (see
+#'   [center_compressed_y()]).
 #' @keywords internal
-compute_meat_cluster_compress = function(inputs, from_statement, group_cols, compressed_dat, X, yhat) {
-  cells = query_cluster_cells(inputs, from_statement, group_cols)
+compute_meat_cluster_compress = function(inputs, from_statement, group_cols, compressed_dat, X, yhat, y_shift = 0) {
+  cells = query_cluster_cells(inputs, from_statement, group_cols, y_shift)
   cluster_meat_from_cells(cells, compressed_dat, group_cols, inputs[["cluster_var"]], X, yhat)
 }
 
@@ -212,9 +214,11 @@ use_cluster_sql = function(n_cells, n_cols, inputs) {
 #'   model outcome (residuals are formed row by row), or a cell column (e.g. a
 #'   first-stage outcome in compressed IV), whose residuals are constant
 #'   within cells.
+#' @param y_shift Shift of the model outcome that its `yhat` fits (see
+#'   [center_compressed_y()]).
 #' @return List of meat matrices, one per fit.
 #' @keywords internal
-compute_meat_cluster_compress_sql = function(inputs, cells_from, group_cols, cell, Z, yhat, y_cell = vector("list", length(yhat))) {
+compute_meat_cluster_compress_sql = function(inputs, cells_from, group_cols, cell, Z, yhat, y_cell = vector("list", length(yhat)), y_shift = 0) {
   env2env(inputs, environment(), c("conn", "yvar", "cluster_var", "weights"))
   # Explicitly double: some backends read decimal literals as exact DECIMALs,
   # whose products can overflow
@@ -234,8 +238,9 @@ compute_meat_cluster_compress_sql = function(inputs, cells_from, group_cols, cel
     collapse = " UNION ALL\n"
   )
   w = if (is.null(weights)) NULL else gsub(weights, paste0("s.", weights), sql_weight_expr(weights), fixed = TRUE)
+  y_sql = if (y_shift == 0) paste0("s.", yvar) else sql_shift(paste0("s.", yvar), y_shift, conn)
   e = vapply(fits, function(f) {
-    r = if (is.null(y_cell[[f]])) sprintf("(s.%s - f.dbreg_a%d)", yvar, f) else sprintf("f.dbreg_a%d", f)
+    r = if (is.null(y_cell[[f]])) sprintf("(%s - f.dbreg_a%d)", y_sql, f) else sprintf("f.dbreg_a%d", f)
     if (is.null(w)) r else sprintf("(%s) * %s", w, r)
   }, character(1))
   fk = expand.grid(k = k, f = fits)
@@ -270,17 +275,19 @@ compute_meat_cluster_compress_sql = function(inputs, cells_from, group_cols, cel
 #'
 #' Returns one row per (cluster, cell) with the summed weights `sum_w_gc` (the
 #' count if unweighted) and the weighted outcome sum `sum_wy_gc`.
+#' @param y_shift Shift of the outcome (see [center_compressed_y()]).
 #' @keywords internal
-query_cluster_cells = function(inputs, from_statement, group_cols) {
+query_cluster_cells = function(inputs, from_statement, group_cols, y_shift = 0) {
   env2env(inputs, environment(), c("conn", "yvar", "cluster_var", "weights"))
+  # (outcome cast to double: SUM() of an integer column overflows 32 bits on
+  # SQL Server)
+  y_sql = if (y_shift == 0) dialect_cast_double(conn, yvar) else sql_shift(yvar, y_shift, conn)
   group_cols_sql = paste(group_cols, collapse = ", ")
   weights_expr = sql_weight_expr(weights)
   sql = paste0(
     "SELECT ", cluster_var, ", ", group_cols_sql, ",\n",
     if (is.null(weights_expr)) paste0("  ", dialect_count(conn), " AS sum_w_gc,\n") else paste0("  SUM(", weights_expr, ") AS sum_w_gc,\n"),
-    # (outcome cast to double: SUM() of an integer column overflows 32 bits on
-    # SQL Server)
-    "  ", sql_weighted_sum(dialect_cast_double(conn, yvar), weights_expr, "sum_wy_gc"), "\n",
+    "  ", sql_weighted_sum(y_sql, weights_expr, "sum_wy_gc"), "\n",
     from_statement, "\n",
     "GROUP BY ", cluster_var, ", ", group_cols_sql
   )

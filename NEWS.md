@@ -16,6 +16,19 @@ Bug fixes
   there rather than a `NULL`, so it passed the missing-value filter and the
   fit stopped with "missing value where TRUE/FALSE needed". This includes
   `NaN` in a data frame passed as `data`.
+- `dbreg()` and `dbivreg()` no longer lose the residual sum of squares when
+  the outcome is far from zero. Sums of squares of a variable whose variation
+  is small next to its level cancel, so that e.g. adding `1e8` to the outcome
+  gave zero or `NaN` standard errors with the `"moments"`, `"compress"` and
+  `"mundlak"` strategies (and wrong `"compress"` HC1 standard errors with
+  weights). Such variables are now shifted by their means in a second pass
+  over the data, which only runs when it is needed: a mean more than 1000
+  standard deviations from zero (see `dbreg.center_tol` in `?"dbreg-options"`).
+  Estimates are reported for the original variables. Regressors and
+  instruments far from zero (e.g. `1e6 + x`) are now kept, as by `lm()`,
+  instead of being dropped as collinear with the intercept. Without an
+  intercept, the squared residuals are summed directly, which also fixes
+  `dbbinsreg()` standard errors for such outcomes. (#97)
 - On connections that return 64-bit integers (such as RPostgres and SQL Server
   via ODBC), `dbreg()` and `dbivreg()` now handle observation and cluster
   counts correctly when calculating standard errors, p-values, and confidence

@@ -52,6 +52,40 @@ moment_tss = function(S, y) {
   }
 }
 
+#' Coefficients of the original variables from a fit on shifted ones
+#'
+#' The fit of `y - c_y` on a constant and `x - c_x` (see [center_moments()])
+#' has the slopes of the fit of `y` on `x`, and its intercept is
+#' `b0 - c_y + b' c_x`. So `b = A b* + c_y e_1` and `V = A V* A'`, where `A`
+#' is the identity except for `-c_x` in its intercept row.
+#'
+#' @param betahat,vcov_mat Coefficients (one-column matrix) and their
+#'   variance-covariance matrix, with an `"(Intercept)"`.
+#' @param center Named shifts of the variables (`NULL` if none were shifted).
+#' @param y Outcome name.
+#' @return List: `coef` and `vcov` (which keeps the attributes of `vcov_mat`).
+#' @keywords internal
+uncenter_fit = function(betahat, vcov_mat, center, y) {
+  if (!length(center)) {
+    return(list(coef = betahat, vcov = vcov_mat))
+  }
+  nms = rownames(betahat)
+  A = diag(length(nms))
+  dimnames(A) = list(nms, nms)
+  x = intersect(nms, names(center))
+  A["(Intercept)", x] = -center[x]
+  betahat[] = as.matrix(A %*% betahat)
+  if (y %in% names(center)) {
+    betahat["(Intercept)", 1] = betahat["(Intercept)", 1] + center[[y]]
+  }
+  V = A %*% vcov_mat %*% t(A)
+  # (type, n_clusters)
+  for (a in setdiff(names(attributes(vcov_mat)), names(attributes(V)))) {
+    attr(V, a) = attr(vcov_mat, a)
+  }
+  list(coef = betahat, vcov = V)
+}
+
 #' OLS on sufficient statistics
 #'
 #' @param S Cross-moment matrix from [cross_moments()].
@@ -161,15 +195,7 @@ fit_meats = function(fits, frame, ys, inputs) {
     stop("fit_meats() requires fits that share the same score columns.")
   }
   cols = frame[["cols"]]
-  resid_sql = vapply(seq_along(fits), function(k) {
-    b = fits[[k]][["coef"]][, 1]
-    slopes = setdiff(fits[[k]][["x"]], "(Intercept)")
-    sprintf(
-      "(%s - %s)",
-      cols[[ys[k]]],
-      sql_linear_predictor(unname(cols[slopes]), b[slopes], if ("(Intercept)" %in% fits[[k]][["x"]]) b[["(Intercept)"]])
-    )
-  }, character(1))
+  resid_sql = vapply(seq_along(fits), function(k) fit_resid_sql(fits[[k]], frame, ys[k]), character(1))
   score_cols = setdiff(scores, "(Intercept)")
   meats = compute_score_meat(
     inputs = inputs,
@@ -186,4 +212,49 @@ fit_meats = function(fits, frame, ys, inputs) {
 #' @param fit,y A single fit and its outcome name.
 fit_meat = function(fit, frame, y, inputs) {
   fit_meats(list(fit), frame, y, inputs)[[1]]
+}
+
+# Residual of a fit as a SQL expression over the columns of its frame
+fit_resid_sql = function(fit, frame, y) {
+  cols = frame[["cols"]]
+  b = fit[["coef"]][, 1]
+  slopes = setdiff(fit[["x"]], "(Intercept)")
+  sprintf(
+    "(%s - %s)",
+    cols[[y]],
+    sql_linear_predictor(unname(cols[slopes]), b[slopes], if ("(Intercept)" %in% fit[["x"]]) b[["(Intercept)"]])
+  )
+}
+
+#' Residual sum of squares of a fit
+#'
+#' The moment formula behind `fit$rss` subtracts sums of the size of `y'y`
+#' (`moment_rss()`). If less than `1e-8` of `y'y` is left, fewer than 8 of
+#' its digits are, and the squared residuals are summed in SQL instead. This
+#' covers what centering ([center_moments()]) can't: an outcome far from zero
+#' in a model without a constant, and nearly perfect fits.
+#'
+#' @param fit Result of [fit_ols()].
+#' @param frame Estimation frame the fit's moments were summed over.
+#' @param y Outcome name.
+#' @param S Cross-moment matrix of the frame.
+#' @param inputs Inputs environment (for `conn`).
+#' @return The residual sum of squares.
+#' @keywords internal
+fit_rss = function(fit, frame, y, S, inputs) {
+  rss = fit[["rss"]]
+  if (!isTRUE(S[y, y] > 0 && rss <= 1e-8 * S[y, y])) {
+    return(rss)
+  }
+  conn = inputs[["conn"]]
+  if (isTRUE(inputs[["verbose"]])) {
+    message("[dbreg] Summing the squared residuals in SQL (the moments cancel)")
+  }
+  e = dialect_cast_double(conn, fit_resid_sql(fit, frame, y))
+  sql = paste0(
+    frame[["cte_sql"]], ",\nresid AS (\n  SELECT ",
+    sql_weighted_sum(sprintf("%s * %s", e, e), frame[["weights_expr"]], "rss"),
+    "\n  FROM ", frame[["cte_name"]], "\n)\nSELECT * FROM resid"
+  )
+  db_query(conn, sql)[["rss"]]
 }
