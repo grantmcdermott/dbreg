@@ -80,7 +80,7 @@ absorbed_regressors = function(inputs, frame, x_sql, x_names, ss) {
     base[["cte_sql"]], "\nSELECT SUM(", w, ") AS sum_w, ",
     paste(sprintf("SUM(%s * %s * %s) AS ss%d", w, x, x, seq_along(x)), collapse = ", "), " FROM base"
   )
-  raw = as.numeric(dbGetQuery(inputs[["conn"]], sql)[1, ])
+  raw = as.numeric(db_query(inputs[["conn"]], sql)[1, ])
   noise = (1e6 * .Machine[["double.eps"]])^2 * raw[-1] + raw[1] * (10 * frame[["ap_tol"]])^2
   x_names[which(ss[x_names] <= noise)]
 }

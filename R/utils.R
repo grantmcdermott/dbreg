@@ -825,6 +825,40 @@ sql_cast_double = function(sql, conn) {
   sprintf("CAST(%s AS %s)", sql, type)
 }
 
+#' Run a query, with 64-bit integer columns as doubles
+#'
+#' Drivers return BIGINT (e.g. counts) as bit64 `integer64`: RPostgres, odbc
+#' (SQL Server, Spark/Databricks) and DuckDB with `bigint = "integer64"`.
+#' Arithmetic that mixes a double with an integer64 truncates the double
+#' (`2502.9 / n` is `2502 / n`) and `pt()`/`qt()` return nonsense for an
+#' integer64 df, so results are converted on the way in. Doubles hold
+#' integers exactly up to 2^53.
+#' @param conn Database connection
+#' @param sql Query
+#' @param keys Columns to preserve for grouping and matching.
+#' @keywords internal
+db_query = function(conn, sql, keys = character()) {
+  res = dbGetQuery(conn, sql)
+  integer64_to_double(res, setdiff(names(res), keys))
+}
+
+# Build the R data used by model matrices and numeric calculations. Cell and
+# cluster matching can still use the exact columns in the query result.
+prepare_model_data = function(data, numeric_vars, fe = character()) {
+  for (f in fe) {
+    x = data[[f]]
+    # Explicit numeric ordering also keeps negative BIGINT levels in order.
+    data[[f]] = if (inherits(x, "integer64")) factor(x, levels = sort(unique(x))) else factor(x)
+  }
+  integer64_to_double(data, setdiff(numeric_vars, fe))
+}
+
+integer64_to_double = function(data, cols) {
+  convert = names(data) %in% cols & vapply(data, inherits, logical(1), "integer64")
+  for (i in which(convert)) data[[i]] = as.numeric(data[[i]])
+  data
+}
+
 #' Generate SQL COUNT expression with proper casting
 #' 
 #' Returns an aliased COUNT expression that handles:

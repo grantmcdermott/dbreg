@@ -6,6 +6,12 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 Bug fixes
 
+- On connections that return 64-bit integers (such as RPostgres and SQL Server
+  via ODBC), `dbreg()` and `dbivreg()` now handle observation and cluster
+  counts correctly when calculating standard errors, p-values, and confidence
+  intervals. Large fixed-effect and cluster IDs stay distinct, and `i()` uses
+  their exact values. Predictions also handle 64-bit integer regressors.
+
 - With `strategy = "demean"`, regressors absorbed by the fixed effects are now
   dropped (and listed in `collin.var`) even when demeaning leaves rounding
   noise rather than exact zeros, as in `fixest`. Previously they could be kept
