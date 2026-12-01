@@ -271,7 +271,7 @@ execute_mundlak_strategy = function(inputs) {
     xbar_all = c(xbar_all, xbar_k)
     means_cols = vapply(
       seq_along(xvar_names),
-      function(i) sql_weighted_mean(xvar_names[i], weights_expr_base, xbar_k[i]),
+      function(i) sql_weighted_mean(xvar_names[i], weights_expr_base, xbar_k[i], conn),
       character(1)
     )
     cte_parts = c(cte_parts, if (length(means_cols)) {
@@ -446,10 +446,12 @@ execute_compress_strategy = function(inputs) {
   all_cols_sql = if (!is.null(fe_sql)) paste(xvars_sql, fe_sql, sep = ", ") else xvars_sql
   group_cols = if (!is.null(fe_sql)) c(xvar_names, fe) else xvar_names
   group_cols_sql = paste(group_cols, collapse = ", ")
+  # Outcome cast to double: SUM() of an integer column is an integer, and
+  # sum_wy / sum_w below would truncate on Postgres, SQL Server and SQLite
   moment_terms = build_weighted_moment_terms(
-    y_sql = yvar,
+    y_sql = sql_cast_double(yvar, conn),
     weights_expr = weights_expr,
-    prefix_terms = "COUNT(*) AS n",
+    prefix_terms = sql_count(conn, "n"),
     include_w_sq = TRUE
   )
   
@@ -462,7 +464,7 @@ execute_compress_strategy = function(inputs) {
     from_statement,
     "\n    GROUP BY ",
     group_cols_sql,
-    "\n    )\n    SELECT\n    *,\n    sum_wy / sum_w AS mean_Y,\n    sqrt(sum_w) AS wts,\n",
+    "\n    )\n    SELECT\n    *,\n    sum_wy / sum_w AS mean_y,\n    sqrt(sum_w) AS wts,\n",
     # Cell ids, reproducible in later queries (see compute_meat_cluster_compress_sql())
     "    ROW_NUMBER() OVER (ORDER BY ", group_cols_sql, ") AS dbreg_cell\n    FROM cte"
   )
@@ -508,7 +510,7 @@ execute_compress_strategy = function(inputs) {
   if (ncol(X) == 0) {
     stop("Design matrix has zero columns.")
   }
-  Y = compressed_dat[, "mean_Y"]
+  Y = compressed_dat[, "mean_y"]
   wts = compressed_dat[["wts"]]
   Xw = X * wts
   Yw = Y * wts

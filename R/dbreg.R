@@ -597,8 +597,11 @@ sql_weighted_sum = function(expr, weights_expr, alias) {
   glue("SUM(({weights_expr}) * ({expr})) AS {alias}")
 }
 
-# sql_weighted_mean: AVG(expr) or weighted mean with alias
-sql_weighted_mean = function(expr, weights_expr, alias) {
+# sql_weighted_mean: AVG(expr) or weighted mean with alias. The expression is
+# cast to double first: AVG() of an integer column is an integer on SQL
+# Server, and integer division truncates on Postgres, SQL Server and SQLite
+sql_weighted_mean = function(expr, weights_expr, alias, conn) {
+  expr = sql_cast_double(expr, conn)
   if (is.null(weights_expr)) {
     return(glue("AVG({expr}) AS {alias}"))
   }
@@ -842,19 +845,20 @@ dbreg_alternating_projections = function(
       }
     }
 
-    # Convergence check: max absolute weighted group mean across all FEs
-    # in a single UNION ALL query.
+    # Convergence check: max absolute weighted group mean across all FEs,
+    # in a single UNION ALL query. MySQL can't read a temporary table twice
+    # in one query ("Can't reopen table"), so it runs one query per FE.
     mean_cols = paste(
       sprintf("SUM(__w * %s_tilde) / SUM(__w) AS %s_mean", vars_all, vars_all),
       collapse = ", "
     )
-    inner_sql = paste(
-      sprintf("SELECT %s FROM %s GROUP BY %s", mean_cols, cur_table, fe),
-      collapse = " UNION ALL "
-    )
     outer_cols = paste(sprintf("MAX(ABS(%s)) AS max_%s", mean_names, vars_all), collapse = ", ")
-    res = db_query(conn, paste0("SELECT ", outer_cols, " FROM (", inner_sql, ") t"))
-    max_abs = max(0, max(res[1, ], na.rm = TRUE))
+    group_means = sprintf("SELECT %s FROM %s GROUP BY %s", mean_cols, cur_table, fe)
+    inner_sql = if (backend == "mysql") group_means else paste(group_means, collapse = " UNION ALL ")
+    max_abs = max(0, vapply(inner_sql, function(sql) {
+      res = db_query(conn, paste0("SELECT ", outer_cols, " FROM (", sql, ") t"))
+      max(-Inf, unlist(res[1, ]), na.rm = TRUE)
+    }, numeric(1)))
 
     if (isTRUE(verbose)) {
       message("[AP] iter ", iter, ": max abs mean = ", sprintf("%.4e", max_abs))
@@ -897,9 +901,9 @@ choose_strategy = function(inputs) {
       return(1)
     }
 
-    # Total rows (safe: COUNT(*) is supported pretty much everywhere)
+    # Total rows
     total_sql = glue(
-      "SELECT CAST(COUNT(*) AS BIGINT) AS n FROM (SELECT * {from_statement}) t"
+      "SELECT {sql_count(conn, 'n')} FROM (SELECT * {from_statement}) t"
     )
     total_n = db_query(conn, total_sql)[["n"]]
 
@@ -908,7 +912,7 @@ choose_strategy = function(inputs) {
       cols_expr = paste(cols, collapse = ", ")
       # Use subquery counting distinct tuples (portable and works in DuckDB/SQL Server/etc)
       sql = glue(
-        "SELECT CAST(COUNT(*) AS BIGINT) AS g FROM (SELECT DISTINCT {cols_expr} {from_statement}) t"
+        "SELECT {sql_count(conn, 'g')} FROM (SELECT DISTINCT {cols_expr} {from_statement}) t"
       )
       db_query(conn, sql)[["g"]]
     }

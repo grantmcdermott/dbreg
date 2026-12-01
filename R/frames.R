@@ -140,7 +140,7 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
     # Analytic demeaning: subtract group means for each FE (and add back the
     # overall mean for two-way panels)
     means = function(alias, suffix, group = NULL) {
-      cols = vapply(vars, function(v) sql_weighted_mean(v, w_base, paste0(v, suffix)), character(1))
+      cols = vapply(vars, function(v) sql_weighted_mean(v, w_base, paste0(v, suffix), conn), character(1))
       sprintf(
         "%s AS (SELECT %s FROM base%s)",
         alias,

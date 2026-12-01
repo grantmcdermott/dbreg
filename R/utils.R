@@ -869,31 +869,20 @@ integer64_to_double = function(data, cols) {
 
 #' Generate SQL COUNT expression with proper casting
 #' 
-#' Returns an aliased COUNT expression that handles:
-#' - COUNT_BIG for SQL Server (avoids int overflow on large tables)
-#' - CAST to BIGINT for other backends
-#' - DISTINCT counting when needed
-#' 
+#' Returns an aliased COUNT expression: `COUNT_BIG` on SQL Server, where
+#' `COUNT` is a 32-bit `INT` that overflows on large tables, and `COUNT`
+#' elsewhere, which already returns a 64-bit integer (and `CAST(... AS BIGINT)`
+#' is invalid on MySQL). [db_query()] reads 64-bit results as doubles.
+#'
 #' @param conn Database connection (used to detect backend)
 #' @param alias Column alias for the count result
 #' @param expr Expression to count (default "*")
 #' @param distinct Logical; if TRUE, count distinct values
-#' @return SQL expression string like "CAST(COUNT(*) AS BIGINT) AS n"
+#' @return SQL expression string like "COUNT(*) AS n"
 #' @keywords internal
 sql_count = function(conn, alias, expr = "*", distinct = FALSE) {
-  bd = detect_backend(conn)
-  use_count_big = bd[["supports_count_big"]]
-  if (distinct) {
-    glue(
-      "{if (use_count_big) paste0('COUNT_BIG(DISTINCT ', expr, ')') else paste0('CAST(COUNT(DISTINCT ', expr, ') AS BIGINT)')} AS {alias}"
-    )
-  } else {
-    if (use_count_big) {
-      glue("COUNT_BIG({expr}) AS {alias}")
-    } else {
-      glue("CAST(COUNT({expr}) AS BIGINT) AS {alias}")
-    }
-  }
+  fn = if (detect_backend(conn)[["supports_count_big"]]) "COUNT_BIG" else "COUNT"
+  glue("{fn}({if (distinct) 'DISTINCT ' else ''}{expr}) AS {alias}")
 }
 
 #' Get simple COUNT expression for backend

@@ -16,12 +16,12 @@ sql_count(conn, alias, expr = "*", distinct = FALSE)
 \item{distinct}{Logical; if TRUE, count distinct values}
 }
 \value{
-SQL expression string like "CAST(COUNT(*) AS BIGINT) AS n"
+SQL expression string like "COUNT(*) AS n"
 }
 \description{
-Returns an aliased COUNT expression that handles:
-- COUNT_BIG for SQL Server (avoids int overflow on large tables)
-- CAST to BIGINT for other backends
-- DISTINCT counting when needed
+Returns an aliased COUNT expression: `COUNT_BIG` on SQL Server, where
+`COUNT` is a 32-bit `INT` that overflows on large tables, and `COUNT`
+elsewhere, which already returns a 64-bit integer (and `CAST(... AS BIGINT)`
+is invalid on MySQL). [db_query()] reads 64-bit results as doubles.
 }
 \keyword{internal}
