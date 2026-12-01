@@ -439,7 +439,7 @@ Logical. Whether the model has an intercept. As in [stats::model.matrix()], with
 </section>
 <section id="value" class="level3">
 <h3 class="anchored" data-anchor-id="value">Value</h3>
-<p>List with: - ‘select_exprs’: character vector of SQL expressions - ‘col_names’: corresponding column names - ‘aliases’: SQL-safe versions of ‘col_names’ (identical unless, e.g., factor levels contain spaces or other special characters) - ‘level_aliases’: data frame mapping each factor dummy ‘alias’ to its ‘var’ and ‘level’ - ‘factor_levels’: list of factor levels by variable (for reference) - ‘i_columns’: data frame mapping each ‘i()’ column ‘alias’ to its factor ‘var’, ‘level’ and interacted variable ‘by’ (‘NA’ if none)</p>
+<p>List with: - ‘select_exprs’: character vector of SQL expressions - ‘col_names’: corresponding column names - ‘aliases’: SQL-safe versions of ‘col_names’ (identical unless, e.g., factor levels contain spaces or other special characters) - ‘level_aliases’: data frame mapping each factor dummy ‘alias’ to its ‘var’ and ‘level’ - ‘factor_levels’: list of factor levels by variable (for reference) - ‘i_columns’: data frame mapping each ‘i()’ column ‘alias’ to its factor ‘var’, ‘level’ and interacted variable ‘by’ (‘NA’ if none) - ‘numeric_vars’: list with, for each column, the numeric variables it is a multiple of (none for a dummy). Every column is a function of the categorical variables (those in ‘factor_levels’) times the product of these (see [factor_moments_plan()]).</p>
 </section>
 <section id="examples" class="level3">
 <h3 class="anchored" data-anchor-id="examples">Examples</h3>
@@ -462,6 +462,17 @@ $col_names
 
 $aliases
 [1] "x1"  "x2b" "x2c"
+
+$numeric_vars
+$numeric_vars[[1]]
+[1] "x1"
+
+$numeric_vars[[2]]
+character(0)
+
+$numeric_vars[[3]]
+character(0)
+
 
 $factor_levels
 $factor_levels$x2
@@ -492,6 +503,17 @@ $col_names
 $aliases
 [1] "x1_x_x2a" "x1_x_x2b" "x1_x_x2c"
 
+$numeric_vars
+$numeric_vars[[1]]
+[1] "x1"
+
+$numeric_vars[[2]]
+[1] "x1"
+
+$numeric_vars[[3]]
+[1] "x1"
+
+
 $factor_levels
 $factor_levels$x2
 [1] "a" "b" "c"
@@ -521,6 +543,17 @@ $col_names
 $aliases
 [1] "x1_x_x2a" "x1_x_x2b" "x1_x_x2c"
 
+$numeric_vars
+$numeric_vars[[1]]
+[1] "x1"
+
+$numeric_vars[[2]]
+[1] "x1"
+
+$numeric_vars[[3]]
+[1] "x1"
+
+
 $factor_levels
 $factor_levels$x2
 [1] "a" "b" "c"
@@ -548,6 +581,14 @@ $col_names
 
 $aliases
 [1] "dbreg_i1_1" "dbreg_i1_2"
+
+$numeric_vars
+$numeric_vars[[1]]
+[1] "x1"
+
+$numeric_vars[[2]]
+[1] "x1"
+
 
 $factor_levels
 $factor_levels$x2

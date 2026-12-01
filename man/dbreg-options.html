@@ -339,6 +339,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul class="collapse">
   <li><a href="#description" id="toc-description" class="nav-link" data-scroll-target="#description">Description</a></li>
   <li><a href="#general" id="toc-general" class="nav-link" data-scroll-target="#general">General</a></li>
+  <li><a href="#factor-regressors" id="toc-factor-regressors" class="nav-link" data-scroll-target="#factor-regressors">Factor regressors</a></li>
   <li><a href="#direct-fixed-effects-solver" id="toc-direct-fixed-effects-solver" class="nav-link" data-scroll-target="#direct-fixed-effects-solver">Direct fixed effects solver</a></li>
   <li><a href="#alternating-projections" id="toc-alternating-projections" class="nav-link" data-scroll-target="#alternating-projections">Alternating projections</a></li>
   <li><a href="#examples" id="toc-examples" class="nav-link" data-scroll-target="#examples">Examples</a></li>
@@ -363,6 +364,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <ul>
 <li>
 <p><code>dbreg.verbose</code>: Default for the <code>verbose</code> argument of <code>dbreg()</code>, <code>dbivreg()</code> and <code>dbbinsreg()</code>. Default <code>FALSE</code>.</p>
+</li>
+</ul>
+</section>
+<section id="factor-regressors" class="level3">
+<h3 class="anchored" data-anchor-id="factor-regressors">Factor regressors</h3>
+<p>Without fixed effects, the <code>“moments”</code> strategy aggregates cross-moments within factor cells when the regressors include factors or <code>i()</code> terms, rather than expanding every dummy row by row.</p>
+<ul>
+<li>
+<p><code>dbreg.factor_moments_max</code>: Largest number of values in the table of cells read into R: at most one cell per combination of the factors’ levels (or missing values), times the columns of that table (one per regressor, plus a count and the sums of the numeric cross-products). Larger designs are expanded row by row. Default <code>5e7</code>; <code>0</code> always expands row by row.</p>
 </li>
 </ul>
 </section>
