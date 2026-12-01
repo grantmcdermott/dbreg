@@ -17,10 +17,12 @@ sql_not_nan(conn, from_statement, vars)
 Character vector of SQL predicates (possibly empty).
 }
 \description{
-`NOT isnan()` clauses for the floating-point columns among `vars`, on the
-backends where NaN is a value rather than a `NULL` ([dialect_is_nan()]):
-there a NaN passes `IS NOT NULL` and `> 0`, and one NaN makes every moment
-NaN. The floating-point columns are those an empty result returns as plain
-doubles (dates and 64-bit integers carry a class).
+`NOT` [dialect_is_nan()] clauses for the floating-point columns among
+`vars`, on the backends where NaN is a value rather than a `NULL`: there a
+NaN passes `IS NOT NULL` and `> 0`, and one NaN makes every moment NaN. The
+columns tested are those an empty result returns as plain doubles. Dates
+and `integer64` columns carry a class and are skipped, but drivers that
+return 64-bit integers or decimals as plain doubles (DuckDB's default, for
+instance) get a test on those too: harmless, and cheap.
 }
 \keyword{internal}

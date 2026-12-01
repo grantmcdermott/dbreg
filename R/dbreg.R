@@ -89,8 +89,8 @@
 #'   should be returned (i.e., no regression is run). Default is `FALSE`.
 #' @param drop_missings Logical indicating whether incomplete cases (i.e., rows
 #'   where any of the dependent, independent or FE variables are
-#'   missing) should be dropped. Missing means `NULL`, and also `NaN` on DuckDB
-#'   and Spark, where it is a value rather than a `NULL`. The default is
+#'   missing) should be dropped. Missing means `NULL`, and also `NaN` on DuckDB,
+#'   Spark and Postgres, where it is a value rather than a `NULL`. The default is
 #'   `TRUE`, according with standard
 #'   regression software. It is *strongly* recommended not to change this value
 #'   unless you are absolutely sure that your data have no missings and you wish
@@ -589,11 +589,13 @@ filter_estimation_sample = function(from_statement, vars, weights = NULL, drop_m
 
 #' NaN filter
 #'
-#' `NOT isnan()` clauses for the floating-point columns among `vars`, on the
-#' backends where NaN is a value rather than a `NULL` ([dialect_is_nan()]):
-#' there a NaN passes `IS NOT NULL` and `> 0`, and one NaN makes every moment
-#' NaN. The floating-point columns are those an empty result returns as plain
-#' doubles (dates and 64-bit integers carry a class).
+#' `NOT` [dialect_is_nan()] clauses for the floating-point columns among
+#' `vars`, on the backends where NaN is a value rather than a `NULL`: there a
+#' NaN passes `IS NOT NULL` and `> 0`, and one NaN makes every moment NaN. The
+#' columns tested are those an empty result returns as plain doubles. Dates
+#' and `integer64` columns carry a class and are skipped, but drivers that
+#' return 64-bit integers or decimals as plain doubles (DuckDB's default, for
+#' instance) get a test on those too: harmless, and cheap.
 #' @param conn Database connection (`NULL`: no clauses).
 #' @param from_statement `FROM` clause the columns are read from.
 #' @param vars Column names.
@@ -604,12 +606,22 @@ sql_not_nan = function(conn, from_statement, vars) {
   if (is.null(conn) || !length(vars) || is.null(dialect_is_nan(conn, vars[1L]))) {
     return(character(0))
   }
-  # (a failing query is left to the fit, whose error is the one users know)
+  # A failing query is left to the fit, which runs the same query and gives
+  # the error users know
   schema = tryCatch(
     dbGetQuery(conn, dialect_limit(conn, glue("SELECT {paste(vars, collapse = ', ')} {from_statement}"), 0)),
     error = function(e) NULL
   )
-  if (is.null(schema) || ncol(schema) != length(vars)) {
+  if (is.null(schema)) {
+    return(character(0))
+  }
+  # A result without the columns would drop the filter silently, and a NaN
+  # would then end the fit with an obscure error: say so
+  if (ncol(schema) != length(vars)) {
+    warning(
+      "Could not read the column types of ", paste(vars, collapse = ", "),
+      ", so NaN values are not treated as missing.", call. = FALSE
+    )
     return(character(0))
   }
   float = vapply(schema, function(x) is.double(x) && !is.object(x), logical(1))

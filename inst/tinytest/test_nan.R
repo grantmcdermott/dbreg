@@ -45,6 +45,13 @@ expect_equal(dbreg:::sql_not_nan(con, "FROM dat", c("fe1", "x1", "day", "txt", "
 expect_equal(dbreg:::sql_not_nan(con, "FROM dat", c("fe1", "txt")), character(0))
 expect_equal(dbreg:::sql_not_nan(con, "FROM dat", "no_such_column"), character(0), info = "a failing query is left to the fit")
 expect_equal(dbreg:::sql_not_nan(NULL, "FROM dat", "x1"), character(0))
+# A result without the requested columns (a driver that returns nothing for
+# an empty query): no filter, but a warning rather than silence
+setOldClass(c("dbreg_fake_spark", "spark_connection"))
+setMethod("dbGetQuery", c("dbreg_fake_spark", "character"), function(conn, statement, ...) data.frame())
+fake_spark = structure(list(), class = c("dbreg_fake_spark", "spark_connection"))
+expect_warning(out <- dbreg:::sql_not_nan(fake_spark, "FROM dat", "x1"), "NaN values are not treated as missing")
+expect_equal(out, character(0))
 DBI::dbDisconnect(con, shutdown = TRUE)
 
 # Dates and text are left alone: a level called "NaN" is a level
@@ -58,6 +65,9 @@ expect_equal(as.numeric(fit[["nobs_orig"]]), as.numeric(nobs(ref)), info = "IV (
 
 # Backends without a NaN (or where it isn't handled yet): no clause
 expect_null(dbreg:::dialect_is_nan("sqlserver", "x"))
+expect_null(dbreg:::dialect_is_nan("bigquery", "x"))
+# Postgres has no isnan(), but NaN = NaN there
+expect_equal(dbreg:::dialect_is_nan("postgres", "x"), "(CAST(x AS DOUBLE PRECISION) = CAST('NaN' AS DOUBLE PRECISION))")
 expect_equal(dbreg:::dialect_is_nan("spark", c("x", "y")), c("isnan(CAST(x AS DOUBLE))", "isnan(CAST(y AS DOUBLE))"))
 
 # dbbinsreg: the same rows as on the data without the NaN rows

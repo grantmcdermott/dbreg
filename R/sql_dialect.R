@@ -209,20 +209,23 @@ dialect_string_literal = function(backend, x) {
 
 #' NaN test
 #'
-#' On DuckDB and Spark a floating-point NaN is a value, not a `NULL`: it
-#' passes `IS NOT NULL`, sorts above every number (so a NaN weight passes
-#' `> 0`) and turns every sum it enters into NaN. SQL Server, MySQL and SQLite
-#' store no NaN. `NULL` is returned for those and for the backends where NaN
-#' is not handled yet (e.g. Postgres, Athena).
+#' On DuckDB, Spark and Postgres a floating-point NaN is a value, not a
+#' `NULL`: it passes `IS NOT NULL`, sorts above every number (so a NaN weight
+#' passes `> 0`) and turns every sum it enters into NaN. Postgres has no
+#' `isnan()`, but there NaN equals NaN (also for `NUMERIC`). SQL Server, MySQL
+#' and SQLite store no NaN. `NULL` is returned for those and for the backends
+#' where NaN is not handled yet (e.g. BigQuery, Athena).
 #' @inheritParams dialect_cast_double
 #' @return SQL predicate(s), or `NULL`.
 #' @keywords internal
 dialect_is_nan = function(backend, x) {
   backend = dialect_backend(backend)
-  if (!backend %in% c("duckdb", "spark")) {
-    return(NULL)
-  }
-  sprintf("isnan(%s)", dialect_cast_double(backend, x))
+  switch(backend,
+    duckdb = ,
+    spark = sprintf("isnan(%s)", dialect_cast_double(backend, x)),
+    postgres = sprintf("(%s = %s)", dialect_cast_double(backend, x), dialect_cast_double(backend, "'NaN'")),
+    NULL
+  )
 }
 
 #' Count rows or values

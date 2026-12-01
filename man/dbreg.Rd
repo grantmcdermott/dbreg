@@ -121,8 +121,8 @@ should be returned (i.e., no regression is run). Default is \code{FALSE}.}
 
 \item{drop_missings}{Logical indicating whether incomplete cases (i.e., rows
 where any of the dependent, independent or FE variables are
-missing) should be dropped. Missing means \code{NULL}, and also \code{NaN} on DuckDB
-and Spark, where it is a value rather than a \code{NULL}. The default is
+missing) should be dropped. Missing means \code{NULL}, and also \code{NaN} on DuckDB,
+Spark and Postgres, where it is a value rather than a \code{NULL}. The default is
 \code{TRUE}, according with standard
 regression software. It is \emph{strongly} recommended not to change this value
 unless you are absolutely sure that your data have no missings and you wish

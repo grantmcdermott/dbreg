@@ -12,7 +12,7 @@ Bug fixes
   was dropped without a message and its rows were counted in the reference
   level, which changed the other estimates.
 - `NaN` now counts as missing in `dbreg()`, `dbivreg()` and `dbbinsreg()` on
-  DuckDB and Spark, like `NA` and as in R. A floating-point `NaN` is a value
+  DuckDB, Spark and Postgres, like `NA` and as in R. A floating-point `NaN` is a value
   there rather than a `NULL`, so it passed the missing-value filter and the
   fit stopped with "missing value where TRUE/FALSE needed". This includes
   `NaN` in a data frame passed as `data`.
