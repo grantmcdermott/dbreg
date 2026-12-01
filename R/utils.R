@@ -754,12 +754,7 @@ parse_vcov_args = function(vcov, cluster = NULL, valid_types = c("iid", "hc1")) 
 #' @return Logical: TRUE if backend supports COUNT_BIG, FALSE otherwise.
 #' @keywords internal
 backend_supports_count_big = function(conn) {
-  info = try(dbGetInfo(conn), silent = TRUE)
-  if (inherits(info, "try-error")) {
-    return(FALSE)
-  }
-  dbms = tolower(paste(info[["dbms.name"]], collapse = " "))
-  grepl("sql server|azure sql|microsoft sql server", dbms)
+  detect_backend(conn)[["supports_count_big"]]
 }
 
 #' Detect SQL backend from connection
@@ -770,43 +765,56 @@ backend_supports_count_big = function(conn) {
 #' @return List with `name` (character) and `supports_count_big` (logical).
 #' @keywords internal
 detect_backend = function(conn) {
-  # First check connection class for DuckDB (dbms.name may be empty)
-  if (inherits(conn, "duckdb_connection")) {
-    return(list(name = "duckdb", supports_count_big = FALSE))
-  }
-  if (inherits(conn, "BigQueryConnection")) {
-    return(list(name = "bigquery", supports_count_big = FALSE))
-  }
-
-  
-  info = try(dbGetInfo(conn), silent = TRUE)
-  if (inherits(info, "try-error")) {
-    return(list(name = "unknown", supports_count_big = FALSE))
-  }
-  dbms = tolower(paste(info[["dbms.name"]], collapse = " "))
-  list(
-    name = if (grepl("duckdb", dbms)) {
+  name = backend_from_class(conn)
+  if (is.null(name)) {
+    # odbc connections (SQL Server, Spark/Databricks, ...) report the DBMS
+    info = try(dbGetInfo(conn), silent = TRUE)
+    dbms = if (inherits(info, "try-error")) "" else tolower(paste(info[["dbms.name"]], collapse = " "))
+    name = if (inherits(info, "try-error")) {
+      "unknown"
+    } else if (grepl("duckdb", dbms)) {
       "duckdb"
     } else if (grepl("sql server|azure sql|microsoft sql server", dbms)) {
       "sqlserver"
-    } else if (grepl("postgres", dbms)) {
+    } else if (grepl("postgres|redshift", dbms)) {
       "postgres"
     } else if (grepl("sqlite", dbms)) {
       "sqlite"
     } else if (grepl("mysql|mariadb", dbms)) {
       "mysql"
-    } else if (grepl("spark", dbms)) {
+    } else if (grepl("spark|databricks", dbms)) {
       "spark"
     } else if (grepl("athena|presto|trino", dbms)) {
       "athena"
     } else {
       "other"
-    },
-    supports_count_big = grepl(
-      "sql server|azure sql|microsoft sql server",
-      dbms
-    )
+    }
+  }
+  list(name = name, supports_count_big = name == "sqlserver")
+}
+
+#' Backend from the connection class
+#'
+#' Native DBI drivers (RPostgres, RMariaDB, RSQLite, ...) don't report
+#' `dbms.name` in [DBI::dbGetInfo()], so they are recognised by class. Class
+#' names are matched as strings, so no driver package is needed.
+#' @param conn A DBI database connection object.
+#' @return Backend name, or `NULL` when the class isn't known.
+#' @keywords internal
+backend_from_class = function(conn) {
+  classes = list(
+    duckdb = "duckdb_connection",
+    bigquery = "BigQueryConnection",
+    postgres = c("PqConnection", "PostgreSQLConnection"), # RPostgres (incl. Redshift), RPostgreSQL
+    mysql = c("MariaDBConnection", "MySQLConnection"), # RMariaDB, RMySQL
+    sqlite = "SQLiteConnection",
+    athena = c("AthenaConnection", "PrestoConnection"), # noctua/RAthena, RPresto
+    spark = "spark_connection" # sparklyr
   )
+  for (name in names(classes)) {
+    if (inherits(conn, classes[[name]])) return(name)
+  }
+  NULL
 }
 
 #' Cast to double precision
