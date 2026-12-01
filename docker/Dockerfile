@@ -25,7 +25,8 @@ RUN echo 'options(repos = c(CRAN = "https://p3m.dev/cran/__linux__/noble/latest"
       RPostgres RMariaDB odbc
 
 WORKDIR /dbreg
-ENV DBREG_TEST_BACKENDS=duckdb,sqlite,postgres,mysql,mariadb,sqlserver,spark \
+ENV DBREG_TEST_BACKENDS=all \
     DBREG_PG_HOST=postgres DBREG_MYSQL_HOST=mysql DBREG_MARIADB_HOST=mariadb \
     DBREG_MSSQL_HOST=sqlserver DBREG_SPARK_HOST=spark
-CMD ["Rscript", "-e", "pkgload::load_all(); tinytest::run_test_file('inst/tinytest/test_backends.R')"]
+# run_test_file() records failures rather than erroring: exit nonzero on any
+CMD ["Rscript", "-e", "pkgload::load_all(); r = tinytest::run_test_file('inst/tinytest/test_backends.R'); print(r); quit(status = as.integer(any(!as.logical(r))))"]

@@ -15,4 +15,5 @@ vignettes/
 README.qmd
 ^Makefile$
 ^CLAUDE\.md$
-^.claude^docker$
+^.claude
+^docker$

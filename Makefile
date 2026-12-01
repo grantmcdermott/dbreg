@@ -9,11 +9,18 @@ test: ## Run tinytest::test_all()
 testall: ## Run all tests including NYC taxi and binsreg
 	DBREG_TEST_NYC=TRUE Rscript -e "pkgload::load_all('.'); tinytest::test_all('.')"
 
+DB_SERVICES = postgres mysql mariadb sqlserver spark
+DB_SERVICES_RE = $(subst $(subst ,, ),|,$(DB_SERVICES))
+
 test-backends: ## Run cross-backend tests in Docker (DBREG_TEST_BACKENDS=postgres,spark to subset)
-	docker compose -f docker/compose.yml run --rm --build r
+	@b="$${DBREG_TEST_BACKENDS:-all}"; \
+	if [ "$$b" = all ]; then s="$(DB_SERVICES)"; \
+	else s=$$(echo "$$b" | tr ',' '\n' | grep -xE '$(DB_SERVICES_RE)' | tr '\n' ' '); fi; \
+	if [ -n "$$s" ]; then docker compose -f docker/compose.yml up -d --wait $$s || exit 1; fi; \
+	DBREG_TEST_BACKENDS="$$b" docker compose -f docker/compose.yml run --rm --build --no-deps r
 
 backends-up: ## Start the Docker database backends (ports on localhost)
-	docker compose -f docker/compose.yml up -d --wait postgres mysql mariadb sqlserver spark
+	docker compose -f docker/compose.yml up -d --wait $(DB_SERVICES)
 
 backends-down: ## Stop and remove the Docker database backends
 	docker compose -f docker/compose.yml down
