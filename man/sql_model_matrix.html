@@ -404,7 +404,7 @@ Table name or FROM clause
 <code id="expand">expand</code>
 </td>
 <td>
-Character: ‘"all"’ expands factors and interactions, ‘"interactions"’ only expands interaction terms (factors in main effects kept as-is for grouping)
+Character: <code>“all”</code> expands factors and interactions, <code>“interactions”</code> only expands interaction terms (factors in main effects kept as-is for grouping)
 </td>
 </tr>
 <tr>
@@ -412,7 +412,7 @@ Character: ‘"all"’ expands factors and interactions, ‘"interactions"’ on
 <code id="sep">sep</code>
 </td>
 <td>
-Character separator for interaction term names. Default is ‘"<em>x</em>"’. Use ‘":"’ for standard R naming convention.
+Character separator for interaction term names. Default is <code>“<em>x</em>”</code>. Use <code>“:”</code> for standard R naming convention.
 </td>
 </tr>
 <tr>
@@ -428,18 +428,41 @@ Character vector of fixed effect variable names. These are treated as "in the mo
 <code id="intercept">intercept</code>
 </td>
 <td>
-Logical. Whether the model has an intercept. As in [stats::model.matrix()], without an intercept the first factor main effect keeps all of its levels (no reference level is dropped).
+Logical. Whether the model has an intercept. As in <code>stats::model.matrix()</code>, without an intercept the first factor main effect keeps all of its levels (no reference level is dropped).
 </td>
 </tr>
 </tbody></table>
 </section>
 <section id="details" class="level3">
 <h3 class="anchored" data-anchor-id="details">Details</h3>
-<p>Terms can also use ‘fixest’-style ‘i()’ syntax: ‘i(f)’ expands ‘f’ like a factor (numeric ‘f’ included), and ‘i(f, x)’ interacts each level of ‘f’ with a numeric or logical ‘x’. ‘ref’ drops the given level(s) and ‘keep’ keeps only the given levels. Columns are named as in ‘fixest’, e.g. ‘period::5:treat’. One difference: in a model without an intercept, a plain ‘i(f)’ drops its first level if another factor comes first, whereas ‘fixest’ drops its last level (via collinearity) instead.</p>
+<p>Terms can also use <code>fixest</code>-style <code>i()</code> syntax: <code>i(f)</code> expands <code>f</code> like a factor (numeric <code>f</code> included), and <code>i(f, x)</code> interacts each level of <code>f</code> with a numeric or logical <code>x</code>. <code>ref</code> drops the given level(s) and <code>keep</code> keeps only the given levels. Columns are named as in <code>fixest</code>, e.g. <code style="white-space: pre;">period::5:treat</code>. One difference: in a model without an intercept, a plain <code>i(f)</code> drops its first level if another factor comes first, whereas <code>fixest</code> drops its last level (via collinearity) instead.</p>
 </section>
 <section id="value" class="level3">
 <h3 class="anchored" data-anchor-id="value">Value</h3>
-<p>List with: - ‘select_exprs’: character vector of SQL expressions - ‘col_names’: corresponding column names - ‘aliases’: SQL-safe versions of ‘col_names’ (identical unless, e.g., factor levels contain spaces or other special characters) - ‘level_aliases’: data frame mapping each factor dummy ‘alias’ to its ‘var’ and ‘level’ - ‘factor_levels’: list of factor levels by variable (for reference) - ‘i_columns’: data frame mapping each ‘i()’ column ‘alias’ to its factor ‘var’, ‘level’ and interacted variable ‘by’ (‘NA’ if none) - ‘numeric_vars’: list with, for each column, the numeric variables it is a multiple of (none for a dummy). Every column is a function of the categorical variables (those in ‘factor_levels’) times the product of these (see [factor_moments_plan()]).</p>
+<p>List with:</p>
+<ul>
+<li>
+<p><code>select_exprs</code>: character vector of SQL expressions</p>
+</li>
+<li>
+<p><code>col_names</code>: corresponding column names</p>
+</li>
+<li>
+<p><code>aliases</code>: SQL-safe versions of <code>col_names</code> (identical unless, e.g., factor levels contain spaces or other special characters)</p>
+</li>
+<li>
+<p><code>level_aliases</code>: data frame mapping each factor dummy <code>alias</code> to its <code>var</code> and <code>level</code></p>
+</li>
+<li>
+<p><code>factor_levels</code>: list of factor levels by variable (for reference)</p>
+</li>
+<li>
+<p><code>i_columns</code>: data frame mapping each <code>i()</code> column <code>alias</code> to its factor <code>var</code>, <code>level</code> and interacted variable <code>by</code> (<code>NA</code> if none)</p>
+</li>
+<li>
+<p><code>numeric_vars</code>: list with, for each column, the numeric variables it is a multiple of (none for a dummy). Every column is a function of the categorical variables (those in <code>factor_levels</code>) times the product of these (see <code>factor_moments_plan()</code>).</p>
+</li>
+</ul>
 </section>
 <section id="examples" class="level3">
 <h3 class="anchored" data-anchor-id="examples">Examples</h3>

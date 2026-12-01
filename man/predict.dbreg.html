@@ -379,7 +379,7 @@ predict(
 <code id="object">object</code>
 </td>
 <td>
-A ‘dbreg’ object.
+A <code>dbreg</code> object.
 </td>
 </tr>
 <tr>
@@ -387,7 +387,7 @@ A ‘dbreg’ object.
 <code id="newdata">newdata</code>
 </td>
 <td>
-Data frame for predictions. Required for objects that were estimated using the ‘"mundlak"’ and ‘"moments"’ strategies, since ‘dbreg’ does not retain any data for these estimations.
+Data frame for predictions. Required for objects that were estimated using the <code>“mundlak”</code> and <code>“moments”</code> strategies, since <code>dbreg</code> does not retain any data for these estimations.
 </td>
 </tr>
 <tr>
@@ -395,7 +395,7 @@ Data frame for predictions. Required for objects that were estimated using the �
 <code id="interval">interval</code>
 </td>
 <td>
-Type of interval to compute: ‘"none"’ (default), ‘"confidence"’, or ‘"prediction"’. Note that ‘"confidence"’ intervals reflect uncertainty in the estimated mean, while ‘"prediction"’ intervals additionally account for residual variance. See <code>predict.lm</code> for details.
+Type of interval to compute: <code>“none”</code> (default), <code>“confidence”</code>, or <code>“prediction”</code>. Note that <code>“confidence”</code> intervals reflect uncertainty in the estimated mean, while <code>“prediction”</code> intervals additionally account for residual variance. See <code>predict.lm</code> for details.
 </td>
 </tr>
 <tr>
@@ -418,15 +418,19 @@ Additional arguments (currently unused).
 </section>
 <section id="predicting-on-demean-strategy-objects" class="level3">
 <h3 class="anchored" data-anchor-id="predicting-on-demean-strategy-objects">Predicting on "demean" strategy objects</h3>
-<p>Predicting on ‘dbreg’ objects should generally work as expected. However, predictions from ‘"demean"’ strategy models carry two important caveats:</p>
-<ol type="1">
-<li><p>Predictions require group means to transform back to the original scale. If ‘newdata’ contains the outcome variable, group means are computed from ‘newdata’ and used to return level predictions. If the outcome is absent, within-group predictions (deviations from group means) are returned instead, with a message.</p></li>
-<li><p>Confidence/prediction intervals are not supported. A demeaned model cannot account for uncertainty in the fixed-effects (since these were absorbed at estimation time), which in turn would yield intervals that are too narrow. Requesting intervals for ‘"demean"’ strategy models will return point predictions with a message. Users should re-estimate with a different strategy if intervals are needed.</p></li>
+<p>Predicting on <code>dbreg</code> objects should generally work as expected. However, predictions from <code>“demean”</code> strategy models carry two important caveats:</p>
+<ol>
+<li>
+<p>Predictions require group means to transform back to the original scale. If <code>newdata</code> contains the outcome variable, group means are computed from <code>newdata</code> and used to return level predictions. If the outcome is absent, within-group predictions (deviations from group means) are returned instead, with a message.</p>
+</li>
+<li>
+<p>Confidence/prediction intervals are not supported. A demeaned model cannot account for uncertainty in the fixed-effects (since these were absorbed at estimation time), which in turn would yield intervals that are too narrow. Requesting intervals for <code>“demean”</code> strategy models will return point predictions with a message. Users should re-estimate with a different strategy if intervals are needed.</p>
+</li>
 </ol>
 </section>
 <section id="see-also" class="level3">
 <h3 class="anchored" data-anchor-id="see-also">See Also</h3>
-<p>[dbreg()] for examples.</p>
+<p><code>dbreg()</code> for examples.</p>
 </section>
 <section id="examples" class="level3">
 <h3 class="anchored" data-anchor-id="examples">Examples</h3>
