@@ -17,3 +17,4 @@ README.qmd
 ^CLAUDE\.md$
 ^.claude
 ^\.kiro$
+^docker$

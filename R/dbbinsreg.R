@@ -498,7 +498,7 @@ dbbinsreg = function(
       FROM {table_name}
       WHERE {where_sql}
     ")
-    counts = dbGetQuery(conn, count_sql)
+    counts = db_query(conn, count_sql)
     n_rows = as.numeric(counts[["n"]])
     if (n_rows == 0) {
       stop("No complete observations to bin.", call. = FALSE)
@@ -567,7 +567,7 @@ dbbinsreg = function(
         
         # Get x values from sample table for break computation
         if (need_x_sample) {
-          x_sample = dbGetQuery(conn, glue("SELECT {x_dbl} AS {x_name} FROM {sample_table}"))[[x_name]]
+          x_sample = db_query(conn, glue("SELECT {x_dbl} AS {x_name} FROM {sample_table}"))[[x_name]]
         }
         
         # Store sample table name to use instead of full table
@@ -579,7 +579,7 @@ dbbinsreg = function(
       } else if (need_x_sample) {
         # Just sample x values for break computation
         sample_sql = sql_sample(x_dbl, table_name, where_sql, sample_size, backend, n_rows = n_rows)
-        x_sample = dbGetQuery(conn, sample_sql)[[1]]
+        x_sample = db_query(conn, sample_sql)[[1]]
       }
       if (need_x_sample) x_sample = as.numeric(x_sample)
     }
@@ -889,7 +889,7 @@ query_quantile_breaks = function(conn, table_name, x_name, where_sql, n, B,
       ) __dbbinsreg_counts
     ) __dbbinsreg_cum
   ")
-  res = dbGetQuery(conn, sql)
+  res = db_query(conn, sql)
   # Convert column by column: unlist() would drop the class of integer64 columns
   vals = vapply(res, function(v) as.numeric(v[1]), numeric(1), USE.NAMES = FALSE)
   q_hi = vals[match(hi, ranks)]
@@ -963,7 +963,7 @@ query_bin_geometry = function(conn, binned_sql, x_name, backend) {
     GROUP BY bin
     ORDER BY bin
   ")
-  geo = dbGetQuery(conn, geo_sql)
+  geo = db_query(conn, geo_sql)
   geo = data.frame(
     bin = as.integer(geo[["bin"]]),
     x_left = as.numeric(geo[["x_left"]]),
@@ -1210,7 +1210,7 @@ execute_constrained_binsreg = function(inputs) {
     GROUP BY bin
     ORDER BY bin
   ")
-  geo = dbGetQuery(conn, geo_sql)
+  geo = db_query(conn, geo_sql)
   
   # Update B to actual number of bins (some may be empty)
   B = nrow(geo)
