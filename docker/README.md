@@ -33,7 +33,7 @@ make backends-down
 ```
 
 [Finch](https://runfinch.com) works too, and is used automatically when
-`docker` isn't installed (or force it with `make test-backends CONTAINER=finch`).
+`docker` isn't installed (or force it with `make test-backends RUNTIME=finch`).
 Finch's compose has no `up --wait` and ignores healthchecks, so the test
 harness retries each database connection for up to `DBREG_BACKEND_WAIT`
 seconds (default 180); and since its `compose run` always needs a terminal and
