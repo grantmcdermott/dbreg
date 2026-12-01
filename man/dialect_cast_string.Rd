@@ -7,7 +7,7 @@
 dialect_cast_string(backend, x)
 }
 \arguments{
-\item{backend}{Backend name from [detect_backend()], or a connection.}
+\item{backend}{Backend name from \code{\link[=detect_backend]{detect_backend()}}, or a connection.}
 
 \item{x}{SQL expression(s).}
 }

@@ -10,11 +10,11 @@ backend_from_class(conn)
 \item{conn}{A DBI database connection object.}
 }
 \value{
-Backend name, or `NULL` when the class isn't known.
+Backend name, or \code{NULL} when the class isn't known.
 }
 \description{
 Native DBI drivers (RPostgres, RMariaDB, RSQLite, ...) don't report
-`dbms.name` in [DBI::dbGetInfo()], so they are recognised by class. Class
+\code{dbms.name} in \code{\link[DBI:dbGetInfo]{DBI::dbGetInfo()}}, so they are recognised by class. Class
 names are matched as strings, so no driver package is needed.
 }
 \keyword{internal}

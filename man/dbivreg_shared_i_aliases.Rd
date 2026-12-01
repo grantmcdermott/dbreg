@@ -2,15 +2,15 @@
 % Please edit documentation in R/dbivreg.R
 \name{dbivreg_shared_i_aliases}
 \alias{dbivreg_shared_i_aliases}
-\title{Give `i()` columns the same alias in every IV block}
+\title{Give \code{i()} columns the same alias in every IV block}
 \usage{
 dbivreg_shared_i_aliases(designs)
 }
 \arguments{
-\item{designs}{List of [dbivreg_expand_block()] results.}
+\item{designs}{List of \code{\link[=dbivreg_expand_block]{dbivreg_expand_block()}} results.}
 }
 \description{
-[sql_model_matrix()] numbers `i()` aliases per call, so blocks expanded
+\code{\link[=sql_model_matrix]{sql_model_matrix()}} numbers \code{i()} aliases per call, so blocks expanded
 separately could reuse an alias for different columns. Re-alias them by
 their SQL instead: identical columns share an alias, which keeps the
 name-based overlap checks between blocks working.

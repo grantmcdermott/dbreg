@@ -11,12 +11,12 @@ parse_regression_formula(fml)
 }
 \value{
 A list containing:
-  \item{fml}{The Formula object}
-  \item{yvar}{Character, the outcome variable name}
-  \item{xvars}{Character vector of unique variable names on RHS part 1}
-  \item{term_labels}{Character vector of term labels (preserves interactions like "a:b")}
-  \item{has_interactions}{Logical, TRUE if any interaction terms present}
-  \item{fe}{Character vector of fixed effect variable names, or NULL if none}
+\item{fml}{The Formula object}
+\item{yvar}{Character, the outcome variable name}
+\item{xvars}{Character vector of unique variable names on RHS part 1}
+\item{term_labels}{Character vector of term labels (preserves interactions like "a:b")}
+\item{has_interactions}{Logical, TRUE if any interaction terms present}
+\item{fe}{Character vector of fixed effect variable names, or NULL if none}
 }
 \description{
 Parses a formula using the Formula package and extracts components needed

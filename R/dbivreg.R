@@ -1,6 +1,5 @@
 #' Instrumental-variables regression on a database backend
 #'
-#' @md
 #' @description
 #' Estimates a linear IV model via exact sufficient statistics on a database
 #' backend. The current implementation supports three exact strategies:
@@ -739,8 +738,11 @@ dbivreg_parse_formula = function(fml) {
   )
 }
 
+#' Expand the right-hand side of the structural formula into SQL
+#'
+#' Expands the right-hand side into SQL expressions for the design matrix,
+#' including fixed effects if specified.
 #' @keywords internal
-#' Expands the right-hand side of the structural formula into SQL expressions for the design matrix, including fixed effects if specified.
 dbivreg_expand_block = function(rhs_formula, conn, table, fe_vars = character(), intercept = TRUE) {
   if (is.null(fe_vars)) {
     fe_vars = character()
@@ -952,7 +954,6 @@ dbivreg_diag_unavailable = function(what, e) {
 
 #' Print method for `dbivreg` objects
 #'
-#' @md
 #' @param x A `dbivreg` object.
 #' @param ... Additional unused arguments.
 #' @export

@@ -12,7 +12,7 @@ filter_estimation_sample(
 )
 }
 \description{
-Appends a WHERE clause dropping rows with missing `vars` (if
-`drop_missings`) and non-positive weights.
+Appends a WHERE clause dropping rows with missing \code{vars} (if
+\code{drop_missings}) and non-positive weights.
 }
 \keyword{internal}

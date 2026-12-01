@@ -29,11 +29,13 @@ build_dbbinsreg_output(
 }
 \value{
 A list with class "dbbinsreg" containing:
-  - data.dots: data.frame with columns x, bin, fit, se, lwr, upr (at bin means)
-  - data.line: data.frame with columns x, bin, fit (on grid) - only if line requested
-  - data.bin: data.frame with id, left, right
-  - model: the dbreg fit object
-  - opt: list of options (points, line, nbins, binspos, etc.)
+\itemize{
+\item data.dots: data.frame with columns x, bin, fit, se, lwr, upr (at bin means)
+\item data.line: data.frame with columns x, bin, fit (on grid) - only if line requested
+\item data.bin: data.frame with id, left, right
+\item model: the dbreg fit object
+\item opt: list of options (points, line, nbins, binspos, etc.)
+}
 }
 \description{
 Creates the standard dbbinsreg output structure matching binsreg's

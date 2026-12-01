@@ -7,11 +7,11 @@
 process_dbivreg_inputs(inputs)
 }
 \arguments{
-\item{inputs}{Environment created by [dbivreg()].}
+\item{inputs}{Environment created by \code{\link[=dbivreg]{dbivreg()}}.}
 }
 \description{
-Reads the user arguments from the `inputs` environment (see [dbivreg()]) and
+Reads the user arguments from the \code{inputs} environment (see \code{\link[=dbivreg]{dbivreg()}}) and
 writes the parsed and derived fields back into it: the database connection,
-the IV design blocks, the filtered `from_statement`, etc.
+the IV design blocks, the filtered \code{from_statement}, etc.
 }
 \keyword{internal}

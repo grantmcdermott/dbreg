@@ -15,7 +15,7 @@ expand_term(
 )
 }
 \description{
-Expansions are lists of parallel character vectors: `sql` (expressions),
-`name` (column names) and `alias` (SQL-safe column names).
+Expansions are lists of parallel character vectors: \code{sql} (expressions),
+\code{name} (column names) and \code{alias} (SQL-safe column names).
 }
 \keyword{internal}

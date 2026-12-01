@@ -7,7 +7,7 @@
 fit_2sls(S, y, x, z)
 }
 \arguments{
-\item{S}{Cross-moment matrix from [cross_moments()].}
+\item{S}{Cross-moment matrix from \code{\link[=cross_moments]{cross_moments()}}.}
 
 \item{y}{Outcome name.}
 
@@ -16,6 +16,6 @@ fit_2sls(S, y, x, z)
 \item{z}{Instrument names (included exogenous plus excluded instruments).}
 }
 \description{
-Linear GMM ([fit_gmm()]) with weight matrix `(Z'Z)^-1`.
+Linear GMM (\code{\link[=fit_gmm]{fit_gmm()}}) with weight matrix \verb{(Z'Z)^-1}.
 }
 \keyword{internal}

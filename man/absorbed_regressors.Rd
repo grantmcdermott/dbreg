@@ -9,11 +9,11 @@ absorbed_regressors(inputs, frame, x_sql, x_names, ss)
 \arguments{
 \item{inputs}{Inputs environment.}
 
-\item{frame}{Demeaned frame (its `ap_tol`; see [build_demean_frame()]).}
+\item{frame}{Demeaned frame (its \code{ap_tol}; see \code{\link[=build_demean_frame]{build_demean_frame()}}).}
 
 \item{x_sql, x_names}{SQL expressions and column names for the regressors.}
 
-\item{ss}{Demeaned sums of squares, named by `x_names`.}
+\item{ss}{Demeaned sums of squares, named by \code{x_names}.}
 }
 \value{
 Names of the absorbed regressors.
@@ -21,7 +21,7 @@ Names of the absorbed regressors.
 \description{
 A regressor that the fixed effects absorb is demeaned to noise: rounding
 (exact zeros only when the group means are exact), plus the residual of
-alternating projections (AP) when they were used. [detect_collinearity()]
+alternating projections (AP) when they were used. \code{\link[=detect_collinearity]{detect_collinearity()}}
 judges the demeaned moments alone, so it can't tell that noise from a small
 regressor. A regressor is absorbed when its demeaned sum of squares is
 within the noise of demeaning: per row, 1e6 epsilons of the size of its

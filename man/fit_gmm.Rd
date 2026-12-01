@@ -7,7 +7,7 @@
 fit_gmm(S, y, x, z, W)
 }
 \arguments{
-\item{S}{Cross-moment matrix from [cross_moments()].}
+\item{S}{Cross-moment matrix from \code{\link[=cross_moments]{cross_moments()}}.}
 
 \item{y}{Outcome name.}
 
@@ -15,13 +15,13 @@ fit_gmm(S, y, x, z, W)
 
 \item{z}{Instrument names (included exogenous plus excluded instruments).}
 
-\item{W}{Weight matrix over `z`.}
+\item{W}{Weight matrix over \code{z}.}
 }
 \description{
-`b = (X'Z W Z'X)^-1 X'Z W Z'y` for a weight matrix `W`. With
-`W = (Z'Z)^-1` this is 2SLS ([fit_2sls()]); with `W` the inverse of the
+\verb{b = (X'Z W Z'X)^-1 X'Z W Z'y} for a weight matrix \code{W}. With
+\verb{W = (Z'Z)^-1} this is 2SLS (\code{\link[=fit_2sls]{fit_2sls()}}); with \code{W} the inverse of the
 moment covariance it is (two-step) efficient GMM. The sandwich
-`A^-1 [P Omega P'] A^-1`, with `P = X'Z W`, has the same form as OLS, with
-instrument scores projected into coefficient space by `project_meat`.
+\verb{A^-1 [P Omega P'] A^-1}, with \verb{P = X'Z W}, has the same form as OLS, with
+instrument scores projected into coefficient space by \code{project_meat}.
 }
 \keyword{internal}

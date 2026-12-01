@@ -20,33 +20,33 @@ factor_cross_moments(plan, cells)
 factor_meat_hc1(plan, fit, inputs)
 }
 \arguments{
-\item{sql_design}{Result of [sql_model_matrix()].}
+\item{sql_design}{Result of \code{\link[=sql_model_matrix]{sql_model_matrix()}}.}
 
 \item{inputs}{Inputs environment.}
 
-\item{plan}{Result of `factor_moments_plan()`.}
+\item{plan}{Result of \code{factor_moments_plan()}.}
 
-\item{weights_expr}{SQL weight of each row, or `NULL`.}
+\item{weights_expr}{SQL weight of each row, or \code{NULL}.}
 
-\item{cells}{Result of the query of `factor_moments_sql()`, read with
-[db_query()] (no integer64 columns).}
+\item{cells}{Result of the query of \code{factor_moments_sql()}, read with
+\code{\link[=db_query]{db_query()}} (no integer64 columns).}
 
-\item{fit}{Result of [fit_ols()].}
+\item{fit}{Result of \code{\link[=fit_ols]{fit_ols()}}.}
 }
 \value{
-`factor_moments_plan()` returns `NULL` when the rows are not
-  aggregated by cells: no categorical variable, `data_only`,
-  `drop_missings = FALSE` (missing values make a cell's sums differ from
-  the row-wise ones, where a dummy's zeros are not missing), a variable
-  that is both categorical and numeric (`i(f) + f`), or a table of cells
-  that could exceed `getOption("dbreg.factor_moments_max", 5e7)` values
-  (at most one cell per combination of levels or missing values, times
-  the columns of the query; `0` turns the cells off).
+\code{factor_moments_plan()} returns \code{NULL} when the rows are not
+aggregated by cells: no categorical variable, \code{data_only},
+\code{drop_missings = FALSE} (missing values make a cell's sums differ from
+the row-wise ones, where a dummy's zeros are not missing), a variable
+that is both categorical and numeric (\code{i(f) + f}), or a table of cells
+that could exceed \code{getOption("dbreg.factor_moments_max", 5e7)} values
+(at most one cell per combination of levels or missing values, times
+the columns of the query; \code{0} turns the cells off).
 }
 \description{
-`factor_moments_plan()` describes the columns of the moment matrix (the
-intercept, the regressors and the outcome), `factor_moments_sql()` writes
-the query (one row per cell), `factor_cross_moments()` assembles the matrix
-from its result, and `factor_meat_hc1()` returns the HC1 meat of a fit.
+\code{factor_moments_plan()} describes the columns of the moment matrix (the
+intercept, the regressors and the outcome), \code{factor_moments_sql()} writes
+the query (one row per cell), \code{factor_cross_moments()} assembles the matrix
+from its result, and \code{factor_meat_hc1()} returns the HC1 meat of a fit.
 }
 \keyword{internal}

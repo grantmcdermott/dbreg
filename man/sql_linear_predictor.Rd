@@ -9,12 +9,12 @@ sql_linear_predictor(x_sql, beta, intercept = NULL)
 \arguments{
 \item{x_sql}{Character vector of SQL column expressions.}
 
-\item{beta}{Numeric coefficients aligned with `x_sql`.}
+\item{beta}{Numeric coefficients aligned with \code{x_sql}.}
 
 \item{intercept}{Optional numeric intercept.}
 }
 \description{
-Pushes fitted coefficients back into the database as `b0 + b1*x1 + ...`.
+Pushes fitted coefficients back into the database as \code{b0 + b1*x1 + ...}.
 This is the shared prediction scaffolding behind the score pass (residuals
 for robust/clustered meat matrices), and can equally power out-of-sample
 predictions or residualization steps in other estimators.

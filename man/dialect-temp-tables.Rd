@@ -26,18 +26,18 @@ dialect_write_temp_table(backend, conn, name, data, max_bytes = 4 * 1024^2)
 dialect_drop_table(backend, conn, name)
 }
 \arguments{
-\item{backend}{Backend name from [detect_backend()], or a connection.}
+\item{backend}{Backend name from \code{\link[=detect_backend]{detect_backend()}}, or a connection.}
 
-\item{name}{Table name (from `dialect_temp_name()`), or base name.}
+\item{name}{Table name (from \code{dialect_temp_name()}), or base name.}
 
 \item{conn}{Database connection.}
 
-\item{select_sql}{The `SELECT` statement (without `CREATE TABLE`).}
+\item{select_sql}{The \code{SELECT} statement (without \verb{CREATE TABLE}).}
 
-\item{selects}{Character vector of `SELECT` statements with the same
+\item{selects}{Character vector of \code{SELECT} statements with the same
 columns.}
 
-\item{split}{Whether to run each of `selects` as its own statement.}
+\item{split}{Whether to run each of \code{selects} as its own statement.}
 
 \item{data}{Data frame of finite integer and double columns.}
 
@@ -45,24 +45,24 @@ columns.}
 more rows are split over several statements.}
 }
 \description{
-- `dialect_temp_name()`: name for a temporary table (`#` prefix for SQL
-  Server's local temp tables).
-- `dialect_create_temp_table()`: creates one from a `SELECT` (`SELECT ...
-  INTO` on SQL Server, `CREATE TEMPORARY TABLE ... AS` elsewhere). On Spark
-  it is a session temporary table where there are some
-  ([dialect_spark_temp_tables()]) and a cached temporary view otherwise.
-- `dialect_write_temp_table()`: creates one from an R data frame of
-  numbers: [DBI::dbWriteTable()], except on Spark, where the rows are
-  written as literals in the SQL. Through the Spark ODBC driver,
-  `dbWriteTable()` fails on open-source Spark (which rejects its `CREATE
-  TABLE` and its parameterised `INSERT`) and has stored other rows than the
-  ones sent, without an error, on Databricks.
-- `dialect_create_temp_union()`: creates one as the `UNION ALL` of several
-  `SELECT`s. Where one query can't read a temporary table twice
-  ([dialect_reopens_temp_table()]), or with `split = TRUE`, each `SELECT`
-  runs as its own statement: the first creates the table and the others
-  `INSERT` into it, or, on Spark (whose temporary views take no `INSERT`),
-  each is written to a table of its own and these are stacked.
-- `dialect_drop_table()`: drops one if it exists, ignoring errors.
+\itemize{
+\item \code{dialect_temp_name()}: name for a temporary table (\verb{#} prefix for SQL
+Server's local temp tables).
+\item \code{dialect_create_temp_table()}: creates one from a \code{SELECT} (\verb{SELECT ... INTO} on SQL Server, \verb{CREATE TEMPORARY TABLE ... AS} elsewhere). On Spark
+it is a session temporary table where there are some
+(\code{\link[=dialect_spark_temp_tables]{dialect_spark_temp_tables()}}) and a cached temporary view otherwise.
+\item \code{dialect_write_temp_table()}: creates one from an R data frame of
+numbers: \code{\link[DBI:dbWriteTable]{DBI::dbWriteTable()}}, except on Spark, where the rows are
+written as literals in the SQL. Through the Spark ODBC driver,
+\code{dbWriteTable()} fails on open-source Spark (which rejects its \verb{CREATE TABLE} and its parameterised \code{INSERT}) and has stored other rows than the
+ones sent, without an error, on Databricks.
+\item \code{dialect_create_temp_union()}: creates one as the \verb{UNION ALL} of several
+\code{SELECT}s. Where one query can't read a temporary table twice
+(\code{\link[=dialect_reopens_temp_table]{dialect_reopens_temp_table()}}), or with \code{split = TRUE}, each \code{SELECT}
+runs as its own statement: the first creates the table and the others
+\code{INSERT} into it, or, on Spark (whose temporary views take no \code{INSERT}),
+each is written to a table of its own and these are stacked.
+\item \code{dialect_drop_table()}: drops one if it exists, ignoring errors.
+}
 }
 \keyword{internal}

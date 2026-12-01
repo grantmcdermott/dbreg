@@ -14,12 +14,12 @@ compute_score_meat(
 )
 }
 \arguments{
-\item{inputs}{Inputs environment (for `conn`, `vcov_type_req` and
-`cluster_var`). Returns `NULL` when `vcov_type_req` is `"iid"`, since no
+\item{inputs}{Inputs environment (for \code{conn}, \code{vcov_type_req} and
+\code{cluster_var}). Returns \code{NULL} when \code{vcov_type_req} is \code{"iid"}, since no
 meat matrix is needed.}
 
-\item{frame}{Estimation frame (for `cte_sql`, `cte_name` and
-`weights_expr`); see [build_base_frame()].}
+\item{frame}{Estimation frame (for \code{cte_sql}, \code{cte_name} and
+\code{weights_expr}); see \code{\link[=build_base_frame]{build_base_frame()}}.}
 
 \item{resid_sql}{Named character vector of SQL residual expressions.}
 
@@ -29,15 +29,17 @@ meat matrix is needed.}
 }
 \value{
 Named list of meat matrices (one per residual) with dimnames
-  `c("(Intercept)"?, score_names)`. Clustered meats carry `n_clusters`.
+\verb{c("(Intercept)"?, score_names)}. Clustered meats carry \code{n_clusters}.
 }
 \description{
-Aggregates the score vectors `w * e * s` for one or more residuals `e`
-(SQL expressions, typically `y - x'b` built with [sql_linear_predictor()])
-that share the same score columns `s`:
-- `vcov_type = "hc1"`: `sum_i w_i^2 e_i^2 s_i s_i'`
-- `vcov_type = "cluster"`: sum over clusters g of `s_g s_g'`, where `s_g`
-  is the sum of `w_i e_i s_i` over observations i in cluster g
+Aggregates the score vectors \code{w * e * s} for one or more residuals \code{e}
+(SQL expressions, typically \verb{y - x'b} built with \code{\link[=sql_linear_predictor]{sql_linear_predictor()}})
+that share the same score columns \code{s}:
+\itemize{
+\item \code{vcov_type = "hc1"}: \verb{sum_i w_i^2 e_i^2 s_i s_i'}
+\item \code{vcov_type = "cluster"}: sum over clusters g of \verb{s_g s_g'}, where \code{s_g}
+is the sum of \verb{w_i e_i s_i} over observations i in cluster g
+}
 }
 \details{
 All residuals are scored in a single query. For OLS the score columns are

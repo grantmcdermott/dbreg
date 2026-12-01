@@ -1,6 +1,5 @@
 #' Run a binscatter regression on a database backend and plot the result
 #'
-#' @md
 #' @description Performs binned regression entirely in SQL, returning plot-ready data with
 #' estimated bin means or piecewise polynomial fits. The API is designed to be compatible
 #' with the \pkg{binsreg} package by Cattaneo, Crump, Farrell, and Feng (2024).
@@ -979,7 +978,7 @@ query_bin_geometry = function(conn, binned_sql, x_name, backend) {
 #' SQL expressions for the per-bin polynomial basis (binsreg compatible)
 #'
 #' Uses binsreg's basis: u = (x - x_left) / h, where h is the bin width, so u is
-#' in [0, 1] within each bin. Returns one column per present bin and power:
+#' in `[0, 1]` within each bin. Returns one column per present bin and power:
 #' `u_<bin>` and `u<d>_<bin>`, which are u^d inside the bin and 0 elsewhere.
 #' These explicit columns stop the compress strategy pooling the interactions.
 #' @keywords internal

@@ -7,11 +7,11 @@
 process_dbreg_inputs(inputs)
 }
 \arguments{
-\item{inputs}{Environment created by [dbreg()].}
+\item{inputs}{Environment created by \code{\link[=dbreg]{dbreg()}}.}
 }
 \description{
-Reads the user arguments from the `inputs` environment (see [dbreg()]) and
+Reads the user arguments from the \code{inputs} environment (see \code{\link[=dbreg]{dbreg()}}) and
 writes the parsed and derived fields back into it: the database connection,
-the formula components, the filtered `from_statement`, etc.
+the formula components, the filtered \code{from_statement}, etc.
 }
 \keyword{internal}

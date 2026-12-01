@@ -2,18 +2,18 @@
 % Please edit documentation in R/sql_model_matrix.R
 \name{expand_i_term}
 \alias{expand_i_term}
-\title{Expand an `i()` term into SQL expressions}
+\title{Expand an \code{i()} term into SQL expressions}
 \usage{
 expand_i_term(spec, col_info, k, keep_all_levels = FALSE)
 }
 \arguments{
-\item{spec}{Result of [parse_i_term()].}
+\item{spec}{Result of \code{\link[=parse_i_term]{parse_i_term()}}.}
 
 \item{k}{Term index (to make aliases unique).}
 }
 \description{
-Without `var` or `ref`, `i(f)` drops the first level, like a factor main
-effect (unless `keep_all_levels`). Columns get opaque aliases, since level
+Without \code{var} or \code{ref}, \code{i(f)} drops the first level, like a factor main
+effect (unless \code{keep_all_levels}). Columns get opaque aliases, since level
 text is arbitrary.
 }
 \keyword{internal}
