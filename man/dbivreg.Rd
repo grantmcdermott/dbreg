@@ -91,6 +91,6 @@ backend. The current implementation supports three exact strategies:
 }
 
 Multi-way fixed effects (more than two, or two that are unbalanced or
-weighted) are solved exactly from sufficient statistics on DuckDB, with
-alternating projections elsewhere or as a fallback (see \link{dbreg-options}).
+weighted) are solved exactly from sufficient statistics, with alternating
+projections as a fallback (see \link{dbreg-options}).
 }

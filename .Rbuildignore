@@ -16,4 +16,5 @@ README.qmd
 ^Makefile$
 ^CLAUDE\.md$
 ^.claude
+^\.kiro$
 ^docker$

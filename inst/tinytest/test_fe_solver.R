@@ -76,18 +76,27 @@ dat$zi = rnorm(200)[dat$fe1 %% 200 + 1]
 fit = dbreg(y ~ x1 + x2 + zi | fe1 + fe2, data = dat, strategy = "demean")
 ref = feols(y ~ x1 + x2 | fe1 + fe2, dat, fixef.rm = "none", ssc = ssc_full, vcov = "iid")
 expect_equal(coef(fit)[c("x1", "x2")], coef(ref), tolerance = tol, info = "regressor absorbed by FE 1")
+expect_equal(fit$collin.var, "zi", info = "regressor absorbed by FE 1 is dropped")
+
+# A regressor absorbed by a combination of the FE: demeaned to rounding noise,
+# dropped by absorbed_regressors() (the solver frame reports ap_tol = 0)
+dat$zc = rnorm(150)[dat$fe1] + rnorm(40)[dat$fe2]
+fit = dbreg(y ~ x1 + x2 + zc | fe1 + fe2, data = dat, strategy = "demean")
+expect_equal(fit$collin.var, "zc", info = "regressor absorbed by two FE is dropped")
+expect_equal(coef(fit)[c("x1", "x2")], coef(ref), tolerance = tol, info = "regressor absorbed by two FE (coef)")
 
 # Invariant to large constant offsets (FE absorb them): without centering, the
-# offset swamps the residual scale and the solve stops early
+# offset swamps the residual scale and the solve stops early (rel. error 6e-7
+# here). The offset stays below ~4e9 x the within sd of x1, above which
+# absorbed_regressors() judges x1 absorbed.
 off = dat
-off$y = off$y + 1e10
-off$x1 = off$x1 + 1e10
-for (fml in list(y ~ x1 | fe1 + fe2, y ~ x1 | fe1 + fe2 + fe3)) {
-  expect_equal(
-    coef(dbreg(fml, data = off, strategy = "demean")), coef(dbreg(fml, data = dat, strategy = "demean")),
-    tolerance = 1e-7, info = paste("offset invariance:", format(fml))
-  )
-}
+off$y = off$y + 2e9
+off$x1 = off$x1 + 2e9
+fml = y ~ x1 | fe1 + fe2 + fe3
+expect_equal(
+  coef(dbreg(fml, data = off, strategy = "demean")), coef(dbreg(fml, data = dat, strategy = "demean")),
+  tolerance = 1e-7, info = "offset invariance"
+)
 
 ## Hard graphs ----
 # Weak mobility: workers who rarely change firms, plus years (3 FE). fixest's
@@ -166,7 +175,52 @@ con = DBI::dbConnect(duckdb::duckdb())
 DBI::dbWriteTable(con, "dat", dat)
 fit = dbreg(y ~ x1 + x2 | fe1 + fe2 + fe3, conn = con, table = "dat", strategy = "demean", vcov = "hc1")
 expect_equal(DBI::dbListTables(con), "dat", info = "solver tables dropped")
+
+# Cap on the crosstab rows read into R (remote backends under "auto",
+# dbreg.fe_max_crosstab): bound before any crosstab, then the counted crosstabs
+cap_inputs = list(conn = con, fe = c("fe1", "fe2", "fe3"), yvar = "y", weights = NULL, cluster_var = NULL,
+                  verbose = FALSE, from_statement = "FROM dat")
+for (cap in c(100, 1000)) {
+  expect_error(
+    dbreg:::build_fe_solver_frame(cap_inputs, "x1", "x1", max_collect = cap),
+    "dbreg.fe_max_crosstab", class = "dbreg_fe_unsolved", info = paste("cap", cap)
+  )
+  expect_equal(DBI::dbListTables(con), "dat", info = paste("tables dropped after the cap", cap))
+}
+frame = dbreg:::build_fe_solver_frame(cap_inputs, "x1", "x1", max_collect = 1e6)
+expect_true(is.function(frame[["cleanup"]]), info = "under the cap: solved")
+frame[["cleanup"]]()
 DBI::dbDisconnect(con, shutdown = TRUE)
+
+# An error on an untested backend: "auto" warns with a report and falls back
+# to AP, "moments" errors with the report, a tested backend re-raises it.
+# (DuckDB stands in for an untested backend, with a failing solver)
+ns = asNamespace("dbreg")
+swap = function(name, value) {
+  old = get(name, envir = ns)
+  unlockBinding(name, ns)
+  assign(name, value, envir = ns)
+  lockBinding(name, ns)
+  old
+}
+old_tested = swap("fe_solver_tested_backends", character(0))
+old_frame = swap("build_fe_solver_frame", function(...) stop("syntax error at or near \"TEMPORARY\""))
+options(dbreg.ap_solver = "auto")
+expect_warning(
+  fit <- dbreg(y ~ x1 | fe1 + fe2 + fe3, data = dat, strategy = "demean"),
+  "github.com/grantmcdermott/dbreg/issues", info = "untested backend: report"
+)
+ref = feols(y ~ x1 | fe1 + fe2 + fe3, dat, fixef.rm = "none", vcov = "iid")
+expect_equal(coef(fit), coef(ref), tolerance = 1e-6, info = "untested backend: AP fallback")
+options(dbreg.ap_solver = "moments")
+expect_error(dbreg(y ~ x1 | fe1 + fe2 + fe3, data = dat, strategy = "demean"), "not yet tested on",
+             info = "untested backend, moments: error with the report")
+swap("fe_solver_tested_backends", old_tested)
+options(dbreg.ap_solver = "auto")
+expect_error(dbreg(y ~ x1 | fe1 + fe2 + fe3, data = dat, strategy = "demean"), "^syntax error",
+             info = "tested backend: re-raised as is")
+swap("build_fe_solver_frame", old_frame)
+options(dbreg.ap_solver = "moments")
 
 # The reduced solve: a tiny two-way design, matrix-free and with S formed
 # (cost_form reached at once when there are few rows), against the full

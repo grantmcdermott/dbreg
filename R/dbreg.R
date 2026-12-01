@@ -152,10 +152,11 @@
 #'    or more FE, `dbreg` solves the FE normal equations directly from
 #'    sufficient statistics computed in SQL (sums within FE levels and
 #'    crosstabs of the FE), without iterating over the rows, and then forms
-#'    the demeaned rows in SQL. This recovers the exact FE coefficients. On
-#'    backends other than DuckDB, or if the direct solve fails, it falls back
-#'    to alternating projections (AP), at the cost of extra passes over the
-#'    data. See [dbreg-options] for tuning options.
+#'    the demeaned rows in SQL. This recovers the exact FE coefficients. When
+#'    the FE crosstabs are too large to read into R from a backend other
+#'    than DuckDB (see `dbreg.fe_max_crosstab`), or if the direct solve fails,
+#'    it falls back to alternating projections (AP), at the cost of extra
+#'    passes over the data. See [dbreg-options] for tuning options.
 #' 4. `"mundlak"`: a generalized Mundlak (1978), or correlated random effects
 #'    (CRE) estimator that regresses Y on X plus group means of X:
 #'    \deqn{Y_{it} = \alpha + \beta X_{it} + \gamma \bar{X}_i + \varepsilon_{it} \quad \text{(one-way)}}
@@ -183,7 +184,7 @@
 #' the single-pass double demeaning transformation only obtains exact TWFE
 #' results for balanced panels with two FE. For unbalanced panels, weighted
 #' regressions, or three or more FE, `dbreg` solves the FE exactly from
-#' sufficient statistics (on DuckDB) or by alternating projections (iterative
+#' sufficient statistics or, as a fallback, by alternating projections (iterative
 #' demeaning, exact but with multiple passes, and slow to converge when the FE
 #' are poorly connected). In such cases, `"mundlak"` (CRE)
 #' may be preferable as it is a single-pass estimator that obtains consistent

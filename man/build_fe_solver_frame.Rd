@@ -4,7 +4,7 @@
 \alias{build_fe_solver_frame}
 \title{Demeaned estimation frame from a direct FE solve}
 \usage{
-build_fe_solver_frame(inputs, x_sql, x_names, tag = "dbreg")
+build_fe_solver_frame(inputs, x_sql, x_names, tag = "dbreg", max_collect = Inf)
 }
 \arguments{
 \item{inputs}{Inputs environment.}
@@ -12,6 +12,11 @@ build_fe_solver_frame(inputs, x_sql, x_names, tag = "dbreg")
 \item{x_sql, x_names}{SQL expressions and column names for the regressors.}
 
 \item{tag}{Prefix for messages, e.g. `"dbreg"`.}
+
+\item{max_collect}{Largest number of crosstab rows to read into R (the
+`dbreg.fe_max_crosstab` option, on backends other than DuckDB); above
+it the solve is not attempted (`dbreg_fe_unsolved`, so `"auto"` falls
+back to alternating projections).}
 }
 \description{
 Same contract as the alternating projections branch of

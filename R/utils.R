@@ -1071,10 +1071,18 @@ create_temp_table_as = function(conn, table_name, select_sql, backend) {
     sql = paste0(sql, ") AS __subq")
     dbExecute(conn, sql)
   } else if (backend == "spark") {
-    # Spark/Databricks: CREATE OR REPLACE TEMPORARY TABLE ... (session temp
-    # tables can linger across scopes, so replace rather than fail)
-    sql = glue("CREATE OR REPLACE TEMPORARY TABLE {table_name} AS {select_sql}")
-    dbExecute(conn, sql)
+    # Spark/Databricks: no CREATE TEMPORARY TABLE ... AS. A temporary view is
+    # lazy, so it would be recomputed by every query that reads it: cache it
+    # (CACHE TABLE is eager and spills to disk). By default a view stores its
+    # SQL text, so it breaks when a view it reads from is dropped (as the
+    # alternating projections do); store the analyzed plan instead, for this
+    # statement only. Replace rather than fail, since session temp views can
+    # linger across scopes.
+    plan_conf = "spark.sql.legacy.storeAnalyzedPlanForView"
+    tryCatch(dbExecute(conn, glue("SET {plan_conf} = true")), error = function(e) NULL)
+    on.exit(tryCatch(dbExecute(conn, glue("RESET {plan_conf}")), error = function(e) NULL), add = TRUE)
+    dbExecute(conn, glue("CREATE OR REPLACE TEMPORARY VIEW {table_name} AS {select_sql}"))
+    dbExecute(conn, glue("CACHE TABLE {table_name}"))
   } else {
     # Standard SQL: CREATE TEMPORARY TABLE name AS SELECT ...
     sql = glue("CREATE TEMPORARY TABLE {table_name} AS {select_sql}")
@@ -1094,7 +1102,9 @@ drop_table_if_exists = function(conn, table_name, backend) {
   if (backend == "sqlserver") {
     sql = glue("IF OBJECT_ID('tempdb..{table_name}') IS NOT NULL DROP TABLE {table_name}")
   } else if (backend == "spark") {
-    sql = glue("DROP TEMPORARY TABLE IF EXISTS {table_name}")
+    # (temp views, cached by create_temp_table_as())
+    tryCatch(dbExecute(conn, glue("UNCACHE TABLE IF EXISTS {table_name}")), error = function(e) NULL)
+    sql = glue("DROP VIEW IF EXISTS {table_name}")
   } else {
     sql = glue("DROP TABLE IF EXISTS {table_name}")
   }

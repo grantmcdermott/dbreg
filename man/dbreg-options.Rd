@@ -37,14 +37,25 @@ solver is typically 50-100x faster and alternating projections may not
 converge at all. Since the potential loss is small and the potential gain
 is large, the direct solver is the default.
 \itemize{
-\item \code{dbreg.ap_solver}: \code{"auto"} (default) uses the direct solver on DuckDB
-and alternating projections elsewhere, or when the direct solver fails.
-\code{"moments"} uses the direct solver on any backend (an error if it
-fails). \code{"iterative"} always uses alternating projections.
+\item \code{dbreg.ap_solver}: \code{"auto"} (default) uses the direct solver on every
+backend, and alternating projections when it fails. It is tested on
+DuckDB and Spark; on other backends, an error in the direct solver
+(e.g. an unsupported SQL feature) falls back to alternating projections
+with a warning asking you to report it. \code{"moments"} uses the direct
+solver without the cap below (an error if it fails). \code{"iterative"}
+always uses alternating projections.
 The reduced system is solved by Jacobi-preconditioned conjugate
 gradients, applied without forming it until the work spent reaches the
 cost of forming it (at most twice the cost of the better choice), with a
 sparse Cholesky preconditioner as a last resort.
+\item \code{dbreg.fe_max_crosstab}: Largest number of crosstab rows that \code{"auto"}
+reads into R from a backend other than DuckDB, where they travel over
+the network; above it, \code{"auto"} falls back to alternating projections.
+The crosstabs have one row per distinct pair of levels of the largest FE
+and another FE (three numbers), so in a panel they can approach the
+number of data rows times the number of other FE. Default \code{1e7}. This is
+higher than \code{compress_nmax} because the rows are narrow and the
+fallback is costlier. Raise it on a fast connection to a large machine.
 \item \code{dbreg.fe_tol}: Relative residual at which the reduced system is solved.
 Default \code{1e-12}.
 \item \code{dbreg.fe_max_iter}: Maximum conjugate gradient iterations. Default
