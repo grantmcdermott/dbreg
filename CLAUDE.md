@@ -169,11 +169,17 @@ aws s3 cp s3://arrow-datasets/nyc-taxi/year=2012 nyc-taxi/year=2012 --recursive 
 ### Makefile Commands
 ```bash
 make test        # Run tinytest::test_all()
+make testall     # Also the NYC taxi tests (DBREG_TEST_NYC=TRUE)
 make check       # Full R CMD check (--no-manual)
 make document    # Regenerate man pages (devtools::document)
 make install     # Install package locally
 make website     # Build docs website (altdoc::render_docs)
+make test-backends                                      # Cross-backend tests in containers (all backends)
+DBREG_TEST_BACKENDS=postgres,mysql make test-backends   # A subset
+make backends-up / make backends-down                   # Start/stop the database containers (ports on localhost)
 ```
+
+`make test-backends` uses `docker` if it is installed and `finch` otherwise (Finch is the container CLI available on this macOS machine; there is no Docker Desktop). Force one with `RUNTIME=finch` or `RUNTIME=docker`. Under Finch the Makefile works around three gaps: no `compose up --wait` (so `backend_connect()` in `inst/tinytest/backends.R` retries for up to `DBREG_BACKEND_WAIT` seconds, default 180), no way to run `compose run` without a TTY, and host environment variables not reaching compose (so the R image is run directly with `DBREG_TEST_BACKENDS` passed in). Databricks credentials are not passed to the Finch container: run `DBREG_TEST_BACKENDS=databricks` from host R instead. If neither CLI is available, say so rather than skipping backend tests silently.
 
 ### Documentation
 - Man pages: roxygen2 (`devtools::document()`)
@@ -182,7 +188,9 @@ make website     # Build docs website (altdoc::render_docs)
 
 ## Contributing
 
-- All code should be contributed via pull requests — don't push directly to main.
+- All code should be contributed via pull requests — never push directly to main, including docs and other small changes.
+- Create branches without tracking main: `git switch -c <name> --no-track origin/main`, then push with `git push -u origin <name>`. A branch created from `origin/main` without `--no-track` gets `origin/main` as its upstream, and a plain `git push` then goes straight to main. Before handing a branch over for pushing, check `git rev-parse --abbrev-ref @{u}`: it should be unset or `origin/<name>`, never `origin/main`.
+- Run `make test-backends` for any change to SQL generation or `R/sql_dialect.R`, rather than relying on DuckDB alone (see Makefile Commands above for Docker vs Finch). The containers cover MySQL, MariaDB, Postgres, SQLite and open-source Spark locally; the SQL Server image is x86_64 only, so it may not run on Apple Silicon. Databricks needs a workspace (`docker/README.md`).
 - PRs automatically trigger CI (`R CMD check` on Ubuntu, macOS, and Windows). Ensure CI passes before merging.
 - Use of automatic GitHub code reviewers (e.g., tagging `@copilot`) is encouraged but not required.
 
