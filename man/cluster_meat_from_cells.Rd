@@ -23,7 +23,7 @@ cluster_meat_from_cells(
 
 \item{y_cell}{Optional cell-level outcome column. Use when the outcome is
 itself constant within cells (e.g. a first-stage outcome in compressed
-IV), in which case `cells$sum_wy_gc` is not needed.}
+IV), in which case `cells$dbreg_sum_wy_gc` is not needed.}
 }
 \description{
 Cluster meat from cluster-by-cell statistics

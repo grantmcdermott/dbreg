@@ -86,7 +86,9 @@
 #'   SQL query should be returned (i.e., no computation will be performed).
 #'   Default is `FALSE`.
 #' @param data_only Logical indicating whether only the compressed dataset
-#'   should be returned (i.e., no regression is run). Default is `FALSE`.
+#'   should be returned (i.e., no regression is run). Default is `FALSE`. With
+#'   `strategy = "compress"`, the summary columns (`dbreg_n`, `dbreg_sum_w`,
+#'   `dbreg_sum_wy`, ...) follow the grouping columns.
 #' @param drop_missings Logical indicating whether incomplete cases (i.e., rows
 #'   where any of the dependent, independent or FE variables are
 #'   missing) should be dropped. The default is `TRUE`, according with standard
@@ -622,7 +624,9 @@ sql_weighted_mean = function(expr, weights_expr, alias, conn) {
 # Aliases use variable indices (sum_w{i}, sum_w{i}_y, sum_w{i}_{j} for i <= j)
 # and are read back into a matrix by cross_moments(). Set intercept = FALSE to
 # skip the linear sums (e.g., for demeaned data). `count` counts rows when
-# unweighted: pass dialect_count(conn), COUNT_BIG on SQL Server.
+# unweighted: pass dialect_count(conn), COUNT_BIG on SQL Server. `prefix` is
+# prepended to every alias: queries that also return user columns (compress)
+# pass "dbreg_", which user columns can't start with (see safe_identifiers()).
 build_weighted_moment_terms = function(
   y_sql,
   x_sql = character(0),
@@ -630,40 +634,41 @@ build_weighted_moment_terms = function(
   intercept = TRUE,
   prefix_terms = NULL,
   include_w_sq = FALSE,
-  w_sq_alias_base = "sum_w2",
-  count = "COUNT(*)"
+  count = "COUNT(*)",
+  prefix = ""
 ) {
+  alias = function(x) paste0(prefix, x)
   weights_sq_expr = if (is.null(weights_expr)) NULL else glue("({weights_expr}) * ({weights_expr})")
   moment_terms = c(
     prefix_terms,
-    if (is.null(weights_expr)) glue("{count} AS sum_w") else glue("SUM({weights_expr}) AS sum_w"),
-    sql_weighted_sum(y_sql, weights_expr, "sum_wy"),
-    sql_weighted_sum(glue("({y_sql}) * ({y_sql})"), weights_expr, "sum_wy_sq")
+    if (is.null(weights_expr)) glue("{count} AS {alias('sum_w')}") else glue("SUM({weights_expr}) AS {alias('sum_w')}"),
+    sql_weighted_sum(y_sql, weights_expr, alias("sum_wy")),
+    sql_weighted_sum(glue("({y_sql}) * ({y_sql})"), weights_expr, alias("sum_wy_sq"))
   )
 
   if (isTRUE(include_w_sq)) {
     moment_terms = c(
       moment_terms,
       if (is.null(weights_sq_expr)) {
-        glue("{count} AS {w_sq_alias_base}")
+        glue("{count} AS {alias('sum_w2')}")
       } else {
-        glue("SUM({weights_sq_expr}) AS {w_sq_alias_base}")
+        glue("SUM({weights_sq_expr}) AS {alias('sum_w2')}")
       },
-      sql_weighted_sum(y_sql, weights_sq_expr, paste0(w_sq_alias_base, "y")),
-      sql_weighted_sum(glue("({y_sql}) * ({y_sql})"), weights_sq_expr, paste0(w_sq_alias_base, "y_sq"))
+      sql_weighted_sum(y_sql, weights_sq_expr, alias("sum_w2y")),
+      sql_weighted_sum(glue("({y_sql}) * ({y_sql})"), weights_sq_expr, alias("sum_w2y_sq"))
     )
   }
 
   for (i in seq_along(x_sql)) {
     moment_terms = c(
       moment_terms,
-      if (intercept) sql_weighted_sum(x_sql[i], weights_expr, sprintf("sum_w%d", i)),
-      sql_weighted_sum(glue("({x_sql[i]}) * ({y_sql})"), weights_expr, sprintf("sum_w%d_y", i))
+      if (intercept) sql_weighted_sum(x_sql[i], weights_expr, alias(sprintf("sum_w%d", i))),
+      sql_weighted_sum(glue("({x_sql[i]}) * ({y_sql})"), weights_expr, alias(sprintf("sum_w%d_y", i)))
     )
     for (j in seq_len(i)) {
       moment_terms = c(
         moment_terms,
-        sql_weighted_sum(glue("({x_sql[j]}) * ({x_sql[i]})"), weights_expr, sprintf("sum_w%d_%d", j, i))
+        sql_weighted_sum(glue("({x_sql[j]}) * ({x_sql[i]})"), weights_expr, alias(sprintf("sum_w%d_%d", j, i)))
       )
     }
   }
