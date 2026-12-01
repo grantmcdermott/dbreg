@@ -210,7 +210,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   register_factor_display(inputs, sql_design[["factor_levels"]], sql_design[["level_aliases"]], sql_design[["i_columns"]])
   vars = c(if (!length(fe) && intercept) "(Intercept)", x_names)
 
-  range_y = dbGetQuery(conn, glue("SELECT MIN({yvar}) AS lo, MAX({yvar}) AS hi {from_statement}"))
+  range_y = db_query(conn, glue("SELECT MIN({yvar}) AS lo, MAX({yvar}) AS hi {from_statement}"))
   if (range_y[["lo"]] < 0 || (fsql[["binomial"]] && range_y[["hi"]] > 1)) {
     stop(
       if (fsql[["binomial"]]) "The outcome must be between 0 and 1 for binomial families." else "The outcome must be non-negative for Poisson families.",
@@ -252,7 +252,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   step[["weights"]] = "dbreg_w"
   working_from = function(lp) glm_working_from(from_statement, fsql, lp, yvar, pw, offset)
   deviance_of = function(lp) {
-    dbGetQuery(conn, paste0("SELECT SUM(", pw, " * (", glm_fill(fsql[["dev"]], y = yvar, mu = "dbreg_mu"), ")) AS dev ", working_from(lp)))[["dev"]]
+    db_query(conn, paste0("SELECT SUM(", pw, " * (", glm_fill(fsql[["dev"]], y = yvar, mu = "dbreg_mu"), ")) AS dev ", working_from(lp)))[["dev"]]
   }
   # The state halfway between two states (step halving)
   halfway = function(old, new) {
@@ -286,7 +286,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     # (the previous state's tables are read by the new frame's base table only)
     if (!is.null(prev)) prev[["cleanup"]]()
     moments_sql = frame_moments_sql(frame, "dbreg_z", x_names, conn)
-    moments_df = dbGetQuery(conn, moments_sql)
+    moments_df = db_query(conn, moments_sql)
     S = cross_moments(moments_df, x_names, "dbreg_z", intercept = frame[["intercept"]])
     fit = fit_ols(S, "dbreg_z", vars, drop_collinear = TRUE)
     b = setNames(numeric(length(vars)), vars)
