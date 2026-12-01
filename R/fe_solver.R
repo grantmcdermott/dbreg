@@ -38,8 +38,12 @@
 # dearer when they meet many different ones (products sold in most stores:
 # N1' D1^-1 N1 is then nearly dense). Which is cheaper depends on the number
 # of iterations, unknown in advance, so the choice is that of the rent-or-buy
-# problem: S is formed once the operations spent without it reach the cost
-# of forming it, which costs at most twice the better choice in hindsight.
+# problem: S is formed once the time spent without it reaches the cost of
+# forming it, which costs at most twice the better choice in hindsight. Time
+# is counted in operations, with those of forming S (a sparse product
+# through Matrix, with its allocations) weighted 20 times those of a product
+# without S: measured on several shapes of N1, an operation of forming S
+# took 9 to 36 times as long.
 # The iterations go on unchanged after the switch (the operator is the
 # same). The preconditioner is the diagonal of S (Jacobi); a sparse Cholesky
 # factor of S plus a small ridge is the last resort before falling back to
@@ -304,9 +308,10 @@ fe_solve_reduced = function(N1, n1, O, d, diagS, keep, r, scale = sqrt(colSums(r
   N1 = N1[, keep, drop = FALSE]
   O = O[keep, keep, drop = FALSE]
   dk = d[keep]
-  # operation counts per product without S, and to form S
+  # costs of a product without S and of forming S, in operations of the
+  # former (an operation of forming S is ~20 times slower; see the header)
   cost_apply = (2 * Matrix::nnzero(N1) + 2 * Matrix::nnzero(O) + length(keep)) * ncol(r)
-  cost_form = sum(as.numeric(Matrix::rowSums(N1 != 0))^2)
+  cost_form = 20 * sum(as.numeric(Matrix::rowSums(N1 != 0))^2)
   # state shared by form() and apply_s(): S, whether its products are used,
   # whether forming it was tried, and the work spent without it
   st = new.env()
