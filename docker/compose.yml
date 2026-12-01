@@ -1,0 +1,61 @@
+# Database backends for dbreg's cross-backend tests. See docker/README.md.
+#   docker compose -f docker/compose.yml run --rm --build r
+name: dbreg-backends
+
+x-db: &db
+  restart: "no"
+
+services:
+  postgres:
+    <<: *db
+    image: postgres:17
+    environment: {POSTGRES_USER: dbreg, POSTGRES_PASSWORD: dbreg, POSTGRES_DB: dbreg}
+    ports: ["5432:5432"]
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "dbreg"], interval: 2s, retries: 30}
+
+  mysql:
+    <<: *db
+    image: mysql:8.4
+    environment: {MYSQL_ROOT_PASSWORD: dbreg, MYSQL_DATABASE: dbreg, MYSQL_USER: dbreg, MYSQL_PASSWORD: dbreg}
+    ports: ["3306:3306"]
+    healthcheck: {test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-udbreg", "-pdbreg"], interval: 2s, retries: 60}
+
+  mariadb:
+    <<: *db
+    image: mariadb:11
+    environment: {MARIADB_ROOT_PASSWORD: dbreg, MARIADB_DATABASE: dbreg, MARIADB_USER: dbreg, MARIADB_PASSWORD: dbreg}
+    ports: ["3307:3306"]
+    healthcheck: {test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"], interval: 2s, retries: 60}
+
+  sqlserver:
+    <<: *db
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment: {ACCEPT_EULA: "Y", MSSQL_SA_PASSWORD: "Dbreg_pass1", MSSQL_PID: Developer}
+    ports: ["1433:1433"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Dbreg_pass1 -Q 'SELECT 1' || exit 1"]
+      interval: 3s
+      retries: 60
+
+  # Open-source Spark Thrift server: the closest local stand-in for Databricks
+  spark:
+    <<: *db
+    image: apache/spark:4.0.1
+    user: root
+    environment: {SPARK_NO_DAEMONIZE: "true"}
+    command: ["/opt/spark/sbin/start-thriftserver.sh", "--master", "local[*]",
+              "--hiveconf", "hive.server2.thrift.port=10000"]
+    ports: ["10000:10000"]
+    healthcheck: {test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/10000' || exit 1"], interval: 3s, retries: 60, start_period: 10s}
+
+  r:
+    build: {context: ., dockerfile: Dockerfile}
+    volumes: ["..:/dbreg"]
+    environment:
+      DBREG_TEST_BACKENDS: ${DBREG_TEST_BACKENDS:-duckdb,sqlite,postgres,mysql,mariadb,sqlserver,spark}
+    depends_on:
+      postgres: {condition: service_healthy}
+      mysql: {condition: service_healthy}
+      mariadb: {condition: service_healthy}
+      sqlserver: {condition: service_healthy}
+      spark: {condition: service_healthy}

@@ -1,0 +1,149 @@
+# Cross-backend tests: the same models on every backend in DBREG_TEST_BACKENDS
+# (comma-separated, or "all"), checked against fixest. Start the databases
+# with docker/compose.yml; see docker/README.md.
+
+if (!nzchar(Sys.getenv("DBREG_TEST_BACKENDS"))) {
+  exit_file("Set DBREG_TEST_BACKENDS to run cross-backend tests")
+}
+if (!requireNamespace("fixest", quietly = TRUE)) exit_file("fixest not installed")
+library(dbreg)
+library(fixest)
+source("backends.R")
+
+tol = 1e-6
+tol_ap = 1e-5 # alternating projections stop at their own tolerance
+
+# Fixture: lower-case names (Postgres folds case), integer and string FE,
+# unbalanced FE so 2-way demeaning needs alternating projections
+set.seed(20261130)
+n = 2000L
+dat = data.frame(
+  fe1 = sample.int(30L, n, TRUE),
+  fe2 = sample.int(12L, n, TRUE),
+  grp = sample(c("a", "b", "c", "d"), n, TRUE),
+  d1 = sample.int(5L, n, TRUE),
+  d2 = sample(0:1, n, TRUE),
+  x1 = rnorm(n),
+  x2 = rnorm(n),
+  w = runif(n, 0.5, 2)
+)
+dat$cl = sample.int(15L, n, TRUE)
+dat$z = dat$x1 + rnorm(n)
+dat$d = 0.5 * dat$z + rnorm(n)
+dat$y = 1 + 0.7 * dat$x1 - 0.3 * dat$x2 + 0.4 * dat$d + 0.2 * dat$d1 + sin(dat$fe1) + dat$fe2 / 10 + rnorm(n)
+dat$cnt = rpois(n, exp(0.3 + 0.4 * dat$x1 + dat$fe2 / 20))
+
+fx = function(...) suppressMessages(feols(..., data = dat, fixef.rm = "none"))
+
+# Each case: a dbreg call on (conn, table) and the fixest reference
+cases = list(
+  list(label = "moments iid",
+       db = function(conn) dbreg(y ~ x1 + x2, conn = conn, table = "dat", strategy = "moments"),
+       ref = fx(y ~ x1 + x2, vcov = "iid")),
+  list(label = "moments hc1",
+       db = function(conn) dbreg(y ~ x1 + x2, conn = conn, table = "dat", strategy = "moments", vcov = "hc1"),
+       ref = fx(y ~ x1 + x2, vcov = "hc1")),
+  list(label = "moments cluster, weights",
+       db = function(conn) dbreg(y ~ x1 + x2, conn = conn, table = "dat", strategy = "moments", vcov = ~cl, weights = "w"),
+       ref = fx(y ~ x1 + x2, vcov = ~cl, weights = ~w)),
+  list(label = "compress",
+       db = function(conn) dbreg(y ~ d1 + d2, conn = conn, table = "dat", strategy = "compress", vcov = "hc1"),
+       ref = fx(y ~ d1 + d2, vcov = "hc1")),
+  list(label = "compress, string factor",
+       db = function(conn) dbreg(y ~ d2 + grp, conn = conn, table = "dat", strategy = "compress"),
+       ref = fx(y ~ d2 + grp, vcov = "iid")),
+  list(label = "demean 1 FE",
+       db = function(conn) dbreg(y ~ x1 + x2 | fe1, conn = conn, table = "dat", strategy = "demean", vcov = ~cl),
+       ref = fx(y ~ x1 + x2 | fe1, vcov = ~cl)),
+  list(label = "demean 2 FE (AP)",
+       db = function(conn) dbreg(y ~ x1 + x2 | fe1 + fe2, conn = conn, table = "dat", strategy = "demean"),
+       ref = fx(y ~ x1 + x2 | fe1 + fe2, vcov = "iid"), tol = tol_ap),
+  list(label = "demean 2 FE (AP), weights",
+       db = function(conn) dbreg(y ~ x1 + x2 | fe1 + grp, conn = conn, table = "dat", strategy = "demean", weights = "w"),
+       ref = fx(y ~ x1 + x2 | fe1 + grp, vcov = "iid", weights = ~w), tol = tol_ap),
+  list(label = "compress with FE",
+       db = function(conn) dbreg(y ~ d1 | fe2, conn = conn, table = "dat", strategy = "compress"),
+       ref = fx(y ~ d1 | fe2, vcov = "iid")),
+  list(label = "iv moments",
+       db = function(conn) dbivreg(y ~ x1 | d ~ z, conn = conn, table = "dat", strategy = "moments", vcov = "hc1"),
+       ref = fx(y ~ x1 | d ~ z, vcov = "hc1")),
+  list(label = "iv demean 1 FE",
+       db = function(conn) dbivreg(y ~ x1 | fe1 | d ~ z, conn = conn, table = "dat", strategy = "demean"),
+       ref = fx(y ~ x1 | fe1 | d ~ z, vcov = "iid"))
+)
+
+# GLMs, where this version of dbreg has them
+if ("family" %in% names(formals(dbreg))) {
+  cases = c(cases, list(
+    list(label = "poisson",
+         db = function(conn) dbreg(cnt ~ x1, conn = conn, table = "dat", family = poisson),
+         ref = suppressMessages(fepois(cnt ~ x1, data = dat, vcov = "iid"))),
+    list(label = "poisson 1 FE",
+         db = function(conn) dbreg(cnt ~ x1 | fe2, conn = conn, table = "dat", family = poisson, vcov = ~cl),
+         ref = suppressMessages(fepois(cnt ~ x1 | fe2, data = dat, vcov = ~cl, fixef.rm = "none")), tol = tol_ap)
+  ))
+}
+
+for (backend in backends_requested()) {
+  conn = tryCatch(backend_connect(backend), error = function(e) e)
+  if (inherits(conn, "error")) {
+    expect_true(FALSE, info = paste0("[", backend, "] connect: ", conditionMessage(conn)))
+    next
+  }
+  setup = tryCatch(backend_write(conn, "dat", dat), error = function(e) e)
+  if (inherits(setup, "error")) {
+    expect_true(FALSE, info = paste0("[", backend, "] write fixture: ", conditionMessage(setup)))
+    DBI::dbDisconnect(conn)
+    next
+  }
+  expect_equal(dbreg:::detect_backend(conn)[["name"]], sub("mariadb", "mysql", backend),
+               info = paste0("[", backend, "] detect_backend"))
+
+  for (case in cases) {
+    info = paste0("[", backend, "] ", case[["label"]])
+    if (nzchar(Sys.getenv("DBREG_TEST_TRACE"))) message(info)
+    fit = tryCatch(suppressMessages(case[["db"]](conn)), error = function(e) e)
+    if (inherits(fit, "error")) {
+      expect_true(FALSE, info = paste0(info, ": ", conditionMessage(fit)))
+      next
+    }
+    ctol = if (is.null(case[["tol"]])) tol else case[["tol"]]
+    ref = case[["ref"]]
+    # Compare on fixest's coefficients (dbreg may also report FE as dummies)
+    b_ref = coef(ref)
+    names(b_ref) = sub("^fit_", "", names(b_ref))
+    nm = names(b_ref)
+    V = as.matrix(vcov(fit))
+    expect_equal(unname(coef(fit)[nm]), unname(b_ref), tolerance = ctol, info = paste(info, "(coef)"))
+    expect_equal(unname(sqrt(diag(V)[nm])), as.vector(se(ref)), tolerance = ctol, info = paste(info, "(se)"))
+    expect_equal(as.numeric(fit[["nobs_orig"]]), as.numeric(nobs(ref)), info = paste(info, "(nobs)"))
+  }
+
+  # dbbinsreg: same bins and fits as on DuckDB
+  if (backend != "duckdb") {
+    duck = DBI::dbConnect(duckdb::duckdb())
+    DBI::dbWriteTable(duck, "dat", dat)
+    brk = c(floor(min(dat$x1)), -1, -0.3, 0.3, 1, ceiling(max(dat$x1))) # fixed: quantiles are sampled
+    # SQLite hangs on points of degree > 0 with a continuous x ("too many
+    # columns in result set"), so it checks only the binned means
+    pts_list = if (backend == "sqlite") list(c(0, 0)) else list(c(0, 0), c(1, 0))
+    for (pts in pts_list) {
+      info = paste0("[", backend, "] dbbinsreg points = ", deparse(pts))
+      if (nzchar(Sys.getenv("DBREG_TEST_TRACE"))) message(info)
+      a = tryCatch(dbbinsreg(y ~ x1, conn = conn, table = "dat", binspos = brk, points = pts, plot = FALSE)[["points"]],
+                   error = function(e) e)
+      if (inherits(a, "error")) {
+        expect_true(FALSE, info = paste0(info, ": ", conditionMessage(a)))
+        next
+      }
+      b = dbbinsreg(y ~ x1, conn = duck, table = "dat", binspos = brk, points = pts, plot = FALSE)[["points"]]
+      expect_equal(a[["fit"]], b[["fit"]], tolerance = 1e-6, info = info)
+    }
+    DBI::dbDisconnect(duck)
+  }
+
+  leftover = grep("dbreg", DBI::dbListTables(conn), value = TRUE)
+  expect_equal(length(leftover), 0L, info = paste0("[", backend, "] temp tables dropped: ", toString(leftover)))
+  try(DBI::dbRemoveTable(conn, "dat"), silent = TRUE)
+  DBI::dbDisconnect(conn)
+}
