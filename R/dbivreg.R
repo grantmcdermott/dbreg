@@ -484,7 +484,7 @@ execute_iv_compress_strategy = function(inputs) {
 
   # Cell-level design over the union of X and Z, and the cross moments
   # U'WU, U'Wy, y'Wy (exact, since U is constant within cells)
-  design = integer64_to_double(dat[, union_names, drop = FALSE], union_names)
+  design = prepare_model_data(dat[, union_names, drop = FALSE], union_names)
   U = as.matrix(design)
   if (intercept) {
     U = cbind("(Intercept)" = 1, U)

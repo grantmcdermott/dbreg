@@ -842,9 +842,20 @@ db_query = function(conn, sql, keys = character()) {
   integer64_to_double(res, setdiff(names(res), keys))
 }
 
+# Build the R data used by model matrices and numeric calculations. Cell and
+# cluster matching can still use the exact columns in the query result.
+prepare_model_data = function(data, numeric_vars, fe = character()) {
+  for (f in fe) {
+    x = data[[f]]
+    # Explicit numeric ordering also keeps negative BIGINT levels in order.
+    data[[f]] = if (inherits(x, "integer64")) factor(x, levels = sort(unique(x))) else factor(x)
+  }
+  integer64_to_double(data, setdiff(numeric_vars, fe))
+}
+
 integer64_to_double = function(data, cols) {
   convert = names(data) %in% cols & vapply(data, inherits, logical(1), "integer64")
-  data[convert] = lapply(data[convert], as.numeric)
+  for (i in which(convert)) data[[i]] = as.numeric(data[[i]])
   data
 }
 

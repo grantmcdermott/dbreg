@@ -488,28 +488,22 @@ execute_compress_strategy = function(inputs) {
     ))
   }
 
-  if (length(fe)) {
-    for (f in fe) {
-      compressed_dat[[f]] = factor(compressed_dat[[f]])
-    }
-  }
   if (data_only) {
     compressed_dat[["dbreg_cell"]] = NULL
-    return(compressed_dat)
+    return(prepare_model_data(compressed_dat, character(), fe))
   }
 
-  # Build design matrix
-  # Use expanded column names if interactions were present
   design_vars = if (isTRUE(has_interactions)) xvar_names else xvars
+  model_data = prepare_model_data(compressed_dat, design_vars, fe)
   # Factor dummies (incl. FE) built in R are named after their (safe) variable
   # and level; register display names for them
   is_cat = vapply(c(design_vars, fe), function(v) {
-    v %in% names(compressed_dat) && (is.factor(compressed_dat[[v]]) || is.character(compressed_dat[[v]]))
+    v %in% names(model_data) && (is.factor(model_data[[v]]) || is.character(model_data[[v]]))
   }, logical(1))
-  register_factor_display(inputs, lapply(setNames(nm = c(design_vars, fe)[is_cat]), function(v) unique(compressed_dat[[v]])))
+  register_factor_display(inputs, lapply(setNames(nm = c(design_vars, fe)[is_cat]), function(v) unique(model_data[[v]])))
   X = sparse.model.matrix(
     reformulate(c(design_vars, fe), intercept = intercept),
-    integer64_to_double(compressed_dat, setdiff(design_vars, fe))
+    model_data
   )
   if (ncol(X) == 0) {
     stop("Design matrix has zero columns.")
@@ -612,7 +606,7 @@ execute_compress_strategy = function(inputs) {
   return(
     list(
       coeftable = coeftable,
-      data = compressed_dat,
+      data = model_data,
       vcov = vcov_mat,
       fml = fml,
       yvar = yvar,
