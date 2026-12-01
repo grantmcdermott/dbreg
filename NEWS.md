@@ -54,6 +54,10 @@ Bug fixes
 - When breaks come from a sample (large data, or `randcut < 1`), the outer
   breaks are the true minimum and maximum of `x`, so no rows fall outside the
   bins.
+- Alternating projections and constrained `dbbinsreg()` (`smooth > 0`) now
+  run on open-source Spark and Databricks clusters, which have no `CREATE
+  TEMPORARY TABLE ... AS`: intermediate results are cached temporary views
+  there, and session temporary tables on Databricks SQL warehouses. (#89)
 
 New features
 

@@ -195,16 +195,13 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
       "JOIN ", lk[a], " ka ON r.", fe[others[a]], " = ka.dbreg_key JOIN ", lk[b], " kb ON r.", fe[others[b]], " = kb.dbreg_key ",
       "WHERE r.dbreg_fes_w > 0 GROUP BY ka.idx, kb.idx"
     )
-    # (counted only when the product of the level counts could exceed the cap)
-    if (is.finite(max_collect)) {
-      n_pair = G[others[a]] * G[others[b]]
-      if (n_collect + n_pair > max_collect) {
-        n_pair = as.numeric(q(paste0("SELECT COUNT(*) AS n FROM (", pair_sql, ") t"))[["n"]])
-      }
-      n_collect = n_collect + n_pair
-      collect_cap(n_collect)
+    # (counted first only when the product of the level counts, a bound on its
+    # rows, could exceed the cap; the rows read are what count against it)
+    if (is.finite(max_collect) && n_collect + G[others[a]] * G[others[b]] > max_collect) {
+      collect_cap(n_collect + as.numeric(q(paste0("SELECT COUNT(*) AS n FROM (", pair_sql, ") t"))[["n"]]))
     }
     x = num(q(pair_sql))
+    n_collect = n_collect + nrow(x)
     O = O + Matrix::sparseMatrix(i = x[["i"]], j = x[["j"]], x = x[["n"]], dims = c(m, m))
   }
 
@@ -255,7 +252,10 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   # FE values: a2 uploaded, a1 = D1^-1 (s - N1 a2) in the database
   gt = tmp("g")
   gn = sprintf("g%d", j)
-  dbWriteTable(conn, gt, stats::setNames(data.frame(seq_len(m), sol[["x"]]), c("idx", gn)), temporary = TRUE)
+  dialect_write_temp_table(backend, conn, gt, stats::setNames(data.frame(seq_len(m), sol[["x"]]), c("idx", gn)))
+  if (!fe_values_stored(conn, gt, m)) {
+    fe_unsolved("the database did not store the solved FE values as sent (a driver that miswrites rows)")
+  }
   vals = tmp(sprintf("v%d", big))
   dialect_create_temp_table(backend, conn, vals, paste0(
     "SELECT l.dbreg_key, ",
@@ -297,6 +297,18 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     ap_tol = 0, # (no AP: only rounding noise left, see absorbed_regressors())
     cleanup = cleanup
   )
+}
+
+# Whether the uploaded FE values hold idx = 1, ..., m once each. Every later
+# join is on idx, so a driver that stores other rows than the ones sent (the
+# Databricks ODBC driver has, in batched inserts, without an error) would
+# drop and duplicate observations silently.
+fe_values_stored = function(conn, table, m) {
+  stored = dbGetQuery(conn, paste0(
+    "SELECT ", dialect_count(conn, alias = "n"), ", ", dialect_count(conn, "idx", distinct = TRUE, alias = "n_distinct"),
+    ", MIN(idx) AS lo, MAX(idx) AS hi FROM ", table
+  ))
+  isTRUE(all(vapply(stored, as.numeric, numeric(1)) == c(m, m, 1, m)))
 }
 
 # The direct solve can't be used here: build_demean_frame() falls back to AP

@@ -190,6 +190,34 @@ for (cap in c(100, 1000)) {
 frame = dbreg:::build_fe_solver_frame(cap_inputs, "x1", "x1", max_collect = 1e6)
 expect_true(is.function(frame[["cleanup"]]), info = "under the cap: solved")
 frame[["cleanup"]]()
+
+# The cap counts the rows read, not the product of the level counts: fb and
+# fc move together, so their crosstab has 12 rows where the product is 144
+set.seed(3)
+fb = sample.int(12, 300, TRUE)
+sparse = data.frame(fa = sample.int(15, 300, TRUE), fb = fb, fc = (fb %% 12L) + 1L, fd = sample.int(3, 300, TRUE), x1 = rnorm(300))
+sparse$y = sparse$x1 + rnorm(300)
+DBI::dbWriteTable(con, "sparse", sparse)
+fes = c("fa", "fb", "fc", "fd")
+n_read = sum(apply(utils::combn(fes, 2), 2, function(pair) nrow(unique(sparse[pair]))))
+cap_inputs[["fe"]] = fes
+cap_inputs[["from_statement"]] = "FROM sparse"
+for (cap in n_read + c(0, 100)) {
+  frame = dbreg:::build_fe_solver_frame(cap_inputs, "x1", "x1", max_collect = cap)
+  expect_true(is.function(frame[["cleanup"]]), info = paste("sparse crosstab under the cap: solved,", cap - n_read, "rows to spare"))
+  frame[["cleanup"]]()
+}
+expect_error(
+  dbreg:::build_fe_solver_frame(cap_inputs, "x1", "x1", max_collect = n_read - 1),
+  "dbreg.fe_max_crosstab", class = "dbreg_fe_unsolved", info = "sparse crosstab one row above the cap"
+)
+
+# The uploaded FE values: one row per idx = 1, ..., m
+DBI::dbExecute(con, "CREATE TEMPORARY TABLE g_sent AS SELECT * FROM (VALUES (1), (2), (3), (4)) t(idx)")
+DBI::dbExecute(con, "CREATE TEMPORARY TABLE g_repeated AS SELECT * FROM (VALUES (1), (1), (3), (3)) t(idx)")
+expect_true(dbreg:::fe_values_stored(con, "g_sent", 4), info = "stored as sent")
+expect_false(dbreg:::fe_values_stored(con, "g_repeated", 4), info = "repeated rows (the Databricks ODBC driver, batched inserts)")
+expect_false(dbreg:::fe_values_stored(con, "g_sent", 5), info = "missing rows")
 DBI::dbDisconnect(con, shutdown = TRUE)
 
 # An error on an untested backend: "auto" warns with a report and falls back
@@ -220,7 +248,22 @@ options(dbreg.ap_solver = "auto")
 expect_error(dbreg(y ~ x1 | fe1 + fe2 + fe3, data = dat, strategy = "demean"), "^syntax error",
              info = "tested backend: re-raised as is")
 swap("build_fe_solver_frame", old_frame)
+
+# A driver that stores other rows than the ones sent: caught before the rows
+# are joined to the data ("auto" falls back to AP, "moments" errors)
+old_write = swap("dialect_write_temp_table", function(backend, conn, name, data, ...) {
+  data[["idx"]][2L] = 1L
+  DBI::dbWriteTable(conn, name, data, temporary = TRUE)
+})
+expect_message(
+  fit <- dbreg(y ~ x1 | fe1 + fe2 + fe3, data = dat, strategy = "demean"),
+  "did not store the solved FE values", info = "miswritten upload: reported"
+)
+expect_equal(coef(fit), coef(ref), tolerance = 1e-6, info = "miswritten upload: AP fallback")
 options(dbreg.ap_solver = "moments")
+expect_error(dbreg(y ~ x1 | fe1 + fe2 + fe3, data = dat, strategy = "demean"), "did not store the solved FE values",
+             info = "miswritten upload, moments: error")
+swap("dialect_write_temp_table", old_write)
 
 # The reduced solve: a tiny two-way design, matrix-free and with S formed
 # (cost_form reached at once when there are few rows), against the full

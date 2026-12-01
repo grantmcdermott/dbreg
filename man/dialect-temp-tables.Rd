@@ -4,12 +4,15 @@
 \alias{dialect-temp-tables}
 \alias{dialect_temp_name}
 \alias{dialect_create_temp_table}
+\alias{dialect_write_temp_table}
 \alias{dialect_drop_table}
 \title{Temporary tables}
 \usage{
 dialect_temp_name(backend, name)
 
 dialect_create_temp_table(backend, conn, name, select_sql)
+
+dialect_write_temp_table(backend, conn, name, data, max_bytes = 4 * 1024^2)
 
 dialect_drop_table(backend, conn, name)
 }
@@ -21,13 +24,25 @@ dialect_drop_table(backend, conn, name)
 \item{conn}{Database connection.}
 
 \item{select_sql}{The `SELECT` statement (without `CREATE TABLE`).}
+
+\item{data}{Data frame of finite integer and double columns.}
+
+\item{max_bytes}{Approximate largest size of one SQL statement of literals;
+more rows are split over several statements.}
 }
 \description{
 - `dialect_temp_name()`: name for a temporary table (`#` prefix for SQL
   Server's local temp tables).
 - `dialect_create_temp_table()`: creates one from a `SELECT` (`SELECT ...
-  INTO` on SQL Server, a cached temporary view on Spark, `CREATE TEMPORARY
-  TABLE ... AS` elsewhere).
+  INTO` on SQL Server, `CREATE TEMPORARY TABLE ... AS` elsewhere). On Spark
+  it is a session temporary table where there are some
+  ([dialect_spark_temp_tables()]) and a cached temporary view otherwise.
+- `dialect_write_temp_table()`: creates one from an R data frame of
+  numbers: [DBI::dbWriteTable()], except on Spark, where the rows are
+  written as literals in the SQL. Through the Spark ODBC driver,
+  `dbWriteTable()` fails on open-source Spark (which rejects its `CREATE
+  TABLE` and its parameterised `INSERT`) and has stored other rows than the
+  ones sent, without an error, on Databricks.
 - `dialect_drop_table()`: drops one if it exists, ignoring errors.
 }
 \keyword{internal}
