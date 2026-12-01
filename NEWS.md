@@ -79,6 +79,11 @@ New features
   `y ~ x1 + x2 + f` with a 50-level factor `f` went from 9 s to 0.4 s, and
   `y ~ x1 * f` from 49 s to 0.2 s. HC1 standard errors use the same
   aggregation. See `dbreg.factor_moments_max` in `?dbreg-options`. (#92)
+- Clustered standard errors with the `"moments"` strategy and factor
+  regressors use the same factor cells: the residual-weighted sums are grouped
+  by cluster and cell, and each cluster's scores are summed from its cells
+  rather than from every row and dummy. On 5e6 rows with 1,000 clusters,
+  `y ~ x1 * f` (a 50-level `f`) went from 5.8 s to 0.5 s.
 - `strategy = "auto"` decides faster: without fixed effects, continuous
   regressors now go straight to `"moments"` without estimating the
   compression; on DuckDB the compression is estimated in one scan with an

@@ -63,8 +63,11 @@ execute_moments_strategy = function(inputs) {
   # Compute meat matrix if needed (HC1 or cluster)
   meat = if (!is.null(plan) && vcov_type_req == "hc1") {
     factor_meat_hc1(plan, fit, inputs)
-  } else {
-    fit_meat(fit, frame, yvar, inputs)
+  } else if (!is.null(plan) && vcov_type_req == "cluster") {
+    factor_meat_cluster(plan, fit, inputs)
+  }
+  if (is.null(meat)) {
+    meat = fit_meat(fit, frame, yvar, inputs)
   }
   
   vcov_mat = compute_vcov(

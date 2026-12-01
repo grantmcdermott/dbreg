@@ -37,19 +37,30 @@ options(dbreg.factor_moments_max = NULL)
 ## Against fixest ----
 
 for (fml in list(y ~ x1 + g, y ~ x1 * g + h, y ~ x2 + i(p, x1), y ~ x1 + i(p, tr, ref = 1))) {
-  for (v in c("iid", "hc1")) {
+  for (v in list("iid", "hc1", ~cl)) {
     m = dbreg(fml, data = d, strategy = "moments", vcov = v)
     fx = feols(fml, data = d, vcov = v)
-    expect_equal(unname(coef(m)), unname(coef(fx)), tolerance = tol, info = paste(deparse(fml), v, "coef"))
-    expect_equal(unname(sqrt(diag(vcov(m)))), unname(sqrt(diag(vcov(fx)))), tolerance = tol, info = paste(deparse(fml), v, "se"))
+    info = paste(deparse(fml), deparse(v))
+    expect_equal(unname(coef(m)), unname(coef(fx)), tolerance = tol, info = paste(info, "coef"))
+    expect_equal(unname(sqrt(diag(vcov(m)))), unname(sqrt(diag(vcov(fx)))), tolerance = tol, info = paste(info, "se"))
   }
 }
 
 # weighted
-m = dbreg(y ~ x1 * g, data = d, strategy = "moments", weights = "w", vcov = "hc1")
-fx = feols(y ~ x1 * g, data = d, weights = ~w, vcov = "hc1")
-expect_equal(unname(coef(m)), unname(coef(fx)), tolerance = tol)
-expect_equal(unname(sqrt(diag(vcov(m)))), unname(sqrt(diag(vcov(fx)))), tolerance = tol)
+for (v in list("hc1", ~cl)) {
+  m = dbreg(y ~ x1 * g, data = d, strategy = "moments", weights = "w", vcov = v)
+  fx = feols(y ~ x1 * g, data = d, weights = ~w, vcov = v)
+  expect_equal(unname(coef(m)), unname(coef(fx)), tolerance = tol)
+  expect_equal(unname(sqrt(diag(vcov(m)))), unname(sqrt(diag(vcov(fx)))), tolerance = tol, info = paste("weighted", deparse(v)))
+}
+
+# Clustered by cells: a cluster that is also a factor of the design, and one
+# that is a numeric regressor (the row-wise score pass is used then)
+for (cv in list(~g, ~x2)) {
+  m = dbreg(y ~ x2 + g + h, data = d, strategy = "moments", vcov = cv)
+  fx = feols(y ~ x2 + g + h, data = d, vcov = cv)
+  expect_equal(unname(sqrt(diag(vcov(m)))), unname(sqrt(diag(vcov(fx)))), tolerance = tol, info = paste("cluster", deparse(cv)))
+}
 
 #
 ## Against the row-wise path ----

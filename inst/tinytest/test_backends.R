@@ -188,6 +188,14 @@ cases = list(
   list(label = "moments cluster, weights",
        db = function(conn) dbreg(y ~ x1 + x2, conn = conn, table = "dat", strategy = "moments", vcov = ~cl, weights = "w"),
        ref = fx(y ~ x1 + x2, vcov = ~cl, weights = ~w)),
+  # Factor regressors: the moments and meats are aggregated by factor cells
+  # (no interactions: vcov() names them by alias, not as coef() does)
+  list(label = "moments factor cells, hc1",
+       db = function(conn) dbreg(y ~ x1 + x2 + grp, conn = conn, table = "dat", strategy = "moments", vcov = "hc1"),
+       ref = fx(y ~ x1 + x2 + grp, vcov = "hc1")),
+  list(label = "moments factor cells, cluster, weights",
+       db = function(conn) dbreg(y ~ x1 + x2 + grp, conn = conn, table = "dat", strategy = "moments", vcov = ~cl, weights = "w"),
+       ref = fx(y ~ x1 + x2 + grp, vcov = ~cl, weights = ~w)),
   list(label = "compress",
        db = function(conn) dbreg(y ~ d1 + d2, conn = conn, table = "dat", strategy = "compress", vcov = "hc1"),
        ref = fx(y ~ d1 + d2, vcov = "hc1")),
