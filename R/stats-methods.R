@@ -111,6 +111,8 @@ predict.dbreg = function(
   type = match.arg(type)
   strategy = object[["strategy"]] 
   family = object[["family"]]
+  # (demeaned OLS rebuilds the FE contribution from newdata; GLMs store it)
+  demean_ols = strategy == "demean" && is.null(family)
   if (!is.null(family) && interval != "none") {
     message("Intervals are not supported for GLMs. Returning point predictions.")
     interval = "none"
@@ -135,7 +137,7 @@ predict.dbreg = function(
 
   # Demean predictions recover the FE contribution via (double) demeaning,
   # which only covers one or two FE
-  if (strategy == "demean" && length(object[["fe"]]) > 2 && is.null(family)) {
+  if (demean_ols && length(object[["fe"]]) > 2) {
     stop(
       "predict() is not yet supported for demean models with more than two fixed effects.",
       call. = FALSE
@@ -207,7 +209,7 @@ predict.dbreg = function(
   mm = mm[, names(betas), drop = FALSE]
   off = if (!is.null(object[["offset"]])) newdata[[object[["offset"]]]] else 0
 
-  if (strategy == "demean" && is.null(family)) {
+  if (demean_ols) {
     # demean: sweep the FE out of the regressors (and recover the outcome's
     # group means, if available, to return level predictions)
     has_y = yvar %in% names(newdata)
@@ -224,7 +226,8 @@ predict.dbreg = function(
       mm = matrix(mm, nrow = 1)
     }
     if (has_y) {
-      y_group_mean = (newdata[[yvar]] - off) - sweep_fe(newdata[[yvar]] - off)
+      y = newdata[[yvar]] - off
+      y_group_mean = y - sweep_fe(y)
     } else {
       y_group_mean = 0
       message(sprintf(
@@ -236,7 +239,7 @@ predict.dbreg = function(
 
   # Generate predictions
   fit = as.vector(mm %*% betas) + off
-  if (strategy == "demean" && is.null(family)) {
+  if (demean_ols) {
     fit = fit + y_group_mean
   }
   if (!is.null(family)) {

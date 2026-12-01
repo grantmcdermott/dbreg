@@ -527,7 +527,7 @@ process_dbreg_inputs = function(inputs) {
   # it to the linear predictor: R/glm.R)
   if (!is.null(offset) && is.null(family)) {
     from_statement = glue("FROM (SELECT *, {yvar} - {offset} AS dbreg_y_offset {from_statement}) AS dbreg_offset")
-    name_map = c(name_map, dbreg_y_offset = unname(ifelse(yvar %in% names(name_map), name_map[yvar], yvar)))
+    name_map = c(name_map, dbreg_y_offset = restore_names(yvar, name_map))
     yvar = "dbreg_y_offset"
   }
 

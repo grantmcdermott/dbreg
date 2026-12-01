@@ -42,7 +42,7 @@ print.dbreg = function(x, fe = FALSE, ...) {
   n_clusters = attr(x[["vcov"]], "n_clusters")
   se_type = format_vcov_label(se_type, n_clusters)
   if (x[["strategy"]] == "compress") {
-    cat("Compressed", model, "estimation, Dep. Var.:", x[["yvar"]], "\n")
+    cat("Compressed OLS estimation, Dep. Var.:", x[["yvar"]], "\n")
     cat(
       "Observations.:",
       prettyNum(x[["nobs_orig"]], big.mark = ","),
