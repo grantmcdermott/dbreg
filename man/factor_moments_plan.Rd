@@ -5,6 +5,7 @@
 \alias{factor_moments_sql}
 \alias{factor_cross_moments}
 \alias{factor_meat_hc1}
+\alias{center_plan}
 \title{Cross-moments by factor cells}
 \usage{
 factor_moments_plan(sql_design, inputs)
@@ -18,6 +19,8 @@ factor_moments_sql(
 factor_cross_moments(plan, cells)
 
 factor_meat_hc1(plan, fit, inputs)
+
+center_plan(plan, cells, center, conn)
 }
 \arguments{
 \item{sql_design}{Result of \code{\link[=sql_model_matrix]{sql_model_matrix()}}.}
@@ -32,6 +35,8 @@ factor_meat_hc1(plan, fit, inputs)
 \code{\link[=db_query]{db_query()}} (no integer64 columns).}
 
 \item{fit}{Result of \code{\link[=fit_ols]{fit_ols()}}.}
+
+\item{center}{Named shifts of columns (see \code{\link[=center_moments]{center_moments()}}).}
 }
 \value{
 \code{factor_moments_plan()} returns \code{NULL} when the rows are not
@@ -42,6 +47,11 @@ that is both categorical and numeric (\code{i(f) + f}), or a table of cells
 that could exceed \code{getOption("dbreg.factor_moments_max", 5e7)} values
 (at most one cell per combination of levels or missing values, times
 the columns of the query; \code{0} turns the cells off).
+
+\code{center_plan()} returns the plan with those columns shifted, or
+\code{NULL} if the cells can't hold the shifts: only a column that is its
+numeric part (1 in every cell, e.g. the outcome or a numeric regressor)
+stays a cell value times a numeric part once shifted.
 }
 \description{
 \code{factor_moments_plan()} describes the columns of the moment matrix (the

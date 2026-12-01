@@ -10,8 +10,13 @@ compute_meat_cluster_compress(
   group_cols,
   compressed_dat,
   X,
-  yhat
+  yhat,
+  y_shift = 0
 )
+}
+\arguments{
+\item{y_shift}{Shift of the outcome that \code{yhat} fits (see
+\code{\link[=center_compressed_y]{center_compressed_y()}}).}
 }
 \description{
 For compress strategy, we need to query cluster-by-cell stats from the
