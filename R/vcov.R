@@ -114,7 +114,7 @@ compute_score_meat = function(
   if (!vcov_type %in% c("hc1", "cluster")) {
     return(NULL)
   }
-  as_double = function(x) sql_cast_double(x, conn)
+  as_double = function(x) dialect_cast_double(conn, x)
   resid = as_double(resid_sql)
   s_sql = c(if (score_intercept) "1", score_sql)
   s_names = c(if (score_intercept) "(Intercept)", score_names)
@@ -218,7 +218,7 @@ compute_meat_cluster_compress_sql = function(inputs, cells_from, group_cols, cel
   env2env(inputs, environment(), c("conn", "yvar", "cluster_var", "weights"))
   # Explicitly double: some backends read decimal literals as exact DECIMALs,
   # whose products can overflow
-  num = function(x) sql_cast_double(sprintf("%.17g", x), conn)
+  num = function(x) dialect_cast_double(conn, sprintf("%.17g", x))
   Z = as.matrix(Z)
   k = seq_len(ncol(Z))
   fits = seq_along(yhat)
@@ -277,8 +277,10 @@ query_cluster_cells = function(inputs, from_statement, group_cols) {
   weights_expr = sql_weight_expr(weights)
   sql = paste0(
     "SELECT ", cluster_var, ", ", group_cols_sql, ",\n",
-    if (is.null(weights_expr)) "  COUNT(*) AS sum_w_gc,\n" else paste0("  SUM(", weights_expr, ") AS sum_w_gc,\n"),
-    "  ", sql_weighted_sum(yvar, weights_expr, "sum_wy_gc"), "\n",
+    if (is.null(weights_expr)) paste0("  ", dialect_count(conn), " AS sum_w_gc,\n") else paste0("  SUM(", weights_expr, ") AS sum_w_gc,\n"),
+    # (outcome cast to double: SUM() of an integer column overflows 32 bits on
+    # SQL Server)
+    "  ", sql_weighted_sum(dialect_cast_double(conn, yvar), weights_expr, "sum_wy_gc"), "\n",
     from_statement, "\n",
     "GROUP BY ", cluster_var, ", ", group_cols_sql
   )

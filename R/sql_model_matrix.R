@@ -90,7 +90,7 @@ sql_model_matrix = function(
   # SQL-safe aliases for factor dummies, one per (variable, level), computed
   # once so that every term uses the same alias. They avoid the model's
   # variable names and each other, and follow the backend's case rules.
-  fold_case = folds_identifier_case(conn)
+  fold_case = dialect_folds_case(conn)
   taken = names(col_info[["types"]])
   level_aliases = list()
   for (v in names(col_info[["levels"]])) {
@@ -152,9 +152,9 @@ get_column_info = function(conn, table, vars, level_vars = character()) {
   
   # Query to get types and sample values
   # Fetch zero rows to get the schema, then separate queries for factor levels
-  # (sql_limit() handles dialects without LIMIT, e.g. SQL Server's TOP)
-  backend = detect_backend(conn)[["name"]]
-  schema_query = sql_limit(glue("SELECT {paste(vars, collapse = ', ')} {from_sql}"), 0, backend)
+  # (dialect_limit() handles dialects without LIMIT, e.g. SQL Server's TOP)
+  backend = detect_backend(conn)
+  schema_query = dialect_limit(backend, glue("SELECT {paste(vars, collapse = ', ')} {from_sql}"), 0)
   schema = dbGetQuery(conn, schema_query)
   
   types = list()

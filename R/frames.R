@@ -49,7 +49,7 @@ build_base_frame = function(inputs, x_sql, x_names) {
     weights_expr = sql_weight_expr(weights),
     intercept = !isFALSE(intercept),
     cast = FALSE,
-    prefix_terms = sql_count(conn, "n_total"),
+    prefix_terms = dialect_count(conn, alias = "n_total"),
     cleanup = function() invisible(NULL)
   )
 }
@@ -75,7 +75,7 @@ build_base_frame = function(inputs, x_sql, x_names) {
 absorbed_regressors = function(inputs, frame, x_sql, x_names, ss) {
   base = build_base_frame(inputs, x_sql, x_names)
   w = if (is.null(base[["weights_expr"]])) "1.0" else base[["weights_expr"]]
-  x = sql_cast_double(x_names, inputs[["conn"]])
+  x = dialect_cast_double(inputs[["conn"]], x_names)
   sql = paste0(
     base[["cte_sql"]], "\nSELECT SUM(", w, ") AS sum_w, ",
     paste(sprintf("SUM(%s * %s * %s) AS ss%d", w, x, x, seq_along(x)), collapse = ", "), " FROM base"
@@ -129,9 +129,9 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
     ap_res = dbreg_alternating_projections(inputs, x_sql, x_names)
     ap_tables = c(ap_res[["table"]], ap_res[["base_table"]])
     cleanup = function() {
-      backend = detect_backend(conn)[["name"]]
+      backend = detect_backend(conn)
       for (tbl in ap_tables) {
-        drop_table_if_exists(conn, tbl, backend)
+        dialect_drop_table(backend, conn, tbl)
       }
     }
     cte_sql = paste0("WITH demeaned AS (SELECT * FROM ", ap_res[["table"]], ")")
@@ -140,7 +140,7 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
     # Analytic demeaning: subtract group means for each FE (and add back the
     # overall mean for two-way panels)
     means = function(alias, suffix, group = NULL) {
-      cols = vapply(vars, function(v) sql_weighted_mean(v, w_base, paste0(v, suffix)), character(1))
+      cols = vapply(vars, function(v) sql_weighted_mean(v, w_base, paste0(v, suffix), conn), character(1))
       sprintf(
         "%s AS (SELECT %s FROM base%s)",
         alias,
@@ -187,8 +187,8 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
     intercept = FALSE,
     cast = TRUE,
     prefix_terms = c(
-      sql_count(conn, "n_total"),
-      vapply(seq_along(fe), function(k) sql_count(conn, sprintf("n_fe%d", k), fe[k], distinct = TRUE), character(1))
+      dialect_count(conn, alias = "n_total"),
+      vapply(seq_along(fe), function(k) dialect_count(conn, fe[k], distinct = TRUE, alias = sprintf("n_fe%d", k)), character(1))
     ),
     ap_tol = if (use_ap) getOption("dbreg.ap_tol", 1e-10) else 0,
     cleanup = cleanup
@@ -207,14 +207,15 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
 frame_moments_sql = function(frame, y, x, conn) {
   col = function(v) {
     sql = unname(frame[["cols"]][v])
-    if (frame[["cast"]]) sql_cast_double(sql, conn) else sql
+    if (frame[["cast"]]) dialect_cast_double(conn, sql) else sql
   }
   terms = build_weighted_moment_terms(
     y_sql = col(y),
     x_sql = col(x),
     weights_expr = frame[["weights_expr"]],
     intercept = frame[["intercept"]],
-    prefix_terms = frame[["prefix_terms"]]
+    prefix_terms = frame[["prefix_terms"]],
+    count = dialect_count(conn)
   )
   paste0(
     frame[["cte_sql"]], ",\nmoments AS (\n  SELECT\n    ",
@@ -266,7 +267,7 @@ factor_moments_plan = function(sql_design, inputs) {
   num = c(if (const) list(NULL), sql_design[["numeric_vars"]], list(yvar))
   # SQL of the numeric part of each column
   num_sql = vapply(num, function(v) {
-    if (length(v)) paste(sql_cast_double(sort(v), conn), collapse = " * ") else "1.0"
+    if (length(v)) paste(dialect_cast_double(conn, sort(v)), collapse = " * ") else "1.0"
   }, character(1))
   # Values in the table of cells: per cell, the value of each column, the
   # count and the sums over pairs of distinct numeric parts
@@ -299,7 +300,7 @@ factor_moments_sql = function(plan, inputs, weights_expr = sql_weight_expr(input
   paste0(
     "WITH base AS (\n  SELECT ", paste(c(plan[["group_vars"]], plan[["num_vars"]]), collapse = ", "), ", ",
     if (is.null(weights_expr)) "1.0" else weights_expr, " AS dbreg_w ", inputs[["from_statement"]], "\n),\n",
-    "cells AS (\n  SELECT ", g, ", ", sql_count(inputs[["conn"]], "dbreg_n"), ",\n    ",
+    "cells AS (\n  SELECT ", g, ", ", dialect_count(inputs[["conn"]], alias = "dbreg_n"), ",\n    ",
     paste(sprintf("SUM(dbreg_w * %s * %s) AS %s", u[ab[, 1]], u[ab[, 2]], sums), collapse = ",\n    "),
     "\n  FROM base\n  GROUP BY ", g, "\n),\n",
     # The value of a column in a cell: its expression with the numeric variables set to 1
@@ -343,7 +344,7 @@ factor_meat_hc1 = function(plan, fit, inputs) {
   b = fit[["coef"]][, 1]
   slopes = setdiff(x, "(Intercept)")
   xb = sql_linear_predictor(unname(plan[["exprs"]][slopes]), b[slopes], if ("(Intercept)" %in% x) b[["(Intercept)"]])
-  we = paste(c(sql_weight_expr(weights), sql_cast_double(sprintf("(%s - %s)", yvar, xb), conn)), collapse = " * ")
+  we = paste(c(sql_weight_expr(weights), dialect_cast_double(conn, sprintf("(%s - %s)", yvar, xb))), collapse = " * ")
   cells = db_query(conn, factor_moments_sql(plan, inputs, paste(we, we, sep = " * ")))
   factor_cross_moments(plan, cells)[x, x, drop = FALSE]
 }

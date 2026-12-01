@@ -546,10 +546,10 @@ validate_weights = function(weights, data, conn, from_statement) {
       stop("Weights must be non-negative.")
     }
   } else {
-    neg_sql = sql_limit(
+    neg_sql = dialect_limit(
+      conn,
       glue("SELECT 1 AS neg FROM (SELECT * {from_statement}) t WHERE {weights} < 0"),
-      1,
-      detect_backend(conn)[["name"]]
+      1
     )
     has_neg = tryCatch(nrow(db_query(conn, neg_sql)) > 0, error = function(e) {
       stop("Could not validate weight column '", weights, "': ", conditionMessage(e), call. = FALSE)
@@ -601,8 +601,11 @@ sql_weighted_sum = function(expr, weights_expr, alias) {
   glue("SUM(({weights_expr}) * ({expr})) AS {alias}")
 }
 
-# sql_weighted_mean: AVG(expr) or weighted mean with alias
-sql_weighted_mean = function(expr, weights_expr, alias) {
+# sql_weighted_mean: AVG(expr) or weighted mean with alias. The expression is
+# cast to double first: AVG() of an integer column is an integer on SQL
+# Server, and integer division truncates on Postgres, SQL Server and SQLite
+sql_weighted_mean = function(expr, weights_expr, alias, conn) {
+  expr = dialect_cast_double(conn, expr)
   if (is.null(weights_expr)) {
     return(glue("AVG({expr}) AS {alias}"))
   }
@@ -612,7 +615,8 @@ sql_weighted_mean = function(expr, weights_expr, alias) {
 # build_weighted_moment_terms: aggregate terms for weighted sufficient stats.
 # Aliases use variable indices (sum_w{i}, sum_w{i}_y, sum_w{i}_{j} for i <= j)
 # and are read back into a matrix by cross_moments(). Set intercept = FALSE to
-# skip the linear sums (e.g., for demeaned data).
+# skip the linear sums (e.g., for demeaned data). `count` counts rows when
+# unweighted: pass dialect_count(conn), COUNT_BIG on SQL Server.
 build_weighted_moment_terms = function(
   y_sql,
   x_sql = character(0),
@@ -620,12 +624,13 @@ build_weighted_moment_terms = function(
   intercept = TRUE,
   prefix_terms = NULL,
   include_w_sq = FALSE,
-  w_sq_alias_base = "sum_w2"
+  w_sq_alias_base = "sum_w2",
+  count = "COUNT(*)"
 ) {
   weights_sq_expr = if (is.null(weights_expr)) NULL else glue("({weights_expr}) * ({weights_expr})")
   moment_terms = c(
     prefix_terms,
-    if (is.null(weights_expr)) "COUNT(*) AS sum_w" else glue("SUM({weights_expr}) AS sum_w"),
+    if (is.null(weights_expr)) glue("{count} AS sum_w") else glue("SUM({weights_expr}) AS sum_w"),
     sql_weighted_sum(y_sql, weights_expr, "sum_wy"),
     sql_weighted_sum(glue("({y_sql}) * ({y_sql})"), weights_expr, "sum_wy_sq")
   )
@@ -634,7 +639,7 @@ build_weighted_moment_terms = function(
     moment_terms = c(
       moment_terms,
       if (is.null(weights_sq_expr)) {
-        glue("COUNT(*) AS {w_sq_alias_base}")
+        glue("{count} AS {w_sq_alias_base}")
       } else {
         glue("SUM({weights_sq_expr}) AS {w_sq_alias_base}")
       },
@@ -681,10 +686,10 @@ dbreg_is_balanced_panel = function(inputs) {
 }
 
 # AP implementation: "window" (SQL window sweeps) or "join" (group-mean
-# table joined back per FE). Windows are the default on Spark/Databricks,
-# where each table write is costly; override with options(dbreg.ap_method).
+# table joined back per FE). The default depends on the backend (see
+# dialect_ap_method()); override with options(dbreg.ap_method).
 ap_method = function(backend) {
-  method = getOption("dbreg.ap_method", if (backend == "spark") "window" else "join")
+  method = getOption("dbreg.ap_method", dialect_ap_method(backend))
   if (!identical(method, "window") && !identical(method, "join")) {
     stop('[dbreg] dbreg.ap_method must be "window" or "join".', call. = FALSE)
   }
@@ -726,7 +731,7 @@ dbreg_alternating_projections = function(
   if (!positive(tol)) {
     stop("[dbreg] dbreg.ap_tol must be a positive number.", call. = FALSE)
   }
-  backend = detect_backend(conn)[["name"]]
+  backend = detect_backend(conn)
   use_windows = ap_method(backend) == "window"
   batch_size = 1L
   if (use_windows) {
@@ -750,18 +755,18 @@ dbreg_alternating_projections = function(
     "_",
     sprintf("%06d", sample.int(1e6, 1))
   )
-  base_table = temp_table_name(paste0("dbreg_ap_base_", seed), backend)
-  cur_table = temp_table_name(paste0("dbreg_ap_cur_", seed), backend)
-  alt_table = temp_table_name(paste0("dbreg_ap_alt_", seed), backend)
-  mean_table = temp_table_name(paste0("dbreg_ap_m_", seed), backend)
+  base_table = dialect_temp_name(backend, paste0("dbreg_ap_base_", seed))
+  cur_table = dialect_temp_name(backend, paste0("dbreg_ap_cur_", seed))
+  alt_table = dialect_temp_name(backend, paste0("dbreg_ap_alt_", seed))
+  mean_table = dialect_temp_name(backend, paste0("dbreg_ap_m_", seed))
 
   success = FALSE
   on.exit({
     if (!success) {
-      drop_table_if_exists(conn, cur_table, backend)
-      drop_table_if_exists(conn, alt_table, backend)
-      drop_table_if_exists(conn, mean_table, backend)
-      drop_table_if_exists(conn, base_table, backend)
+      dialect_drop_table(backend, conn, cur_table)
+      dialect_drop_table(backend, conn, alt_table)
+      dialect_drop_table(backend, conn, mean_table)
+      dialect_drop_table(backend, conn, base_table)
     }
   }, add = TRUE)
 
@@ -772,7 +777,7 @@ dbreg_alternating_projections = function(
     sprintf("%s AS __w", weights_expr)
   )
   base_sql = paste0("SELECT ", paste(base_select, collapse = ", "), " ", from_statement)
-  create_temp_table_as(conn, base_table, base_sql, backend)
+  dialect_create_temp_table(backend, conn, base_table, base_sql)
 
   vars_all = c(yvar, xvar_names)
   tilde_names = paste0(vars_all, "_tilde")
@@ -780,14 +785,14 @@ dbreg_alternating_projections = function(
 
   # Iterate in double precision (e.g. averaging DECIMAL inputs keeps their
   # fixed scale on some backends)
-  tilde_cols = sprintf("%s AS %s", sql_cast_double(vars_all, conn), tilde_names)
+  tilde_cols = sprintf("%s AS %s", dialect_cast_double(conn, vars_all), tilde_names)
   init_sql = paste0(
     "SELECT ",
     paste(c(id_cols, "__w", tilde_cols), collapse = ", "),
     " FROM ",
     base_table
   )
-  create_temp_table_as(conn, cur_table, init_sql, backend)
+  dialect_create_temp_table(backend, conn, cur_table, init_sql)
 
   # Windows run `batch_size` cycles per table write (fewer writes, but up to
   # batch_size - 1 extra cycles past convergence); joins check every cycle.
@@ -797,8 +802,8 @@ dbreg_alternating_projections = function(
     iter = iter + cycles
     if (use_windows) {
       window_sql = sql_ap_window_sweeps(cur_table, c(id_cols, "__w"), tilde_names, fe, cycles)
-      create_temp_table_as(conn, alt_table, window_sql, backend)
-      drop_table_if_exists(conn, cur_table, backend)
+      dialect_create_temp_table(backend, conn, alt_table, window_sql)
+      dialect_drop_table(backend, conn, cur_table)
       tmp = cur_table
       cur_table = alt_table
       alt_table = tmp
@@ -817,7 +822,7 @@ dbreg_alternating_projections = function(
           " GROUP BY ",
           fe_k
         )
-        create_temp_table_as(conn, mean_table, mean_sql, backend)
+        dialect_create_temp_table(backend, conn, mean_table, mean_sql)
 
         update_cols = c(
           sprintf("t.%s", id_cols),
@@ -836,29 +841,30 @@ dbreg_alternating_projections = function(
           " = m.",
           fe_k
         )
-        create_temp_table_as(conn, alt_table, update_sql, backend)
+        dialect_create_temp_table(backend, conn, alt_table, update_sql)
 
-        drop_table_if_exists(conn, cur_table, backend)
-        drop_table_if_exists(conn, mean_table, backend)
+        dialect_drop_table(backend, conn, cur_table)
+        dialect_drop_table(backend, conn, mean_table)
         tmp = cur_table
         cur_table = alt_table
         alt_table = tmp
       }
     }
 
-    # Convergence check: max absolute weighted group mean across all FEs
-    # in a single UNION ALL query.
+    # Convergence check: max absolute weighted group mean across all FEs,
+    # in a single UNION ALL query, or one query per FE on backends that can't
+    # read a temporary table twice in one query.
     mean_cols = paste(
       sprintf("SUM(__w * %s_tilde) / SUM(__w) AS %s_mean", vars_all, vars_all),
       collapse = ", "
     )
-    inner_sql = paste(
-      sprintf("SELECT %s FROM %s GROUP BY %s", mean_cols, cur_table, fe),
-      collapse = " UNION ALL "
-    )
     outer_cols = paste(sprintf("MAX(ABS(%s)) AS max_%s", mean_names, vars_all), collapse = ", ")
-    res = db_query(conn, paste0("SELECT ", outer_cols, " FROM (", inner_sql, ") t"))
-    max_abs = max(0, max(res[1, ], na.rm = TRUE))
+    group_means = sprintf("SELECT %s FROM %s GROUP BY %s", mean_cols, cur_table, fe)
+    inner_sql = if (dialect_reopens_temp_table(backend)) paste(group_means, collapse = " UNION ALL ") else group_means
+    max_abs = max(0, vapply(inner_sql, function(sql) {
+      res = db_query(conn, paste0("SELECT ", outer_cols, " FROM (", sql, ") t"))
+      max(-Inf, unlist(res[1, ]), na.rm = TRUE)
+    }, numeric(1)))
 
     if (isTRUE(verbose)) {
       message("[AP] iter ", iter, ": max abs mean = ", sprintf("%.4e", max_abs))
@@ -906,22 +912,22 @@ choose_strategy = function(inputs) {
       cols_expr = paste(cols, collapse = ", ")
       # Use subquery counting distinct tuples (portable and works in DuckDB/SQL Server/etc)
       sql = glue(
-        "SELECT CAST(COUNT(*) AS BIGINT) AS g FROM (SELECT DISTINCT {cols_expr} {from_statement}) t"
+        "SELECT {dialect_count(conn, alias = 'g')} FROM (SELECT DISTINCT {cols_expr} {from_statement}) t"
       )
       db_query(conn, sql)[["g"]]
     }
 
-    if (detect_backend(conn)[["name"]] == "duckdb") {
-      # Rows and distinct tuples in one scan, the latter approximate
-      # (HyperLogLog, within a few percent: enough for the thresholds) and
-      # without the hash table of an exact count
+    approx_distinct = dialect_approx_count_distinct(conn, key_cols)
+    if (!is.null(approx_distinct)) {
+      # Rows and distinct tuples in one scan, the latter approximate (within
+      # a few percent: enough for the thresholds)
       cols_expr = paste(key_cols, collapse = ", ")
-      res = dbGetQuery(conn, glue(
-        "SELECT CAST(COUNT(*) AS BIGINT) AS n, CAST(approx_count_distinct(hash({cols_expr})) AS BIGINT) AS g ",
+      res = db_query(conn, glue(
+        "SELECT {dialect_count(conn, alias = 'n')}, {approx_distinct} AS g ",
         "FROM (SELECT {cols_expr} {from_statement}) t"
       ))
-      total_n = as.numeric(res[["n"]])
-      n_groups_total = as.numeric(res[["g"]])
+      total_n = res[["n"]]
+      n_groups_total = res[["g"]]
       # Counted exactly near either threshold. The estimate was within 6% in
       # tests, so one below half of compress_nmax (a limit on the rows
       # fetched) is safe, and one above twice the limit only rules out
@@ -935,9 +941,8 @@ choose_strategy = function(inputs) {
         n_groups_total = tryCatch(count_distinct_tuples(key_cols), error = function(e) NA_integer_)
       }
     } else {
-      # Total rows (safe: COUNT(*) is supported pretty much everywhere)
       total_n = db_query(conn, glue(
-        "SELECT CAST(COUNT(*) AS BIGINT) AS n FROM (SELECT * {from_statement}) t"
+        "SELECT {dialect_count(conn, alias = 'n')} FROM (SELECT * {from_statement}) t"
       ))[["n"]]
       # count unique keys over regressors + FEs (may be multi-column)
       n_groups_total = tryCatch(

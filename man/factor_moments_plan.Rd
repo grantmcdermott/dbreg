@@ -28,7 +28,8 @@ factor_meat_hc1(plan, fit, inputs)
 
 \item{weights_expr}{SQL weight of each row, or `NULL`.}
 
-\item{cells}{Result of the query of `factor_moments_sql()`.}
+\item{cells}{Result of the query of `factor_moments_sql()`, read with
+[db_query()] (no integer64 columns).}
 
 \item{fit}{Result of [fit_ols()].}
 }

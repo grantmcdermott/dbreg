@@ -11,7 +11,7 @@ library(DBI)
 # Native DBI drivers don't report dbms.name, so they are recognised by class.
 # Fake connections stand in for the drivers (no driver packages needed).
 fake = function(cls) structure(list(), class = cls)
-detect = function(conn) dbreg:::detect_backend(conn)[["name"]]
+detect = function(conn) dbreg:::detect_backend(conn)
 
 expect_equal(detect(fake("PqConnection")), "postgres", info = "RPostgres")
 expect_equal(detect(fake(c("RedshiftConnection", "PqConnection"))), "postgres", info = "RPostgres Redshift")
@@ -22,7 +22,7 @@ expect_equal(detect(fake("SQLiteConnection")), "sqlite", info = "RSQLite")
 expect_equal(detect(fake("AthenaConnection")), "athena", info = "noctua / RAthena")
 expect_equal(detect(fake("PrestoConnection")), "athena", info = "RPresto")
 expect_equal(detect(fake("BigQueryConnection")), "bigquery", info = "bigrquery")
-expect_false(dbreg:::detect_backend(fake("PqConnection"))[["supports_count_big"]], info = "COUNT_BIG only on SQL Server")
+expect_equal(dbreg:::dialect_count("postgres"), "COUNT(*)", info = "COUNT_BIG only on SQL Server")
 
 # Real connections
 con = DBI::dbConnect(duckdb::duckdb())
@@ -39,7 +39,7 @@ setClass("FakeOdbcConnection", representation(dbms = "character"))
 setMethod("dbGetInfo", "FakeOdbcConnection", function(dbObj, ...) list(dbms.name = dbObj@dbms))
 odbc_like = function(dbms) new("FakeOdbcConnection", dbms = dbms)
 expect_equal(detect(odbc_like("Microsoft SQL Server")), "sqlserver")
-expect_true(dbreg:::detect_backend(odbc_like("Microsoft SQL Server"))[["supports_count_big"]])
+expect_equal(dbreg:::dialect_count(odbc_like("Microsoft SQL Server"), "x", distinct = TRUE, alias = "n"), "COUNT_BIG(DISTINCT x) AS n")
 expect_equal(detect(odbc_like("Spark SQL")), "spark")
 expect_equal(detect(odbc_like("PostgreSQL")), "postgres")
 expect_equal(detect(odbc_like("MySQL")), "mysql")
@@ -77,6 +77,13 @@ dat$z = dat$x1 + rnorm(n)
 dat$d = 0.5 * dat$z + rnorm(n)
 dat$y = 1 + 0.7 * dat$x1 - 0.3 * dat$x2 + 0.4 * dat$d + 0.2 * dat$d1 + sin(dat$fe1) + dat$fe2 / 10 + rnorm(n)
 dat$cnt = rpois(n, exp(0.3 + 0.4 * dat$x1 + dat$fe2 / 20))
+# Discrete instrument and endogenous regressor, for IV compress
+dat$zc = sample(0:2, n, TRUE)
+dat$dc = as.integer(dat$zc + rbinom(n, 1, 0.5) > 1)
+# Large integer outcome: its cluster-by-cell sums pass 2^31
+dat$big = as.integer(3e8 + round(1e5 * dat$y))
+# Group means of the regressors by fe1: the Mundlak reference (R side only)
+mundlak_dat = transform(dat, m_d1 = ave(d1, fe1), m_x1 = ave(x1, fe1))
 
 fx = function(...) suppressMessages(feols(..., data = dat, fixef.rm = "none"))
 
@@ -109,6 +116,36 @@ cases = list(
   list(label = "compress with FE",
        db = function(conn) dbreg(y ~ d1 | fe2, conn = conn, table = "dat", strategy = "compress"),
        ref = fx(y ~ d1 | fe2, vcov = "iid")),
+  # Integer outcome and regressors: no integer AVG() or division in SQL
+  list(label = "compress, integer outcome",
+       db = function(conn) dbreg(cnt ~ d1 + d2, conn = conn, table = "dat", strategy = "compress", vcov = "hc1"),
+       ref = fx(cnt ~ d1 + d2, vcov = "hc1")),
+  list(label = "demean 1 FE, integer outcome",
+       db = function(conn) dbreg(cnt ~ d1 + x1 | fe1, conn = conn, table = "dat", strategy = "demean"),
+       ref = fx(cnt ~ d1 + x1 | fe1, vcov = "iid")),
+  list(label = "demean 2 FE (AP), integer outcome",
+       db = function(conn) dbreg(cnt ~ d1 + x1 | grp + d2, conn = conn, table = "dat", strategy = "demean"),
+       ref = fx(cnt ~ d1 + x1 | grp + d2, vcov = "iid")),
+  list(label = "compress, clustered",
+       db = function(conn) dbreg(y ~ d1 + d2, conn = conn, table = "dat", strategy = "compress", vcov = ~cl),
+       ref = fx(y ~ d1 + d2, vcov = ~cl)),
+  # Mundlak: the slopes of OLS on X and the fe1 means of X (integer d1:
+  # exercises the cast before AVG())
+  list(label = "mundlak, integer regressor",
+       db = function(conn) dbreg(y ~ d1 + x1 | fe1, conn = conn, table = "dat", strategy = "mundlak"),
+       ref = suppressMessages(feols(y ~ d1 + x1 + m_d1 + m_x1, data = mundlak_dat, vcov = "iid")),
+       coefs = c("d1", "x1")),
+  list(label = "iv compress, clustered",
+       db = function(conn) dbivreg(y ~ d2 | dc ~ zc, conn = conn, table = "dat", strategy = "compress", vcov = ~cl),
+       ref = fx(y ~ d2 | dc ~ zc, vcov = ~cl)),
+  # drop_missings = FALSE forces the cluster-by-cell fallback, which sums the
+  # outcome in SQL: no 32-bit integer overflow on SQL Server
+  list(label = "compress, clustered fallback, large integer outcome",
+       db = function(conn) dbreg(big ~ d1 + d2, conn = conn, table = "dat", strategy = "compress", vcov = ~cl, drop_missings = FALSE),
+       ref = fx(big ~ d1 + d2, vcov = ~cl)),
+  list(label = "iv compress, clustered fallback, large integer outcome",
+       db = function(conn) dbivreg(big ~ d2 | dc ~ zc, conn = conn, table = "dat", strategy = "compress", vcov = ~cl, drop_missings = FALSE),
+       ref = fx(big ~ d2 | dc ~ zc, vcov = ~cl)),
   list(label = "iv moments",
        db = function(conn) dbivreg(y ~ x1 | d ~ z, conn = conn, table = "dat", strategy = "moments", vcov = "hc1"),
        ref = fx(y ~ x1 | d ~ z, vcov = "hc1")),
@@ -141,7 +178,7 @@ for (backend in backends_requested()) {
     DBI::dbDisconnect(conn)
     next
   }
-  expect_equal(dbreg:::detect_backend(conn)[["name"]], sub("mariadb", "mysql", backend),
+  expect_equal(dbreg:::detect_backend(conn), sub("mariadb", "mysql", backend),
                info = paste0("[", backend, "] detect_backend"))
 
   for (case in cases) {
@@ -156,11 +193,12 @@ for (backend in backends_requested()) {
     ref = case[["ref"]]
     # Compare on fixest's coefficients (dbreg may also report FE as dummies)
     b_ref = coef(ref)
-    names(b_ref) = sub("^fit_", "", names(b_ref))
-    nm = names(b_ref)
+    se_ref = se(ref)
+    names(b_ref) = names(se_ref) = sub("^fit_", "", names(b_ref))
+    nm = if (is.null(case[["coefs"]])) names(b_ref) else case[["coefs"]]
     V = as.matrix(vcov(fit))
-    expect_equal(unname(coef(fit)[nm]), unname(b_ref), tolerance = ctol, info = paste(info, "(coef)"))
-    expect_equal(unname(sqrt(diag(V)[nm])), as.vector(se(ref)), tolerance = ctol, info = paste(info, "(se)"))
+    expect_equal(unname(coef(fit)[nm]), unname(b_ref[nm]), tolerance = ctol, info = paste(info, "(coef)"))
+    expect_equal(unname(sqrt(diag(V)[nm])), unname(as.vector(se_ref[nm])), tolerance = ctol, info = paste(info, "(se)"))
     expect_equal(as.numeric(fit[["nobs_orig"]]), as.numeric(nobs(ref)), info = paste(info, "(nobs)"))
   }
 
