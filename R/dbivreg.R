@@ -449,10 +449,11 @@ execute_iv_compress_strategy = function(inputs) {
   # Compress on all of X and Z: each cell is constant in both
   group_cols_sql = paste(union_names, collapse = ", ")
   moment_terms = build_weighted_moment_terms(
-    y_sql = yvar,
+    y_sql = dialect_cast_double(conn, yvar),
     weights_expr = frame[["weights_expr"]],
-    prefix_terms = "COUNT(*) AS n",
-    include_w_sq = TRUE
+    prefix_terms = dialect_count(conn, alias = "n"),
+    include_w_sq = TRUE,
+    count = dialect_count(conn)
   )
   compress_sql = paste0(
     frame[["cte_sql"]],
