@@ -29,14 +29,25 @@
 #' converge at all. Since the potential loss is small and the potential gain
 #' is large, the direct solver is the default.
 #'
-#' - `dbreg.ap_solver`: `"auto"` (default) uses the direct solver on DuckDB
-#'   and alternating projections elsewhere, or when the direct solver fails.
-#'   `"moments"` uses the direct solver on any backend (an error if it
-#'   fails). `"iterative"` always uses alternating projections.
+#' - `dbreg.ap_solver`: `"auto"` (default) uses the direct solver on every
+#'   backend, and alternating projections when it fails. It is tested on
+#'   DuckDB and Spark; on other backends, an error in the direct solver
+#'   (e.g. an unsupported SQL feature) falls back to alternating projections
+#'   with a warning asking you to report it. `"moments"` uses the direct
+#'   solver without the cap below (an error if it fails). `"iterative"`
+#'   always uses alternating projections.
 #'   The reduced system is solved by Jacobi-preconditioned conjugate
 #'   gradients, applied without forming it until the work spent reaches the
 #'   cost of forming it (at most twice the cost of the better choice), with a
 #'   sparse Cholesky preconditioner as a last resort.
+#' - `dbreg.fe_max_crosstab`: Largest number of crosstab rows that `"auto"`
+#'   reads into R from a backend other than DuckDB, where they travel over
+#'   the network; above it, `"auto"` falls back to alternating projections.
+#'   The crosstabs have one row per distinct pair of levels of the largest FE
+#'   and another FE (three numbers), so in a panel they can approach the
+#'   number of data rows times the number of other FE. Default `1e7`. This is
+#'   higher than `compress_nmax` because the rows are narrow and the
+#'   fallback is costlier. Raise it on a fast connection to a large machine.
 #' - `dbreg.fe_tol`: Relative residual at which the reduced system is solved.
 #'   Default `1e-12`.
 #' - `dbreg.fe_max_iter`: Maximum conjugate gradient iterations. Default

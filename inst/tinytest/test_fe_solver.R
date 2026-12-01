@@ -166,7 +166,52 @@ con = DBI::dbConnect(duckdb::duckdb())
 DBI::dbWriteTable(con, "dat", dat)
 fit = dbreg(y ~ x1 + x2 | fe1 + fe2 + fe3, conn = con, table = "dat", strategy = "demean", vcov = "hc1")
 expect_equal(DBI::dbListTables(con), "dat", info = "solver tables dropped")
+
+# Cap on the crosstab rows read into R (remote backends under "auto",
+# dbreg.fe_max_crosstab): bound before any crosstab, then the counted crosstabs
+cap_inputs = list(conn = con, fe = c("fe1", "fe2", "fe3"), yvar = "y", weights = NULL, cluster_var = NULL,
+                  verbose = FALSE, from_statement = "FROM dat")
+for (cap in c(100, 1000)) {
+  expect_error(
+    dbreg:::build_fe_solver_frame(cap_inputs, "x1", "x1", max_collect = cap),
+    "dbreg.fe_max_crosstab", class = "dbreg_fe_unsolved", info = paste("cap", cap)
+  )
+  expect_equal(DBI::dbListTables(con), "dat", info = paste("tables dropped after the cap", cap))
+}
+frame = dbreg:::build_fe_solver_frame(cap_inputs, "x1", "x1", max_collect = 1e6)
+expect_true(is.function(frame[["cleanup"]]), info = "under the cap: solved")
+frame[["cleanup"]]()
 DBI::dbDisconnect(con, shutdown = TRUE)
+
+# An error on an untested backend: "auto" warns with a report and falls back
+# to AP, "moments" errors with the report, a tested backend re-raises it.
+# (DuckDB stands in for an untested backend, with a failing solver)
+ns = asNamespace("dbreg")
+swap = function(name, value) {
+  old = get(name, envir = ns)
+  unlockBinding(name, ns)
+  assign(name, value, envir = ns)
+  lockBinding(name, ns)
+  old
+}
+old_tested = swap("fe_solver_tested_backends", character(0))
+old_frame = swap("build_fe_solver_frame", function(...) stop("syntax error at or near \"TEMPORARY\""))
+options(dbreg.ap_solver = "auto")
+expect_warning(
+  fit <- dbreg(y ~ x1 | fe1 + fe2 + fe3, data = dat, strategy = "demean"),
+  "github.com/grantmcdermott/dbreg/issues", info = "untested backend: report"
+)
+ref = feols(y ~ x1 | fe1 + fe2 + fe3, dat, fixef.rm = "none", vcov = "iid")
+expect_equal(coef(fit), coef(ref), tolerance = 1e-6, info = "untested backend: AP fallback")
+options(dbreg.ap_solver = "moments")
+expect_error(dbreg(y ~ x1 | fe1 + fe2 + fe3, data = dat, strategy = "demean"), "not yet tested on",
+             info = "untested backend, moments: error with the report")
+swap("fe_solver_tested_backends", old_tested)
+options(dbreg.ap_solver = "auto")
+expect_error(dbreg(y ~ x1 | fe1 + fe2 + fe3, data = dat, strategy = "demean"), "^syntax error",
+             info = "tested backend: re-raised as is")
+swap("build_fe_solver_frame", old_frame)
+options(dbreg.ap_solver = "moments")
 
 # The reduced solve: a tiny two-way design, matrix-free and with S formed
 # (cost_form reached at once when there are few rows), against the full

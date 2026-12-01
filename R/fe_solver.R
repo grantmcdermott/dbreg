@@ -64,8 +64,12 @@
 #' that `cleanup()` drops.
 #'
 #' @inheritParams build_demean_frame
+#' @param max_collect Largest number of crosstab rows to read into R (the
+#'   `dbreg.fe_max_crosstab` option, on backends other than DuckDB); above
+#'   it the solve is not attempted (`dbreg_fe_unsolved`, so `"auto"` falls
+#'   back to alternating projections).
 #' @keywords internal
-build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
+build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_collect = Inf) {
   env2env(
     inputs,
     environment(),
@@ -143,6 +147,17 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
   offset = c(0, cumsum(G[others]))[seq_along(others)]
   gidx = function(o, alias) sprintf("(%s.idx + %.0f)", alias, offset[o])
   num = function(df) as.data.frame(lapply(df, as.numeric)) # (BIGINT may come back as integer64)
+  # The crosstabs read into R, capped at max_collect rows. Each level of FE 1
+  # meets at least one level of each other FE: a bound before any crosstab.
+  collect_cap = function(n) {
+    if (n > max_collect) {
+      fe_unsolved(sprintf(
+        "the FE crosstabs have at least %s rows to read into R, above dbreg.fe_max_crosstab = %s; raise it with options(dbreg.fe_max_crosstab = ...), or consider strategy = \"mundlak\"",
+        format(n, big.mark = ",", scientific = FALSE), format(max_collect, big.mark = ",", scientific = FALSE)
+      ))
+    }
+  }
+  collect_cap(G[big] * length(others))
   n1 = as.numeric(q(paste0("SELECT n FROM ", lv, " ORDER BY idx"))[["n"]])
   oth = lapply(lk, function(tb) num(q(paste0("SELECT n, cnt, ", paste0("s", j, collapse = ", "), " FROM ", tb, " ORDER BY idx"))))
   d = unlist(lapply(oth, `[[`, "n"))
@@ -160,6 +175,11 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
     ), character(1)), collapse = " UNION ALL "),
     ") t JOIN ", lv, " l ON t.key = l.key"
   ), backend)
+  n_collect = 0
+  if (is.finite(max_collect)) {
+    n_collect = as.numeric(q(paste0("SELECT COUNT(*) AS n FROM ", ct))[["n"]])
+    collect_cap(n_collect)
+  }
   nt = num(q(paste0("SELECT bi, idx, n FROM ", ct)))
   N1 = Matrix::sparseMatrix(i = nt[["bi"]], j = nt[["idx"]], x = nt[["n"]], dims = c(length(n1), m))
   nt = NULL
@@ -170,11 +190,21 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
   for (pr in pairs) {
     a = pr[1]
     b = pr[2]
-    x = num(q(paste0(
+    pair_sql = paste0(
       "SELECT ", gidx(a, "ka"), " AS i, ", gidx(b, "kb"), " AS j, SUM(r.dbreg_fes_w) AS n FROM ", base, " r ",
       "JOIN ", lk[a], " ka ON r.", fe[others[a]], " = ka.key JOIN ", lk[b], " kb ON r.", fe[others[b]], " = kb.key ",
       "WHERE r.dbreg_fes_w > 0 GROUP BY ka.idx, kb.idx"
-    )))
+    )
+    # (counted only when the product of the level counts could exceed the cap)
+    if (is.finite(max_collect)) {
+      n_pair = G[others[a]] * G[others[b]]
+      if (n_collect + n_pair > max_collect) {
+        n_pair = as.numeric(q(paste0("SELECT COUNT(*) AS n FROM (", pair_sql, ") t"))[["n"]])
+      }
+      n_collect = n_collect + n_pair
+      collect_cap(n_collect)
+    }
+    x = num(q(pair_sql))
     O = O + Matrix::sparseMatrix(i = x[["i"]], j = x[["j"]], x = x[["n"]], dims = c(m, m))
   }
 
@@ -271,6 +301,28 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
 # The direct solve can't be used here: build_demean_frame() falls back to AP
 fe_unsolved = function(message) {
   stop(structure(class = c("dbreg_fe_unsolved", "error", "condition"), list(message = message, call = NULL)))
+}
+
+# Backends the direct solver is tested on (by the test suite or by hand: Spark
+# on RISE, 2026-12). An error elsewhere is reported by fe_solver_report().
+fe_solver_tested_backends = c("duckdb", "spark")
+
+# Report of a direct solver error on an untested backend, with what an issue
+# needs: backend, connection class, versions and the error itself
+fe_solver_report = function(conn, backend, e) {
+  pkg_version = function(p) tryCatch(as.character(utils::packageVersion(p)), error = function(e) NA_character_)
+  conn_pkg = attr(class(conn), "package")
+  if (is.null(conn_pkg)) conn_pkg = NA_character_
+  sprintf(paste0(
+    "The direct FE solver failed on the \"%s\" backend, which it is not yet tested on.\n",
+    "Please report this at https://github.com/grantmcdermott/dbreg/issues with these details:\n",
+    "  backend: %s (connection class %s%s)\n",
+    "  dbreg %s, R %s\n",
+    "  error: %s"
+  ),
+    backend, backend, class(conn)[1], if (is.na(conn_pkg)) "" else sprintf(", package %s %s", conn_pkg, pkg_version(conn_pkg)),
+    pkg_version("dbreg"), getRversion(), conditionMessage(e)
+  )
 }
 
 # S x = S applied to x, without forming S (O: the crosstabs among the other
