@@ -4,6 +4,7 @@
 \alias{dialect-temp-tables}
 \alias{dialect_temp_name}
 \alias{dialect_create_temp_table}
+\alias{dialect_create_temp_union}
 \alias{dialect_write_temp_table}
 \alias{dialect_drop_table}
 \title{Temporary tables}
@@ -11,6 +12,14 @@
 dialect_temp_name(backend, name)
 
 dialect_create_temp_table(backend, conn, name, select_sql)
+
+dialect_create_temp_union(
+  backend,
+  conn,
+  name,
+  selects,
+  split = !dialect_reopens_temp_table(backend)
+)
 
 dialect_write_temp_table(backend, conn, name, data, max_bytes = 4 * 1024^2)
 
@@ -24,6 +33,11 @@ dialect_drop_table(backend, conn, name)
 \item{conn}{Database connection.}
 
 \item{select_sql}{The `SELECT` statement (without `CREATE TABLE`).}
+
+\item{selects}{Character vector of `SELECT` statements with the same
+columns.}
+
+\item{split}{Whether to run each of `selects` as its own statement.}
 
 \item{data}{Data frame of finite integer and double columns.}
 
@@ -43,6 +57,12 @@ more rows are split over several statements.}
   `dbWriteTable()` fails on open-source Spark (which rejects its `CREATE
   TABLE` and its parameterised `INSERT`) and has stored other rows than the
   ones sent, without an error, on Databricks.
+- `dialect_create_temp_union()`: creates one as the `UNION ALL` of several
+  `SELECT`s. Where one query can't read a temporary table twice
+  ([dialect_reopens_temp_table()]), or with `split = TRUE`, each `SELECT`
+  runs as its own statement: the first creates the table and the others
+  `INSERT` into it, or, on Spark (whose temporary views take no `INSERT`),
+  each is written to a table of its own and these are stacked.
 - `dialect_drop_table()`: drops one if it exists, ignoring errors.
 }
 \keyword{internal}

@@ -134,6 +134,19 @@ removeClass("FakeSparkConnection")
 con = DBI::dbConnect(duckdb::duckdb())
 dbreg:::dialect_write_temp_table(con, con, "g", values)
 expect_equal(DBI::dbGetQuery(con, "SELECT * FROM g ORDER BY idx"), values, info = "dbWriteTable upload")
+
+# A UNION ALL, in one statement or (where a query can't read a temp table
+# twice) one per SELECT, inserted into the first
+selects = sprintf("SELECT idx, g0 * %d AS g0 FROM g", 1:3)
+union = do.call(rbind, lapply(1:3, function(k) transform(values, g0 = g0 * k)))
+union = union[order(union$g0), ]
+rownames(union) = NULL
+for (split in c(FALSE, TRUE)) {
+  dbreg:::dialect_create_temp_union(con, con, "u", selects, split = split)
+  expect_equal(DBI::dbGetQuery(con, "SELECT * FROM u ORDER BY g0"), union,
+               info = sprintf("temp union, split = %s", split))
+  DBI::dbExecute(con, "DROP TABLE u")
+}
 DBI::dbDisconnect(con, shutdown = TRUE)
 
 ## Models on each backend ----
@@ -203,6 +216,11 @@ cases = list(
   list(label = "demean 2 FE, weights",
        db = function(conn) dbreg(y ~ x1 + x2 | fe1 + grp, conn = conn, table = "dat", strategy = "demean", weights = "w"),
        ref = fx(y ~ x1 + x2 | fe1 + grp, vcov = "iid", weights = ~w), tol = tol_ap, solvers = TRUE),
+  # (the direct solver's crosstab of the largest FE reads its rows once per
+  # other FE: MySQL can't do that in one query)
+  list(label = "demean 3 FE",
+       db = function(conn) dbreg(y ~ x1 + x2 | fe1 + fe2 + grp, conn = conn, table = "dat", strategy = "demean", vcov = "hc1"),
+       ref = fx(y ~ x1 + x2 | fe1 + fe2 + grp, vcov = "hc1"), tol = tol_ap, solvers = TRUE),
   list(label = "compress with FE",
        db = function(conn) dbreg(y ~ d1 | fe2, conn = conn, table = "dat", strategy = "compress"),
        ref = fx(y ~ d1 | fe2, vcov = "iid")),
