@@ -199,7 +199,8 @@ process_dbivreg_inputs = function(inputs) {
       cluster_var
     ),
     weights = weights,
-    drop_missings = drop_missings
+    drop_missings = drop_missings,
+    conn = conn
   )
 
   design_source = sub("^FROM\\s+", "", from_statement, ignore.case = TRUE)

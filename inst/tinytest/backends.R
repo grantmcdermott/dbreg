@@ -70,7 +70,7 @@ backend_write = function(conn, name, df) {
     if (is.character(v)) "STRING" else if (is.integer(v)) "INT" else "DOUBLE"
   }, "")
   DBI::dbExecute(conn, sprintf("CREATE TABLE %s (%s)", name, paste(names(df), type, collapse = ", ")))
-  lit = function(v) if (is.character(v)) paste0("'", v, "'") else format(v, digits = 17, scientific = FALSE, trim = TRUE)
+  lit = function(v) if (is.character(v)) dbreg:::dialect_string_literal(conn, v) else format(v, digits = 17, scientific = FALSE, trim = TRUE)
   rows = do.call(paste, c(lapply(df, lit), sep = ", "))
   for (chunk in split(rows, ceiling(seq_along(rows) / 500))) {
     DBI::dbExecute(conn, sprintf("INSERT INTO %s VALUES (%s)", name, paste(chunk, collapse = "), (")))

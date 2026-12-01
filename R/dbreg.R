@@ -89,7 +89,9 @@
 #'   should be returned (i.e., no regression is run). Default is `FALSE`.
 #' @param drop_missings Logical indicating whether incomplete cases (i.e., rows
 #'   where any of the dependent, independent or FE variables are
-#'   missing) should be dropped. The default is `TRUE`, according with standard
+#'   missing) should be dropped. Missing means `NULL`, and also `NaN` on DuckDB
+#'   and Spark, where it is a value rather than a `NULL`. The default is
+#'   `TRUE`, according with standard
 #'   regression software. It is *strongly* recommended not to change this value
 #'   unless you are absolutely sure that your data have no missings and you wish
 #'   to skip some internal checks. (Even then, it probably isn't worth it.)
@@ -458,7 +460,8 @@ process_dbreg_inputs = function(inputs) {
     from_statement,
     vars = c(yvar, xvars, fe, cluster_var),
     weights = weights,
-    drop_missings = drop_missings
+    drop_missings = drop_missings,
+    conn = conn
   )
   is_balanced = NULL
 
@@ -560,25 +563,60 @@ validate_weights = function(weights, data, conn, from_statement) {
 #' Restrict the estimation sample
 #'
 #' Appends a WHERE clause dropping rows with missing `vars` (if
-#' `drop_missings`) and non-positive weights.
+#' `drop_missings`) and non-positive weights. NaN counts as missing, as in R:
+#' see [sql_not_nan()].
 #' @keywords internal
-filter_estimation_sample = function(from_statement, vars, weights = NULL, drop_missings = TRUE) {
+filter_estimation_sample = function(from_statement, vars, weights = NULL, drop_missings = TRUE, conn = NULL) {
   vars = unique(vars[!is.na(vars) & nzchar(vars)])
+  # Wrap in subquery if from_statement contains clauses that must come after WHERE
+  wrapped = from_statement
+  if (grepl("WHERE|LIMIT|ORDER\\s+BY|GROUP\\s+BY|HAVING", from_statement, ignore.case = TRUE)) {
+    wrapped = glue("FROM (SELECT * {from_statement}) AS subq")
+  }
   where_clauses = c(
     if (isTRUE(drop_missings)) paste0(vars, " IS NOT NULL"),
-    if (!is.null(weights)) paste0(weights, " > 0")
+    if (!is.null(weights)) paste0(weights, " > 0"),
+    sql_not_nan(conn, wrapped, c(if (isTRUE(drop_missings)) vars, weights))
   )
   if (!length(where_clauses)) {
     return(from_statement)
   }
-  # Wrap in subquery if from_statement contains clauses that must come after WHERE
-  if (grepl("WHERE|LIMIT|ORDER\\s+BY|GROUP\\s+BY|HAVING", from_statement, ignore.case = TRUE)) {
-    from_statement = glue("FROM (SELECT * {from_statement}) AS subq")
-  }
   glue("
-  {from_statement}
+  {wrapped}
   WHERE {paste(where_clauses, collapse = ' AND ')}
   ")
+}
+
+#' NaN filter
+#'
+#' `NOT isnan()` clauses for the floating-point columns among `vars`, on the
+#' backends where NaN is a value rather than a `NULL` ([dialect_is_nan()]):
+#' there a NaN passes `IS NOT NULL` and `> 0`, and one NaN makes every moment
+#' NaN. The floating-point columns are those an empty result returns as plain
+#' doubles (dates and 64-bit integers carry a class).
+#' @param conn Database connection (`NULL`: no clauses).
+#' @param from_statement `FROM` clause the columns are read from.
+#' @param vars Column names.
+#' @return Character vector of SQL predicates (possibly empty).
+#' @keywords internal
+sql_not_nan = function(conn, from_statement, vars) {
+  vars = unique(vars[!is.na(vars) & nzchar(vars)])
+  if (is.null(conn) || !length(vars) || is.null(dialect_is_nan(conn, vars[1L]))) {
+    return(character(0))
+  }
+  # (a failing query is left to the fit, whose error is the one users know)
+  schema = tryCatch(
+    dbGetQuery(conn, dialect_limit(conn, glue("SELECT {paste(vars, collapse = ', ')} {from_statement}"), 0)),
+    error = function(e) NULL
+  )
+  if (is.null(schema) || ncol(schema) != length(vars)) {
+    return(character(0))
+  }
+  float = vapply(schema, function(x) is.double(x) && !is.object(x), logical(1))
+  if (!any(float)) {
+    return(character(0))
+  }
+  paste("NOT", dialect_is_nan(conn, vars[float]))
 }
 
 # sql_weight_expr: returns a weight expression or NULL if no weights
