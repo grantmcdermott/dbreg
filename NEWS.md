@@ -54,9 +54,23 @@ Bug fixes
 - When breaks come from a sample (large data, or `randcut < 1`), the outer
   breaks are the true minimum and maximum of `x`, so no rows fall outside the
   bins.
+- Alternating projections and constrained `dbbinsreg()` (`smooth > 0`) now
+  run on open-source Spark and Databricks clusters, which have no `CREATE
+  TEMPORARY TABLE ... AS`: intermediate results are cached temporary views
+  there, and session temporary tables on Databricks SQL warehouses. (#89)
 
 New features
 
+- Faster multi-way fixed effects with `strategy = "demean"`: a direct
+  solver replaces alternating projections, which were slow or failed to
+  converge on poorly connected FE. On well-connected FE, which are quick to
+  solve either way, alternating projections can still be 2-3x faster. On
+  backends other than DuckDB, the direct solver reads crosstabs of the FE
+  into R over the network, and is used only when they have at most
+  `dbreg.fe_max_crosstab` rows (default 1e7). It
+  is tested on DuckDB and Spark; elsewhere, an error in it falls back to
+  alternating projections with a warning asking for a bug report. Opt out
+  with `options(dbreg.ap_solver = "iterative")`. (#89)
 - The `"moments"` strategy is much faster with factor regressors, including
   `i()` terms and interactions with factors. Instead of expanding every factor
   into dummies and summing the products of every pair of dummies on every row,

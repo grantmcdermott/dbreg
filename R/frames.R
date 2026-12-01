@@ -90,8 +90,10 @@ absorbed_regressors = function(inputs, frame, x_sql, x_names, ss) {
 #' Sweeps out the fixed effects from the outcome and regressors, producing
 #' `<var>_tilde` columns in a `demeaned` CTE. One FE and balanced, unweighted
 #' two-way panels are demeaned analytically in SQL. Otherwise (3+ FE, or two
-#' FE that are weighted or unbalanced) alternating projections are run into a
-#' temp table, which `cleanup()` drops.
+#' FE that are weighted or unbalanced) the FE are solved directly from
+#' sufficient statistics ([build_fe_solver_frame()]), or by alternating
+#' projections (see `dbreg.ap_solver` in [dbreg-options]), into temp tables
+#' that `cleanup()` drops.
 #'
 #' @inheritParams build_base_frame
 #' @param tag Prefix for messages, e.g. `"dbreg"`.
@@ -117,11 +119,70 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
     }
     use_ap = !is.null(weights) || !isTRUE(is_balanced)
   }
-  if (use_ap && verbose) {
-    message(sprintf("[%s] Using alternating projections for FE demeaning", tag))
-  }
   if (use_ap && sql_only) {
     stop(sprintf("[%s] sql_only is not supported for alternating projections.", tag), call. = FALSE)
+  }
+
+  # Direct solver first (R/fe_solver.R; see `dbreg.ap_solver` in
+  # [dbreg-options]). AP remains the fallback.
+  if (use_ap) {
+    solver = getOption("dbreg.ap_solver", "auto")
+    if (!(is.character(solver) && length(solver) == 1L && solver %in% c("auto", "moments", "iterative"))) {
+      stop(sprintf("[%s] dbreg.ap_solver must be \"auto\", \"moments\" or \"iterative\".", tag), call. = FALSE)
+    }
+    backend = detect_backend(conn)
+    if (solver != "iterative") {
+      # Remote backends send the FE crosstabs over the network into R: under
+      # "auto", cap their rows (narrow rows, and AP is the dearer fallback,
+      # hence a higher default than compress_nmax; an explicit "moments" is
+      # not capped, as an explicit "compress" isn't)
+      max_collect = Inf
+      if (solver == "auto" && backend != "duckdb") {
+        max_collect = getOption("dbreg.fe_max_crosstab", 1e7)
+        if (!(is.numeric(max_collect) && length(max_collect) == 1L && !is.na(max_collect) && max_collect > 0)) {
+          stop(sprintf("[%s] dbreg.fe_max_crosstab must be a positive number.", tag), call. = FALSE)
+        }
+      }
+      # A failed solve, the cap or memory falls back to AP. Other errors are
+      # bugs on the tested backends; elsewhere they are more likely SQL
+      # dialect gaps, so "auto" falls back with a warning asking for a report
+      tested = backend %in% fe_solver_tested_backends
+      fallback = function(e) {
+        if (solver == "moments") stop(e)
+        message(sprintf("[%s] Direct FE solver not used (%s); using alternating projections", tag, conditionMessage(e)))
+        NULL
+      }
+      untested_failure = function(e) {
+        report = fe_solver_report(conn, backend, e)
+        if (solver == "moments") {
+          stop(sprintf("[%s] %s", tag, report), call. = FALSE)
+        }
+        warning(sprintf(
+          "[%s] %s\nUsing alternating projections instead. To skip the direct solver, set options(dbreg.ap_solver = \"iterative\").",
+          tag, report
+        ), call. = FALSE)
+        NULL
+      }
+      direct = tryCatch(
+        build_fe_solver_frame(inputs, x_sql, x_names, tag = tag, max_collect = max_collect),
+        dbreg_fe_unsolved = fallback,
+        error = function(e) {
+          if (grepl("cannot allocate", conditionMessage(e))) {
+            fallback(e)
+          } else if (!tested) {
+            untested_failure(e)
+          } else {
+            stop(e)
+          }
+        }
+      )
+      if (!is.null(direct)) {
+        return(direct)
+      }
+    }
+  }
+  if (use_ap && verbose) {
+    message(sprintf("[%s] Using alternating projections for FE demeaning", tag))
   }
 
   cleanup = function() invisible(NULL)

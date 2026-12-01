@@ -178,11 +178,15 @@ the presence of a single FE. It is also identical for the two-way FE
 (TWFE) case if your panel is balanced. For unbalanced two-way panels,
 however, the double demeaning strategy is not algebraically equivalent to
 the fixed effects projection and therefore does not recover the exact TWFE
-coefficients. In such cases, and also for weighted two-way FE, \code{dbreg}
-uses alternating projections (AP) to recover the exact FE coefficients,
-at the cost of extra passes over the data. AP also generalizes the
-\code{"demean"} strategy to three or more FE. See \link{dbreg-options} for AP
-tuning options.
+coefficients. In such cases, and also for weighted two-way FE or three
+or more FE, \code{dbreg} solves the FE normal equations directly from
+sufficient statistics computed in SQL (sums within FE levels and
+crosstabs of the FE), without iterating over the rows, and then forms
+the demeaned rows in SQL. This recovers the exact FE coefficients. When
+the FE crosstabs are too large to read into R from a backend other
+than DuckDB (see \code{dbreg.fe_max_crosstab}), or if the direct solve fails,
+it falls back to alternating projections (AP), at the cost of extra
+passes over the data. See \link{dbreg-options} for tuning options.
 \item \code{"mundlak"}: a generalized Mundlak (1978), or correlated random effects
 (CRE) estimator that regresses Y on X plus group means of X:
 \deqn{Y_{it} = \alpha + \beta X_{it} + \gamma \bar{X}_i + \varepsilon_{it} \quad \text{(one-way)}}
@@ -210,9 +214,10 @@ Arkhangelsky & Imbens (2024).
 However, the demeaning approaches invite tradeoffs of their own. For example,
 the single-pass double demeaning transformation only obtains exact TWFE
 results for balanced panels with two FE. For unbalanced panels, weighted
-regressions, or three or more FE, \code{dbreg} uses alternating projections
-(iterative demeaning) which is exact but requires multiple passes and may be
-slower to converge on very large datasets. In such cases, \code{"mundlak"} (CRE)
+regressions, or three or more FE, \code{dbreg} solves the FE exactly from
+sufficient statistics or, as a fallback, by alternating projections (iterative
+demeaning, exact but with multiple passes, and slow to converge when the FE
+are poorly connected). In such cases, \code{"mundlak"} (CRE)
 may be preferable as it is a single-pass estimator that obtains consistent
 coefficients regardless of panel structure and FE count, but at the "cost" of
 recovering a different estimand. (It is a different model to TWFE, after
@@ -242,10 +247,10 @@ compressed data) THEN \code{"moments"}.
 \item ELSE IF 2 FE AND (poor compression ratio OR too big compressed data):
 \itemize{
 \item IF balanced panel THEN \code{"demean"}.
-\item ELSE \code{"demean"} via alternating projections.
+\item ELSE \code{"demean"} via the direct FE solver (or alternating projections).
 }
 \item ELSE IF 3+ FE AND (poor compression ratio OR too big compressed data)
-THEN \code{"demean"} via alternating projections.
+THEN \code{"demean"} via the direct FE solver (or alternating projections).
 \item ELSE THEN \code{"compress"}.
 }
 
