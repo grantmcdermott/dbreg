@@ -77,6 +77,11 @@ dat$z = dat$x1 + rnorm(n)
 dat$d = 0.5 * dat$z + rnorm(n)
 dat$y = 1 + 0.7 * dat$x1 - 0.3 * dat$x2 + 0.4 * dat$d + 0.2 * dat$d1 + sin(dat$fe1) + dat$fe2 / 10 + rnorm(n)
 dat$cnt = rpois(n, exp(0.3 + 0.4 * dat$x1 + dat$fe2 / 20))
+# Discrete instrument and endogenous regressor, for IV compress
+dat$zc = sample(0:2, n, TRUE)
+dat$dc = as.integer(dat$zc + rbinom(n, 1, 0.5) > 1)
+# Group means of the regressors by fe1: the Mundlak reference (R side only)
+mundlak_dat = transform(dat, m_d1 = ave(d1, fe1), m_x1 = ave(x1, fe1))
 
 fx = function(...) suppressMessages(feols(..., data = dat, fixef.rm = "none"))
 
@@ -119,6 +124,18 @@ cases = list(
   list(label = "demean 2 FE (AP), integer outcome",
        db = function(conn) dbreg(cnt ~ d1 + x1 | grp + d2, conn = conn, table = "dat", strategy = "demean"),
        ref = fx(cnt ~ d1 + x1 | grp + d2, vcov = "iid")),
+  list(label = "compress, clustered",
+       db = function(conn) dbreg(y ~ d1 + d2, conn = conn, table = "dat", strategy = "compress", vcov = ~cl),
+       ref = fx(y ~ d1 + d2, vcov = ~cl)),
+  # Mundlak: the slopes of OLS on X and the fe1 means of X (integer d1:
+  # exercises the cast before AVG())
+  list(label = "mundlak, integer regressor",
+       db = function(conn) dbreg(y ~ d1 + x1 | fe1, conn = conn, table = "dat", strategy = "mundlak"),
+       ref = suppressMessages(feols(y ~ d1 + x1 + m_d1 + m_x1, data = mundlak_dat, vcov = "iid")),
+       coefs = c("d1", "x1")),
+  list(label = "iv compress, clustered",
+       db = function(conn) dbivreg(y ~ d2 | dc ~ zc, conn = conn, table = "dat", strategy = "compress", vcov = ~cl),
+       ref = fx(y ~ d2 | dc ~ zc, vcov = ~cl)),
   list(label = "iv moments",
        db = function(conn) dbivreg(y ~ x1 | d ~ z, conn = conn, table = "dat", strategy = "moments", vcov = "hc1"),
        ref = fx(y ~ x1 | d ~ z, vcov = "hc1")),
@@ -166,11 +183,12 @@ for (backend in backends_requested()) {
     ref = case[["ref"]]
     # Compare on fixest's coefficients (dbreg may also report FE as dummies)
     b_ref = coef(ref)
-    names(b_ref) = sub("^fit_", "", names(b_ref))
-    nm = names(b_ref)
+    se_ref = se(ref)
+    names(b_ref) = names(se_ref) = sub("^fit_", "", names(b_ref))
+    nm = if (is.null(case[["coefs"]])) names(b_ref) else case[["coefs"]]
     V = as.matrix(vcov(fit))
-    expect_equal(unname(coef(fit)[nm]), unname(b_ref), tolerance = ctol, info = paste(info, "(coef)"))
-    expect_equal(unname(sqrt(diag(V)[nm])), as.vector(se(ref)), tolerance = ctol, info = paste(info, "(se)"))
+    expect_equal(unname(coef(fit)[nm]), unname(b_ref[nm]), tolerance = ctol, info = paste(info, "(coef)"))
+    expect_equal(unname(sqrt(diag(V)[nm])), unname(as.vector(se_ref[nm])), tolerance = ctol, info = paste(info, "(se)"))
     expect_equal(as.numeric(fit[["nobs_orig"]]), as.numeric(nobs(ref)), info = paste(info, "(nobs)"))
   }
 
