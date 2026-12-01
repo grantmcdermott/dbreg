@@ -762,6 +762,24 @@ sql_cast_double = function(sql, conn) {
   sprintf("CAST(%s AS %s)", sql, type)
 }
 
+#' Run a query, with 64-bit integer columns as doubles
+#'
+#' Drivers return BIGINT (e.g. counts) as bit64 `integer64`: RPostgres, odbc
+#' (SQL Server, Spark/Databricks) and DuckDB with `bigint = "integer64"`.
+#' Arithmetic that mixes a double with an integer64 truncates the double
+#' (`2502.9 / n` is `2502 / n`) and `pt()`/`qt()` return nonsense for an
+#' integer64 df, so results are converted on the way in. Doubles hold
+#' integers exactly up to 2^53.
+#' @param conn Database connection
+#' @param sql Query
+#' @keywords internal
+db_query = function(conn, sql) {
+  res = dbGetQuery(conn, sql)
+  i64 = vapply(res, inherits, logical(1), "integer64")
+  res[i64] = lapply(res[i64], as.numeric)
+  res
+}
+
 #' Generate SQL COUNT expression with proper casting
 #' 
 #' Returns an aliased COUNT expression that handles:

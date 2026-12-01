@@ -385,7 +385,7 @@ dbivreg_run_frame = function(inputs, frame, label) {
   if (verbose) {
     message(sprintf("[dbivreg] Executing %s%s SQL\n", if (!is.null(weights)) "weighted " else "", label))
   }
-  moments_df = dbGetQuery(conn, moments_sql)
+  moments_df = db_query(conn, moments_sql)
   if (data_only) {
     return(moments_df)
   }
@@ -438,7 +438,7 @@ execute_iv_compress_strategy = function(inputs) {
   if (verbose) {
     message(if (!is.null(weights)) "[dbivreg] Executing weighted compressed IV SQL\n" else "[dbivreg] Executing compressed IV SQL\n")
   }
-  dat = dbGetQuery(conn, compress_sql)
+  dat = db_query(conn, compress_sql)
   if (data_only) {
     dat[["dbreg_cell"]] = NULL
     return(dat)
