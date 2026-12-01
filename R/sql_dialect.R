@@ -186,6 +186,21 @@ dialect_count = function(backend, expr = "*", distinct = FALSE, alias = NULL) {
   if (is.null(alias)) out else paste(out, "AS", alias)
 }
 
+#' Natural logarithm
+#'
+#' `LN()` on most backends. SQL Server calls it `LOG()`. RSQLite's SQLite has
+#' no `LN()`, and its `LOG()` is natural while SQLite's built-in `log()` is
+#' base 10, so SQLite divides by `LOG(e)`: right in either case.
+#' @inheritParams dialect_cast_double
+#' @keywords internal
+dialect_ln = function(backend, x) {
+  switch(dialect_backend(backend),
+    sqlserver = sprintf("LOG(%s)", x),
+    sqlite = sprintf("(LOG(%s) / LOG(2.718281828459045))", x),
+    sprintf("LN(%s)", x)
+  )
+}
+
 #' Random number expression
 #' @param backend Backend name from [detect_backend()], or a connection.
 #' @return SQL expression for a random value (e.g. `"RANDOM()"`, `"NEWID()"`).

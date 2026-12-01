@@ -64,11 +64,13 @@ glm_family = function(family) {
 # of {eta} and {mu}), start (eta at glm()'s starting values, from {y} and
 # the prior weights {w}), var (variance function of {mu}) and dev (unit
 # deviance of {y} and {mu}); `bounds` of eta inside which mu is in (0, 1),
-# up to machine epsilon (as glm()'s links)
-glm_family_sql = function(family) {
+# up to machine epsilon (as glm()'s links). `backend` (a name or connection)
+# picks the SQL of the natural logarithm (see dialect_ln())
+glm_family_sql = function(family, backend) {
   eps = .Machine[["double.eps"]]
   floor_eps = function(x) sprintf("(CASE WHEN %1$s < %2$.17g THEN %2$.17g ELSE %1$s END)", x, eps)
-  logit_start = "LN(({w} * {y} + 0.5) / ({w} * (1 - {y}) + 0.5))"
+  ln = function(x) dialect_ln(backend, x)
+  logit_start = ln("({w} * {y} + 0.5) / ({w} * (1 - {y}) + 0.5)")
   link = switch(
     family[["link"]],
     logit = list(
@@ -86,16 +88,16 @@ glm_family_sql = function(family) {
       # (1 - exp(-x) by its series for small x, where it would cancel)
       mu = "CASE WHEN EXP({eta}) < 1e-3 THEN EXP({eta}) * (1 - EXP({eta}) * (0.5 - EXP({eta}) * (1.0 / 6 - EXP({eta}) / 24))) ELSE 1 - EXP(-EXP({eta})) END",
       mu_eta = floor_eps("EXP({eta} - EXP({eta}))"),
-      start = "LN(-LN(({w} * (1 - {y}) + 0.5) / ({w} + 1)))"
+      start = ln(paste0("-", ln("({w} * (1 - {y}) + 0.5) / ({w} + 1)")))
     ),
     # (mu floored at epsilon as by glm(): otherwise mu'^2 / V(mu) = mu' * mu' / mu
     # blows up where exp() underflows)
-    log = list(bounds = NULL, mu = floor_eps("EXP({eta})"), mu_eta = "{mu}", start = "LN({y} + 0.1)")
+    log = list(bounds = NULL, mu = floor_eps("EXP({eta})"), mu_eta = "{mu}", start = ln("{y} + 0.1"))
   )
-  ylogy = "CASE WHEN {y} > 0 THEN {y} * LN({y} / {mu}) ELSE 0 END"
+  ylogy = paste0("CASE WHEN {y} > 0 THEN {y} * ", ln("{y} / {mu}"), " ELSE 0 END")
   binomial = family[["family"]] %in% c("binomial", "quasibinomial")
   variance = if (binomial) {
-    list(var = "{mu} * (1 - {mu})", dev = paste0("2 * (", ylogy, " + CASE WHEN {y} < 1 THEN (1 - {y}) * LN((1 - {y}) / (1 - {mu})) ELSE 0 END)"))
+    list(var = "{mu} * (1 - {mu})", dev = paste0("2 * (", ylogy, " + CASE WHEN {y} < 1 THEN (1 - {y}) * ", ln("(1 - {y}) / (1 - {mu})"), " ELSE 0 END)"))
   } else {
     list(var = "{mu}", dev = paste0("2 * (", ylogy, " - ({y} - {mu}))"))
   }
@@ -198,7 +200,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     "conn", "fml", "fe", "yvar", "xvars", "weights", "intercept", "family",
     "from_statement", "vcov_type_req", "ssc", "verbose", "offset"
   ))
-  fsql = glm_family_sql(family)
+  fsql = glm_family_sql(family, conn)
   pw = if (is.null(weights)) "1.0" else weights
   max_iter = getOption("dbreg.glm_max_iter", 25L)
   tol = getOption("dbreg.glm_tol", 1e-8)

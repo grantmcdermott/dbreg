@@ -170,10 +170,16 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   ct = tmp("ct")
   dialect_create_temp_table(backend, conn, ct, paste0(
     "SELECT l.idx AS bi, t.idx, t.n FROM (",
-    paste(c(vapply(seq_along(others), function(o) paste0(
-      "SELECT b.", fe[big], " AS dbreg_key, ", gidx(o, "k"), " AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b JOIN ", lk[o],
-      " k ON b.", fe[others[o]], " = k.dbreg_key WHERE b.dbreg_fes_w > 0 GROUP BY b.", fe[big], ", k.idx"
-    ), character(1)), paste0("SELECT dbreg_key, idx, n FROM ", lv, " WHERE 1 = 0")), collapse = " UNION ALL "), # (no rows: one FE)
+    if (length(others)) {
+      paste(vapply(seq_along(others), function(o) paste0(
+        "SELECT b.", fe[big], " AS dbreg_key, ", gidx(o, "k"), " AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b JOIN ", lk[o],
+        " k ON b.", fe[others[o]], " = k.dbreg_key WHERE b.dbreg_fes_w > 0 GROUP BY b.", fe[big], ", k.idx"
+      ), character(1)), collapse = " UNION ALL ")
+    } else {
+      # One FE: no rows. Read from base, not lv, which the query joins below
+      # (MySQL can't read a temporary table twice in one query)
+      paste0("SELECT b.", fe[big], " AS dbreg_key, 0 AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b WHERE 1 = 0 GROUP BY b.", fe[big])
+    },
     ") t JOIN ", lv, " l ON t.dbreg_key = l.dbreg_key"
   ))
   n_collect = 0
