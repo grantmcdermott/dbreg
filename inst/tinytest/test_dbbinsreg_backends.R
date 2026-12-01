@@ -290,15 +290,15 @@ expect_equal(nres$opt$N, nrow(cl))
 
 half_null = data.frame(id = 1:20000, x = c(rep(NA, 10000), runif(10000)))
 dbWriteTable(con, "half_null", half_null)
-smp = dbGetQuery(con, dbreg:::sql_sample("id", "half_null", "x IS NOT NULL", 1000, "duckdb"))
+smp = dbGetQuery(con, dbreg:::dialect_sample("duckdb", "id", "half_null", "x IS NOT NULL", 1000))
 expect_equal(nrow(smp), 1000L, info = "filter runs before sampling")
 expect_true(all(smp$id > 10000))
 # Spark's TABLESAMPLE (n ROWS) is a LIMIT, so Spark uses a random filter instead
-spark_sql = dbreg:::sql_sample("x", "t", "x IS NOT NULL", 1000, "spark", n_rows = 50000)
+spark_sql = dbreg:::dialect_sample("spark", "x", "t", "x IS NOT NULL", 1000, n_rows = 50000)
 expect_false(grepl("TABLESAMPLE", spark_sql))
 expect_true(grepl("rand() < ", spark_sql, fixed = TRUE))
 expect_true(grepl("LIMIT 1000", spark_sql, fixed = TRUE))
-expect_false(grepl("rand() <", dbreg:::sql_sample("x", "t", "x IS NOT NULL", 1000, "spark", n_rows = 900),
+expect_false(grepl("rand() <", dbreg:::dialect_sample("spark", "x", "t", "x IS NOT NULL", 1000, n_rows = 900),
                    fixed = TRUE), info = "no thinning when n >= rows")
 
 #

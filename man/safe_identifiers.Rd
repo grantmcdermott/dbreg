@@ -7,7 +7,7 @@
 safe_identifiers(x, taken = character(), fold_case = FALSE)
 }
 \arguments{
-\item{fold_case}{Logical. Require lower case (see [folds_identifier_case()]).}
+\item{fold_case}{Logical. Require lower case (see [dialect_folds_case()]).}
 }
 \description{
 Leaves safe names unchanged; otherwise replaces invalid characters with `_`

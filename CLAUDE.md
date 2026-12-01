@@ -31,7 +31,8 @@ dbreg(weight ~ Time | Diet + Chick, data = ChickWeight, strategy = "mundlak")
   - `frames.R` — estimation frames: base, demeaned (incl. AP) CTEs and the moments query over them
   - `fit.R` — estimators on sufficient statistics (`cross_moments()`, `fit_ols()`, `fit_2sls()`, `fit_meat()`)
   - `vcov.R` — variance-covariance and meat matrix computation (shared across strategies)
-  - `utils.R` — shared helpers: SQL dialect, formula parsing, connection setup, `env2env`
+  - `sql_dialect.R` — everything that differs between database backends (`detect_backend()`, `dialect_*()`)
+  - `utils.R` — shared helpers: formula parsing, connection setup, query results (`db_query()`), `env2env`
   - `dbbinsreg.R` — binscatter on database backends
   - `sql_model_matrix.R` — factor/interaction expansion to SQL
   - `stats-methods.R`, `tidiers.R`, `print.R`, `gof.R`, `plot.r` — S3 methods and output
@@ -62,7 +63,7 @@ result[["coeftable"]]
 Minimize Imports — avoid adding new dependencies unless truly necessary. Non-essential packages go in Suggests/Enhances. All heavy computation should happen in SQL, not R.
 
 ### SQL Design
-Build modular, reusable SQL-generating helpers (e.g., `sql_weighted_mean()`, `sql_weighted_sum()`, `sql_count()`, `build_weighted_moment_terms()`) that compose into larger queries. Strategy functions (`execute_*_strategy()`) assemble these building blocks into full CTEs rather than writing bespoke SQL inline. This keeps the code DRY across strategies that share common patterns (e.g., weighted vs unweighted moment computation).
+Build modular, reusable SQL-generating helpers (e.g., `sql_weighted_mean()`, `sql_weighted_sum()`, `build_weighted_moment_terms()`) that compose into larger queries. Strategy functions (`execute_*_strategy()`) assemble these building blocks into full CTEs rather than writing bespoke SQL inline. This keeps the code DRY across strategies that share common patterns (e.g., weighted vs unweighted moment computation).
 
 ### Line Length
 No strict limit, but keep lines readable. Break long SQL strings with `paste0()` or `glue()`.
@@ -129,11 +130,13 @@ Iterative demeaning for exact FE when analytic demeaning isn't available. Uses t
 Note: AP has a convergence floor around ~1e-8 on larger datasets due to floating-point noise from repeated temp-table serialization. Use `tol = 1e-7` for large data, or consider `strategy = "mundlak"` as a single-pass alternative.
 
 ### SQL Backend Support
-Backend detection via `detect_backend()` in `R/utils.R`. Supported dialects:
+Everything that differs between backends lives in `R/sql_dialect.R`; the rest of the package writes portable SQL. `detect_backend(conn)` returns the backend name. Dialect functions are named `dialect_*()` and take the backend (a name, or a connection) first: `dialect_cast_double()`, `dialect_count()`, `dialect_limit()`, `dialect_sample()`, `dialect_create_temp_table()`, ... Backend capabilities are `dialect_*()` predicates (`dialect_folds_case()`, `dialect_reopens_temp_table()`), so other files never test backend names: add a capability there instead. Portable builders keep the `sql_` prefix. Supported dialects:
 - DuckDB (default, with reservoir sampling)
 - SQL Server (COUNT_BIG, TOP N, #temp tables, NEWID)
 - PostgreSQL, SQLite, MySQL/MariaDB
 - Spark, Athena/Presto/Trino
+
+`make test-backends` runs `inst/tinytest/test_backends.R` in Docker against DuckDB, SQLite, PostgreSQL, MySQL, MariaDB, SQL Server and Spark (open source, not Databricks); Athena/Presto/Trino and BigQuery are not covered (see `docker/README.md`).
 
 ## Testing
 
@@ -181,7 +184,7 @@ make website     # Build docs website (altdoc::render_docs)
 ## Common Pitfalls
 
 - **AP convergence floor**: On large datasets, AP stalls around ~1e-8 due to temp-table float rounding. Use `options(dbreg.ap_tol = 1e-7)` or recommend `strategy = "mundlak"`.
-- **Double-precision casts**: `FLOAT` is 4-byte on DuckDB, MySQL, Spark and Athena (`REAL`), which caps accuracy at ~1e-8. Cast via `sql_cast_double()`, never `CAST(... AS FLOAT)`.
+- **Double-precision casts**: `FLOAT` is 4-byte on DuckDB, MySQL, Spark and Athena (`REAL`), which caps accuracy at ~1e-8. Cast via `dialect_cast_double()`, never `CAST(... AS FLOAT)`. Also cast integer columns before `AVG()` or division: integer division truncates on Postgres, SQL Server and SQLite.
 - **fixest singleton removal**: When comparing dbreg results to fixest, use `fixef.rm = "none"` in `feols()` — otherwise fixest drops FE singletons and nobs won't match.
 - **Column names with dots**: DuckDB can struggle with column names like `Solar.R` in certain SQL contexts (WHERE clauses). Prefer clean column names in test data.
 - **`is_balanced` detection**: Balance check must verify both equal cell counts AND no missing cells (n_observed == n_fe1 × n_fe2).

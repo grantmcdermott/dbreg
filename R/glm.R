@@ -158,13 +158,13 @@ glm_eta = function(state, x_sql, fe = NULL, offset = NULL) {
 # that each round filters the rows with a small join.
 glm_drop_perfect_fit = function(inputs, binomial, new_table) {
   env2env(inputs, environment(), c("conn", "fe", "yvar", "from_statement"))
-  backend = detect_backend(conn)[["name"]]
+  backend = detect_backend(conn)
   perfect = paste0("MAX(", yvar, ") <= 0", if (binomial) paste0(" OR MIN(", yvar, ") >= 1"))
   repeat {
     before = from_statement
     for (f in fe) {
       levels_sql = glue("SELECT {f} FROM (SELECT * {from_statement}) t GROUP BY {f} HAVING {perfect}")
-      if (nrow(dbGetQuery(conn, sql_limit(levels_sql, 1, backend)))) {
+      if (nrow(dbGetQuery(conn, dialect_limit(backend, levels_sql, 1)))) {
         from_statement = glue("FROM (SELECT * {from_statement}) t WHERE {f} NOT IN (SELECT {f} FROM {new_table(levels_sql)})")
       }
     }
@@ -220,20 +220,20 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
 
   # Temporary tables (dropped levels, FE values of the states), dropped once
   # nothing reads them
-  backend = detect_backend(conn)[["name"]]
+  backend = detect_backend(conn)
   tabs = new.env()
   tabs[["live"]] = character(0)
   tabs[["n"]] = 0L
   seed = paste0(format(Sys.time(), "%Y%m%d_%H%M%S"), "_", sprintf("%06d", sample.int(1e6, 1)))
   new_table = function(sql) {
     tabs[["n"]] = tabs[["n"]] + 1L
-    tb = temp_table_name(sprintf("dbreg_glm_%s_%d", seed, tabs[["n"]]), backend)
-    create_temp_table_as(conn, tb, sql, backend)
+    tb = dialect_temp_name(backend, sprintf("dbreg_glm_%s_%d", seed, tabs[["n"]]))
+    dialect_create_temp_table(backend, conn, tb, sql)
     tabs[["live"]] = c(tabs[["live"]], tb)
     tb
   }
   drop_tables = function(tb) {
-    for (x in tb) drop_table_if_exists(conn, x, backend)
+    for (x in tb) dialect_drop_table(backend, conn, x)
     tabs[["live"]] = setdiff(tabs[["live"]], tb)
   }
   frame = prev = NULL
