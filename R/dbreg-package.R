@@ -26,6 +26,7 @@ globalVariables(c(
   "endog_names",
   "endog_vars",
   "exog_names",
+  "family",
   "fe",
   "fml",
   "from_statement",

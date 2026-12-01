@@ -145,19 +145,20 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
   num = function(df) as.data.frame(lapply(df, as.numeric)) # (BIGINT may come back as integer64)
   n1 = as.numeric(q(paste0("SELECT n FROM ", lv, " ORDER BY idx"))[["n"]])
   oth = lapply(lk, function(tb) num(q(paste0("SELECT n, cnt, ", paste0("s", j, collapse = ", "), " FROM ", tb, " ORDER BY idx"))))
-  d = unlist(lapply(oth, `[[`, "n"))
-  cnt = unlist(lapply(oth, `[[`, "cnt"))
-  B = do.call(rbind, lapply(oth, function(x) as.matrix(x[sprintf("s%d", j)])))
+  # (with one FE there are no others: m = 0, and only a1 = D1^-1 s is left)
+  d = as.numeric(unlist(lapply(oth, `[[`, "n")))
+  cnt = as.numeric(unlist(lapply(oth, `[[`, "cnt")))
+  B = do.call(rbind, c(list(matrix(0, 0, nv)), lapply(oth, function(x) as.matrix(x[sprintf("s%d", j)]))))
   m = length(d)
 
   # Crosstab of FE 1 with the others (kept, for a1), read as a sparse N1
   ct = tmp("ct")
   create_temp_table_as(conn, ct, paste0(
     "SELECT l.idx AS bi, t.idx, t.n FROM (",
-    paste(vapply(seq_along(others), function(o) paste0(
+    paste(c(vapply(seq_along(others), function(o) paste0(
       "SELECT b.", fe[big], " AS key, ", gidx(o, "k"), " AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b JOIN ", lk[o],
       " k ON b.", fe[others[o]], " = k.key WHERE b.dbreg_fes_w > 0 GROUP BY b.", fe[big], ", k.idx"
-    ), character(1)), collapse = " UNION ALL "),
+    ), character(1)), paste0("SELECT key, idx, n FROM ", lv, " WHERE 1 = 0")), collapse = " UNION ALL "), # (no rows: one FE)
     ") t JOIN ", lv, " l ON t.key = l.key"
   ), backend)
   nt = num(q(paste0("SELECT bi, idx, n FROM ", ct)))
@@ -189,7 +190,13 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
   # References: in each connected component of the FE graph, one level of
   # each other FE is set to 0, which removes the null space a constant
   # moving between FE gives (it would grow without bound in the iterations).
-  comp = fe_components(N1, O, m)
+  # The components depend only on which levels meet, so repeated solves on
+  # the same rows (the iterations of a GLM, R/glm.R) reuse them while the
+  # sparsity pattern is the same.
+  pattern = list(dim(N1), N1@p, N1@i, O@p, O@i)
+  cache = inputs[["fe_components_cache"]]
+  comp = if (identical(cache[["pattern"]], pattern)) cache[["comp"]] else fe_components(N1, O, m)
+  inputs[["fe_components_cache"]] = list(pattern = pattern, comp = comp)
   ref = !duplicated(paste(comp, rep(seq_along(others), G[others])))
   # Levels that FE 1 absorbs entirely (a FE nested in it): S_ll = d_l -
   # sum_i N_il^2 / n_i is zero up to rounding, and so is their row of S (S is
@@ -264,7 +271,10 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
       sql_count(conn, "n_total"),
       vapply(seq_along(fe), function(k) sql_count(conn, sprintf("n_fe%d", k), fe[k], distinct = TRUE), character(1))
     ),
-    cleanup = cleanup
+    cleanup = cleanup,
+    # the FE values of each column of Z, centered at `mu` (j = 0 is y), in a
+    # table per FE (for GLMs: R/glm.R)
+    fe_values = list(tables = vals, fe = fe[c(big, others)], mu = mu)
   )
 }
 

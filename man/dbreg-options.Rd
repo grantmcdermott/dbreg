@@ -77,6 +77,19 @@ table write is costly, and \code{"join"} elsewhere.
 }
 }
 
+\section{Generalized linear models}{
+
+Used by \code{\link[=dbreg]{dbreg()}} with a \code{family} other than \code{"gaussian"}.
+\itemize{
+\item \code{dbreg.glm_tol}: Convergence tolerance of iteratively reweighted least
+squares: the relative change of the deviance,
+\verb{|dev - dev_old| / (0.1 + |dev|)}, as in \code{\link[stats:glm]{stats::glm()}} and
+\code{fixest::feglm()}. Default \code{1e-8}.
+\item \code{dbreg.glm_max_iter}: Maximum number of iterations, and of step halvings
+within one. Default \code{25}.
+}
+}
+
 \examples{
 # Set an option for a block of code, then restore the previous value
 op = options(dbreg.ap_tol = 1e-8)

@@ -64,6 +64,16 @@
 #'   `"window"`. Convergence is checked after each batch, so up to
 #'   `dbreg.ap_batch_size - 1` extra cycles may run. Default `3`.
 #'
+#' @section Generalized linear models:
+#' Used by [dbreg()] with a `family` other than `"gaussian"`.
+#'
+#' - `dbreg.glm_tol`: Convergence tolerance of iteratively reweighted least
+#'   squares: the relative change of the deviance,
+#'   `|dev - dev_old| / (0.1 + |dev|)`, as in [stats::glm()] and
+#'   `fixest::feglm()`. Default `1e-8`.
+#' - `dbreg.glm_max_iter`: Maximum number of iterations, and of step halvings
+#'   within one. Default `25`.
+#'
 #' @examples
 #' # Set an option for a block of code, then restore the previous value
 #' op = options(dbreg.ap_tol = 1e-8)

@@ -100,6 +100,9 @@ predict.dbreg = function(
 ) {
   interval = match.arg(interval)
   strategy = object[["strategy"]] 
+  if (!is.null(object[["family"]])) {
+    stop("predict() is not yet supported for GLMs.", call. = FALSE)
+  }
 
   # Demean strategy doesn't support intervals (FE uncertainty not available)
   if (strategy == "demean" && interval != "none") {

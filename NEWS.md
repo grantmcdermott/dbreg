@@ -43,6 +43,13 @@ New features
   to converge on poorly connected FE. On well-connected FE, which are quick
   to solve either way, alternating projections can still be 2-3x faster. Opt
   out with `options(dbreg.ap_solver = "iterative")`. (#89)
+- Generalized linear models: `dbreg(..., family = poisson)` (also
+  `quasipoisson`, and `binomial` and `quasibinomial` with logit, probit or
+  cloglog links). They are fit by iteratively reweighted least squares, each
+  iteration a weighted least squares pass in SQL, with any number of fixed
+  effects (solved directly at each iteration), weights, and iid, HC1 or
+  clustered standard errors. Convergence and step halving are those of
+  `fixest::feglm()`. Results match `glm()` and `fixest::feglm()`.
 - `dbbinsreg()` is much faster and lighter on memory for unconstrained
   binscatters (`smooth = 0`, the default). Bin assignment, bin geometry and
   the regression now all run in the database, and only aggregates return to

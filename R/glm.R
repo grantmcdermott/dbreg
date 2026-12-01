@@ -1,0 +1,401 @@
+# Generalized linear models by iteratively reweighted least squares (IRLS)
+#
+# Each IRLS step is a weighted least squares fit of the working response z on
+# the regressors, with working weights w, both SQL expressions of the linear
+# predictor eta of the previous step:
+#
+#   mu = linkinv(eta),  w = w_prior * mu'^2 / V(mu),  z = eta + (y - mu) / mu'
+#
+# with mu' = dmu/deta. A step is thus the linear model on the source with z
+# and w as two more columns: the frames (frames.R), fit_ols() and the score
+# pass are reused as they are, with z as the outcome and w as the weights.
+# X'WX and X'Wz are summed in SQL at each step; R only solves the small
+# system.
+#
+# The state of the iterations is eta = x'b + c + FE values: the coefficients,
+# a constant, and with fixed effects one small table of values per FE, keyed
+# by its levels (from the FE values that the direct solver,
+# build_fe_solver_frame(), leaves in tables for every column: those of z
+# less those of X times the coefficients). eta is linear in the state, so
+# step halving averages two states. The iterations, their convergence on the
+# deviance and step halving are those of fixest::feglm().
+#
+# Variance: the last step's bread is (X'WX)^-1 (the expected information, as
+# glm() and feglm()), and its scores w (z - x'b) x = w_prior (y - mu) mu' / V(mu) x
+# are the GLM scores, so the iid, HC1 and clustered variances are those of
+# the linear model. iid is scaled by the dispersion: 1 for binomial and
+# Poisson; for the quasi families, the Pearson statistic over the residual
+# degrees of freedom, i.e. the last step's RSS over them.
+
+#' Family of a GLM
+#'
+#' @param family A family object, function or name, as for [stats::glm()].
+#' @return The family object, or `NULL` for gaussian with identity link (OLS).
+#' @keywords internal
+glm_family = function(family) {
+  if (is.character(family)) {
+    family = get(family, mode = "function", envir = asNamespace("stats"))
+  }
+  if (is.function(family)) {
+    family = family()
+  }
+  if (!inherits(family, "family")) {
+    stop("`family` must be a family object, function or name, e.g. poisson().", call. = FALSE)
+  }
+  key = paste(family[["family"]], family[["link"]])
+  if (key == "gaussian identity") {
+    return(NULL)
+  }
+  supported = c(
+    paste(rep(c("binomial", "quasibinomial"), each = 3), c("logit", "probit", "cloglog")),
+    "poisson log", "quasipoisson log"
+  )
+  if (!key %in% supported) {
+    stop(
+      "Supported families: gaussian, binomial and quasibinomial (logit, probit or cloglog link), ",
+      "poisson and quasipoisson (log link).",
+      call. = FALSE
+    )
+  }
+  family
+}
+
+# SQL of a family, as templates: mu (inverse link of {eta}), mu_eta (dmu/deta,
+# of {eta} and {mu}), start (eta at glm()'s starting values, from {y} and
+# the prior weights {w}), var (variance function of {mu}) and dev (unit
+# deviance of {y} and {mu}); `bounds` of eta inside which mu is in (0, 1),
+# up to machine epsilon (as glm()'s links)
+glm_family_sql = function(family) {
+  eps = .Machine[["double.eps"]]
+  floor_eps = function(x) sprintf("(CASE WHEN %1$s < %2$.17g THEN %2$.17g ELSE %1$s END)", x, eps)
+  link = switch(
+    family[["link"]],
+    logit = list(
+      bounds = c(-30, 30), mu = "1 / (1 + EXP(-{eta}))", mu_eta = "{mu} * (1 - {mu})",
+      start = "LN(({w} * {y} + 0.5) / ({w} * (1 - {y}) + 0.5))"
+    ),
+    probit = list(
+      bounds = c(-1, 1) * -stats::qnorm(eps), mu = sql_pnorm("{eta}"),
+      mu_eta = floor_eps("EXP(-0.5 * {eta} * {eta}) / 2.5066282746310002"),
+      # (no inverse normal in SQL: the logit start, scaled to the probit one
+      # for 0/1 outcomes; any start converges to the same estimates)
+      start = sprintf("%.17g * LN(({w} * {y} + 0.5) / ({w} * (1 - {y}) + 0.5))", stats::qnorm(0.75) / stats::qlogis(0.75))
+    ),
+    cloglog = list(
+      bounds = c(log(-log1p(-eps)), log(-log(eps))),
+      # (1 - exp(-x) by its series for small x, where it would cancel)
+      mu = "CASE WHEN EXP({eta}) < 1e-3 THEN EXP({eta}) * (1 - EXP({eta}) * (0.5 - EXP({eta}) * (1.0 / 6 - EXP({eta}) / 24))) ELSE 1 - EXP(-EXP({eta})) END",
+      mu_eta = floor_eps("EXP({eta} - EXP({eta}))"),
+      start = "LN(-LN(({w} * (1 - {y}) + 0.5) / ({w} + 1)))"
+    ),
+    # (mu floored at epsilon as by glm(): otherwise mu'^2 / V(mu) = mu' * mu' / mu
+    # blows up where exp() underflows)
+    log = list(bounds = NULL, mu = floor_eps("EXP({eta})"), mu_eta = "{mu}", start = "LN({y} + 0.1)")
+  )
+  ylogy = "CASE WHEN {y} > 0 THEN {y} * LN({y} / {mu}) ELSE 0 END"
+  variance = if (family[["family"]] %in% c("binomial", "quasibinomial")) {
+    list(var = "{mu} * (1 - {mu})", dev = paste0("2 * (", ylogy, " + CASE WHEN {y} < 1 THEN (1 - {y}) * LN((1 - {y}) / (1 - {mu})) ELSE 0 END)"))
+  } else {
+    list(var = "{mu}", dev = paste0("2 * (", ylogy, " - ({y} - {mu}))"))
+  }
+  c(link, variance)
+}
+
+# Standard normal CDF of the SQL expression `x`: Hart's rational approximation
+# with a continued fraction in the tail (as in West, 2005). Relative error
+# below 1e-13 for |x| < 5, about 1e-8 where the CDF is below 1e-12
+sql_pnorm = function(x) {
+  a = sprintf("ABS(%s)", x)
+  horner = function(cf) Reduce(function(acc, k) sprintf("(%s * %s + %.17g)", acc, a, k), rev(cf)[-1], sprintf("%.17g", cf[length(cf)]))
+  p = c(220.206867912376, 221.213596169931, 112.079291497871, 33.912866078383, 6.37396220353165, 0.700383064443688, 0.0352624965998911)
+  q = c(
+    440.413735824752, 793.826512519948, 637.333633378831, 296.564248779674, 86.7807322029461, 16.064177579207,
+    1.75566716318264, 0.0883883476483184
+  )
+  e = sprintf("EXP(-0.5 * %s * %s)", x, x)
+  cfrac = sprintf("(%1$s + 1 / (%1$s + 2 / (%1$s + 3 / (%1$s + 4 / (%1$s + 0.65)))))", a)
+  lower = sprintf(
+    "(CASE WHEN %s < 7.0710678118654755 THEN %s * %s / %s ELSE %s / (2.5066282746310002 * %s) END)",
+    a, e, horner(p), horner(q), e, cfrac
+  )
+  sprintf("(CASE WHEN %s < 0 THEN %s ELSE 1 - %s END)", x, lower, lower)
+}
+
+# Fill the placeholders of a template
+glm_fill = function(template, ...) as.character(glue::glue_data(list(...), template))
+
+# Source of an IRLS step: the rows of `from_statement` with eta (SQL in their
+# columns and those of the `joins`), eta bounded, mu, mu' and the working
+# response dbreg_z and weights dbreg_w
+glm_working_from = function(from_statement, fsql, eta, y, weights, joins = character(0)) {
+  pw = if (is.null(weights)) "1.0" else weights
+  b = fsql[["bounds"]]
+  etac = if (is.null(b)) "dbreg_eta" else sprintf("CASE WHEN dbreg_eta < %1$.17g THEN %1$.17g WHEN dbreg_eta > %2$.17g THEN %2$.17g ELSE dbreg_eta END", b[1], b[2])
+  paste0(
+    "FROM (SELECT *, dbreg_eta + (", y, " - dbreg_mu) / dbreg_mueta AS dbreg_z, ",
+    pw, " * dbreg_mueta * dbreg_mueta / (", glm_fill(fsql[["var"]], mu = "dbreg_mu"), ") AS dbreg_w\n",
+    "  FROM (SELECT *, ", glm_fill(fsql[["mu_eta"]], eta = "dbreg_etac", mu = "dbreg_mu"), " AS dbreg_mueta\n",
+    "  FROM (SELECT *, ", glm_fill(fsql[["mu"]], eta = "dbreg_etac"), " AS dbreg_mu\n",
+    "  FROM (SELECT *, ", etac, " AS dbreg_etac\n",
+    "  FROM (SELECT t.*, ", eta, " AS dbreg_eta FROM (SELECT * ", from_statement, ") t",
+    paste0("\n  ", joins, collapse = ""), ") e) c) m) d) g"
+  )
+}
+
+# eta of a state of the iterations, list(b, c, tables, fe): x'b + c + the
+# values in `tables` (columns dbreg_key, dbreg_a) at each row's level of the
+# FE `fe`
+glm_eta = function(state, x_sql) {
+  k = seq_along(state[["tables"]])
+  list(
+    eta = sql_linear_predictor(c(x_sql, sprintf("COALESCE(a%d.dbreg_a, 0)", k)), c(state[["b"]], rep(1, length(k))), state[["c"]]),
+    joins = sprintf("LEFT JOIN %s a%d ON t.%s = a%d.dbreg_key", state[["tables"]], k, state[["fe"]], k)
+  )
+}
+
+# Drops, until none is left, the FE levels whose outcome is all 0 (or, for
+# binomial, all 1): their FE would be infinite (fixest's fixef.rm =
+# "perfect_fit")
+glm_drop_perfect_fit = function(inputs, binomial) {
+  env2env(inputs, environment(), c("conn", "fe", "yvar", "from_statement"))
+  backend = detect_backend(conn)[["name"]]
+  perfect = paste0("MAX(", yvar, ") <= 0", if (binomial) paste0(" OR MIN(", yvar, ") >= 1"))
+  repeat {
+    dropped = FALSE
+    for (f in fe) {
+      levels_sql = glue("SELECT {f} FROM (SELECT * {from_statement}) t GROUP BY {f} HAVING {perfect}")
+      if (nrow(dbGetQuery(conn, sql_limit(levels_sql, 1, backend)))) {
+        from_statement = glue("FROM (SELECT * {from_statement}) t WHERE {f} NOT IN ({levels_sql})")
+        dropped = TRUE
+      }
+    }
+    if (!dropped) {
+      return(from_statement)
+    }
+  }
+}
+
+# Strategy of a GLM: "moments" without FE, "demean" with them
+glm_strategy = function(inputs) {
+  env2env(inputs, environment(), c("strategy", "fe", "sql_only", "data_only"))
+  if (!strategy %in% c("auto", "moments", "demean")) {
+    stop('GLMs support strategy = "auto", "moments" or "demean".', call. = FALSE)
+  }
+  if (sql_only || data_only) {
+    stop("sql_only and data_only are not supported for GLMs.", call. = FALSE)
+  }
+  if (length(fe)) "demean" else "moments"
+}
+
+#' Execute a GLM by IRLS
+#'
+#' See the header of `R/glm.R`.
+#'
+#' @param inputs Inputs environment.
+#' @param chosen_strategy `"moments"` (no FE) or `"demean"`.
+#' @keywords internal
+execute_glm_strategy = function(inputs, chosen_strategy) {
+  env2env(inputs, environment(), c(
+    "conn", "fml", "fe", "yvar", "xvars", "weights", "intercept", "family",
+    "from_statement", "vcov_type_req", "ssc", "verbose"
+  ))
+  binomial = family[["family"]] %in% c("binomial", "quasibinomial")
+  fsql = glm_family_sql(family)
+  pw = if (is.null(weights)) "1.0" else weights
+  max_iter = getOption("dbreg.glm_max_iter", 25L)
+  tol = getOption("dbreg.glm_tol", 1e-8)
+
+  table_ref = sub("^FROM\\s+", "", from_statement, ignore.case = TRUE)
+  sql_design = sql_model_matrix(fml, conn, table_ref, expand = "all", fe_vars = fe, intercept = intercept)
+  x_sql = sql_design[["select_exprs"]]
+  x_names = sql_design[["aliases"]]
+  register_factor_display(inputs, sql_design[["factor_levels"]], sql_design[["level_aliases"]], sql_design[["i_columns"]])
+  vars = c(if (!length(fe) && intercept) "(Intercept)", x_names)
+
+  range_y = dbGetQuery(conn, glue("SELECT MIN({yvar}) AS lo, MAX({yvar}) AS hi {from_statement}"))
+  if (range_y[["lo"]] < 0 || (binomial && range_y[["hi"]] > 1)) {
+    stop(
+      if (binomial) "The outcome must be between 0 and 1 for binomial families." else "The outcome must be non-negative for Poisson families.",
+      call. = FALSE
+    )
+  }
+  if (length(fe)) {
+    from_statement = glm_drop_perfect_fit(inputs, binomial)
+  }
+
+  # Each step is a linear model on the working columns
+  step = list2env(as.list(inputs, all.names = TRUE), parent = emptyenv())
+  step[["yvar"]] = "dbreg_z"
+  step[["weights"]] = "dbreg_w"
+
+  # Tables of FE values of the states, dropped once no state reads them
+  backend = detect_backend(conn)[["name"]]
+  tabs = new.env()
+  tabs[["live"]] = character(0)
+  tabs[["n"]] = 0L
+  seed = sprintf("%06d", sample.int(1e6, 1))
+  new_table = function(sql) {
+    tabs[["n"]] = tabs[["n"]] + 1L
+    tb = temp_table_name(sprintf("dbreg_glm_%s_%d", seed, tabs[["n"]]), backend)
+    create_temp_table_as(conn, tb, sql, backend)
+    tabs[["live"]] = c(tabs[["live"]], tb)
+    tb
+  }
+  drop_tables = function(tb) {
+    for (x in tb) drop_table_if_exists(conn, x, backend)
+    tabs[["live"]] = setdiff(tabs[["live"]], tb)
+  }
+  frame = prev = NULL
+  on.exit({
+    for (f in list(prev, frame)) if (!is.null(f)) f[["cleanup"]]()
+    drop_tables(tabs[["live"]])
+  }, add = TRUE)
+  # The state halfway between two states (step halving)
+  halfway = function(old, new) {
+    out = new
+    out[["b"]] = (old[["b"]] + new[["b"]]) / 2
+    out[["c"]] = (old[["c"]] + new[["c"]]) / 2
+    out[["tables"]] = vapply(seq_along(new[["tables"]]), function(k) new_table(if (length(old[["tables"]])) {
+      paste0(
+        "SELECT n.dbreg_key, (n.dbreg_a + COALESCE(o.dbreg_a, 0)) / 2 AS dbreg_a FROM ", new[["tables"]][k],
+        " n LEFT JOIN ", old[["tables"]][k], " o ON n.dbreg_key = o.dbreg_key"
+      )
+    } else {
+      paste0("SELECT dbreg_key, dbreg_a / 2 AS dbreg_a FROM ", new[["tables"]][k])
+    }), character(1))
+    drop_tables(new[["tables"]])
+    out
+  }
+  deviance_of = function(lp) {
+    dbGetQuery(conn, paste0(
+      "SELECT SUM(", pw, " * (", glm_fill(fsql[["dev"]], y = yvar, mu = "dbreg_mu"), ")) AS dev ",
+      glm_working_from(from_statement, fsql, lp[["eta"]], yvar, weights, lp[["joins"]])
+    ))[["dev"]]
+  }
+
+  # The first step starts from glm()'s starting values; the reference state
+  # of its step halving is eta = 1e-5 (as feglm())
+  eta = glm_fill(fsql[["start"]], y = yvar, w = pw)
+  joins = character(0)
+  old = list(b = setNames(numeric(length(x_names)), x_names), c = 1e-5, tables = character(0), fe = character(0))
+  dev_old = deviance_of(glm_eta(old, x_sql))
+  dropped = character(0)
+  converged = FALSE
+  halvings = 0L
+  for (iter in seq_len(max_iter)) {
+    step[["from_statement"]] = glm_working_from(from_statement, fsql, eta, yvar, weights, joins)
+    prev = frame
+    frame = if (length(fe)) build_fe_solver_frame(step, x_sql, x_names) else build_base_frame(step, x_sql, x_names)
+    # (the previous state's tables are read by the new frame's base table only)
+    if (!is.null(prev)) prev[["cleanup"]]()
+    moments_sql = frame_moments_sql(frame, "dbreg_z", x_names, conn)
+    moments_df = dbGetQuery(conn, moments_sql)
+    S = cross_moments(moments_df, x_names, "dbreg_z", intercept = frame[["intercept"]])
+    fit = fit_ols(S, "dbreg_z", vars, drop_collinear = TRUE)
+    b = setNames(numeric(length(vars)), vars)
+    b[fit[["x"]]] = fit[["coef"]][, 1]
+    new = list(b = b[x_names], c = if ("(Intercept)" %in% vars) b[["(Intercept)"]] else 0, tables = character(0), fe = character(0))
+    if (length(fe)) {
+      # the FE of eta: those of z less those of X times b (Z was centered at
+      # `mu` before the solve)
+      fv = frame[["fe_values"]]
+      new[["c"]] = fv[["mu"]][1] - sum(new[["b"]] * fv[["mu"]][-1])
+      a_sql = paste0("g0", paste(sprintf(" - (%.17g) * g%d", new[["b"]], seq_along(new[["b"]])), collapse = ""))
+      new[["tables"]] = vapply(fv[["tables"]], function(tb) new_table(paste0("SELECT key AS dbreg_key, ", a_sql, " AS dbreg_a FROM ", tb)), character(1), USE.NAMES = FALSE)
+      new[["fe"]] = fv[["fe"]]
+    }
+    if (iter == 1 && length(fit[["dropped"]])) {
+      # Collinear regressors are dropped once: with exact collinearity,
+      # rounding could drop a different one of a set at each iteration
+      dropped = fit[["dropped"]]
+      keep = !x_names %in% dropped
+      x_sql = x_sql[keep]
+      x_names = x_names[keep]
+      vars = setdiff(vars, dropped)
+      new[["b"]] = new[["b"]][keep]
+      old[["b"]] = old[["b"]][keep]
+    }
+    lp = glm_eta(new, x_sql)
+    dev = deviance_of(lp)
+    dev_evol = dev - dev_old
+    # Step halving (feglm()): while the deviance is not finite or has grown,
+    # unless the step has converged; at the first step, a finite deviance
+    # after two halvings suffices
+    done = is.finite(dev) && (abs(dev_evol) < tol || abs(dev_evol) / (0.1 + abs(dev)) < tol)
+    h = 0L
+    if (!done && (!is.finite(dev) || dev_evol > 0)) {
+      while (!is.finite(dev) || dev - dev_old > 0) {
+        if (iter == 1 && is.finite(dev) && h >= 2) break
+        if (h == max_iter) {
+          if (!is.finite(dev)) {
+            stop(sprintf("[dbreg] IRLS diverged at iteration %d: step halving found no finite deviance.", iter), call. = FALSE)
+          }
+          break
+        }
+        h = h + 1L
+        new = halfway(old, new)
+        lp = glm_eta(new, x_sql)
+        dev = deviance_of(lp)
+      }
+      halvings = halvings + h
+      dev_evol = Inf
+    }
+    drop_tables(old[["tables"]])
+    old = new
+    dev_old = dev
+    eta = lp[["eta"]]
+    joins = lp[["joins"]]
+    converged = abs(dev_evol) / (0.1 + abs(dev)) < tol
+    if (verbose) {
+      message(sprintf("[dbreg] IRLS iteration %d: deviance %.10g%s%s", iter, dev, if (h) sprintf(" after %d step halvings", h) else "", if (converged) " (converged)" else ""))
+    }
+    if (converged) break
+  }
+  if (!converged) {
+    warning(sprintf("[dbreg] IRLS did not converge in %d iterations (see `dbreg.glm_max_iter`).", max_iter), call. = FALSE)
+  }
+  deviance = dev
+
+  n_total = as.numeric(moments_df[["n_total"]])
+  n_fe_levels = vapply(seq_along(fe), function(k) as.integer(moments_df[[sprintf("n_fe%d", k)]]), integer(1))
+  p = length(fit[["x"]])
+  df_fe = if (length(fe)) sum(n_fe_levels) - (length(fe) - 1) else 0
+  df_res = max(n_total - p - df_fe, 1)
+  n_params = p + df_fe
+  if (vcov_type_req == "cluster" && ssc == "nested") {
+    n_params = n_params - nested_fe_df(inputs, from_statement)
+  }
+  fixed_dispersion = !startsWith(family[["family"]], "quasi")
+  vcov_mat = compute_vcov(
+    vcov_type = vcov_type_req,
+    strategy = chosen_strategy,
+    XtX_inv = fit[["bread"]],
+    # (iid: sigma^2 = rss / df_res, the dispersion)
+    rss = if (fixed_dispersion) df_res else fit[["rss"]],
+    df_res = df_res,
+    nobs_orig = n_total,
+    n_params = n_params,
+    meat = fit_meat(fit, frame, "dbreg_z", step)
+  )
+
+  list(
+    coeftable = gen_coeftable(fit[["coef"]], vcov_mat, if (fixed_dispersion) Inf else df_res),
+    vcov = vcov_mat,
+    fml = fml,
+    yvar = yvar,
+    xvars = standardize_coef_names(if (length(fe)) fit[["x"]] else xvars),
+    collin.var = standardize_coef_names(c(dropped, fit[["dropped"]])),
+    fe = if (length(fe)) fe,
+    weights = weights,
+    query_string = moments_sql,
+    nobs = 1L,
+    nobs_orig = n_total,
+    strategy = chosen_strategy,
+    df_residual = df_res,
+    n_fe_levels = if (length(fe)) n_fe_levels,
+    family = family,
+    deviance = deviance,
+    iterations = iter,
+    step_halvings = halvings
+  )
+}

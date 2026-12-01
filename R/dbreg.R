@@ -37,6 +37,16 @@
 #' part of this string, e.g. `"read_parquet('mydata/**/*.parquet')"` for DuckDB;
 #' note the use of single quotes.
 #' Ignored if either `table` or `data` is provided.
+#' @param family A description of the error distribution and link function,
+#' as for [stats::glm()]: a family object, function or name. The default
+#' `"gaussian"` (identity link) is a linear model. Generalized linear models
+#' support `binomial` and `quasibinomial` (logit, probit or cloglog link), and
+#' `poisson` and `quasipoisson` (log link). They are fit by iteratively
+#' reweighted least squares, each iteration a pass over the data in SQL, with the `"moments"`
+#' strategy without FE and `"demean"` with FE (whose levels are solved
+#' directly; see [dbreg-options]). FE levels whose outcome is all 0 (or, for
+#' binomial, all 1) are dropped first, as in `fixest::feglm()`. See the
+#' Generalized Linear Models section below.
 #' @param weights Character string specifying the column name to use as weights,
 #' or NULL (default) for unweighted regression. Weights must be non-negative;
 #' rows with zero weight are dropped. Weighted regressions support `"iid"`,
@@ -206,6 +216,26 @@
 #' _Tip: set `dbreg(..., verbose = TRUE)` to print information about the auto
 #' strategy decision criteria._
 #'
+#' @section Generalized Linear Models:
+#'
+#' With a `family` other than `"gaussian"`, `dbreg` fits a generalized linear
+#' model by iteratively reweighted least squares (IRLS). Each iteration is a
+#' weighted least squares fit of the working response \eqn{z} on X with
+#' working weights \eqn{w}, both computed in SQL from the previous
+#' iteration's linear predictor \eqn{\eta}:
+#' \deqn{\mu = g^{-1}(\eta), \quad w = \mu'^2 / V(\mu), \quad z = \eta + (y - \mu) / \mu'}
+#' with \eqn{\mu' = d\mu / d\eta}.
+#' The cross-products \eqn{X'WX} and \eqn{X'Wz} are aggregated in the
+#' database (demeaned of the FE, if any), so each iteration is one pass over
+#' the data. As in `fixest::feglm()`, iterations stop when the deviance
+#' changes by less than `dbreg.glm_tol` (relative), and a step that raises the
+#' deviance (or makes it non-finite) is halved until it doesn't; see
+#' [dbreg-options]. Standard errors (`"iid"`, `"hc1"` or clustered) are those
+#' of the last weighted least squares fit, which are those of
+#' [stats::glm()] (and `fixest::feglm()` with FE); the iid ones are scaled
+#' by the estimated dispersion for the quasi families. The deviance is
+#' reported. `predict()` is not yet supported.
+#'
 #' @references
 #' Arkhangelsky, D. & Imbens, G. (2024)
 #' \cite{Fixed Effects and the Generalized Mundlak Estimator}.
@@ -263,6 +293,9 @@
 #' dbreg(weight ~ Time, data = ChickWeight, strategy = "moments") # no FEs
 #' # etc.
 #' 
+#' # Generalized linear models, e.g. a logit
+#' dbreg(am ~ wt + hp, data = mtcars, family = binomial)
+#'
 #' # Interactions: does the effect of Time vary by Diet?
 #' # (Diet main effects are collinear with Chick FE, so these drop out)
 #' dbreg(weight ~ Time * Diet | Chick, data = ChickWeight)
@@ -329,6 +362,7 @@ dbreg = function(
   table = NULL,
   data = NULL,
   path = NULL,
+  family = "gaussian",
   weights = NULL,
   vcov = c("iid", "hc1"),
   strategy = c("auto", "compress", "moments", "demean", "within", "mundlak"),
@@ -350,6 +384,7 @@ dbreg = function(
   cluster_var = vcov_parsed[["cluster_var"]]
   strategy = match.arg(strategy)
   if (strategy == "within") strategy = "demean"  # alias
+  family = glm_family(family) # NULL for OLS
 
   # superseded args handled through ...
   dots = list(...)
@@ -367,7 +402,7 @@ dbreg = function(
     environment(),
     inputs,
     c(
-      "fml", "conn", "table", "data", "path", "weights", "vcov_type_req",
+      "fml", "conn", "table", "data", "path", "family", "weights", "vcov_type_req",
       "cluster_var", "ssc", "strategy", "sql_only", "data_only", "compress_ratio",
       "compress_nmax", "drop_missings", "verbose"
     )
@@ -378,6 +413,14 @@ dbreg = function(
 
   # Process and validate inputs (writes parsed/derived fields into `inputs`)
   process_dbreg_inputs(inputs)
+
+  # GLMs: IRLS on the moments or demean frames (R/glm.R)
+  if (!is.null(family)) {
+    chosen_strategy = glm_strategy(inputs)
+    # (evaluated first: it registers the display names finalize reads)
+    result = execute_glm_strategy(inputs, chosen_strategy)
+    return(finalize_dbreg_result(result, inputs, chosen_strategy))
+  }
 
   # Choose strategy (mutates inputs[["is_balanced"]], inputs[["compression_ratio_est"]])
   chosen_strategy = choose_strategy(inputs)

@@ -10,6 +10,7 @@ dbreg(
   table = NULL,
   data = NULL,
   path = NULL,
+  family = "gaussian",
   weights = NULL,
   vcov = c("iid", "hc1"),
   strategy = c("auto", "compress", "moments", "demean", "within", "mundlak"),
@@ -59,6 +60,17 @@ part of this string, e.g. \code{"read_parquet('mydata/**/*.parquet')"} for DuckD
 note the use of single quotes.
 Ignored if either \code{table} or \code{data} is provided.
 }}
+
+\item{family}{A description of the error distribution and link function,
+as for \code{\link[stats:glm]{stats::glm()}}: a family object, function or name. The default
+\code{"gaussian"} (identity link) is a linear model. Generalized linear models
+support \code{binomial} and \code{quasibinomial} (logit, probit or cloglog link), and
+\code{poisson} and \code{quasipoisson} (log link). They are fit by iteratively
+reweighted least squares, each iteration a pass over the data in SQL, with the \code{"moments"}
+strategy without FE and \code{"demean"} with FE (whose levels are solved
+directly; see \link{dbreg-options}). FE levels whose outcome is all 0 (or, for
+binomial, all 1) are dropped first, as in \code{fixest::feglm()}. See the
+Generalized Linear Models section below.}
 
 \item{weights}{Character string specifying the column name to use as weights,
 or NULL (default) for unweighted regression. Weights must be non-negative;
@@ -253,6 +265,28 @@ THEN \code{"demean"} via the direct FE solver (or alternating projections).
 strategy decision criteria.}
 }
 
+\section{Generalized Linear Models}{
+
+
+With a \code{family} other than \code{"gaussian"}, \code{dbreg} fits a generalized linear
+model by iteratively reweighted least squares (IRLS). Each iteration is a
+weighted least squares fit of the working response \eqn{z} on X with
+working weights \eqn{w}, both computed in SQL from the previous
+iteration's linear predictor \eqn{\eta}:
+\deqn{\mu = g^{-1}(\eta), \quad w = \mu'^2 / V(\mu), \quad z = \eta + (y - \mu) / \mu'}
+with \eqn{\mu' = d\mu / d\eta}.
+The cross-products \eqn{X'WX} and \eqn{X'Wz} are aggregated in the
+database (demeaned of the FE, if any), so each iteration is one pass over
+the data. As in \code{fixest::feglm()}, iterations stop when the deviance
+changes by less than \code{dbreg.glm_tol} (relative), and a step that raises the
+deviance (or makes it non-finite) is halved until it doesn't; see
+\link{dbreg-options}. Standard errors (\code{"iid"}, \code{"hc1"} or clustered) are those
+of the last weighted least squares fit, which are those of
+\code{\link[stats:glm]{stats::glm()}} (and \code{fixest::feglm()} with FE); the iid ones are scaled
+by the estimated dispersion for the quasi families. The deviance is
+reported. \code{predict()} is not yet supported.
+}
+
 \examples{
 ## In-memory data ----
 
@@ -278,6 +312,9 @@ dbreg(weight ~ Time | Diet, data = ChickWeight, strategy = "mundlak")
 dbreg(weight ~ Time | Diet + Chick, data = ChickWeight, strategy = "mundlak") # two-way Mundlak
 dbreg(weight ~ Time, data = ChickWeight, strategy = "moments") # no FEs
 # etc.
+
+# Generalized linear models, e.g. a logit
+dbreg(am ~ wt + hp, data = mtcars, family = binomial)
 
 # Interactions: does the effect of Time vary by Diet?
 # (Diet main effects are collinear with Chick FE, so these drop out)
