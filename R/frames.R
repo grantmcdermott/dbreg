@@ -49,7 +49,7 @@ build_base_frame = function(inputs, x_sql, x_names) {
     weights_expr = sql_weight_expr(weights),
     intercept = !isFALSE(intercept),
     cast = FALSE,
-    prefix_terms = sql_count(conn, "n_total"),
+    prefix_terms = dialect_count(conn, alias = "n_total"),
     cleanup = function() invisible(NULL)
   )
 }
@@ -75,7 +75,7 @@ build_base_frame = function(inputs, x_sql, x_names) {
 absorbed_regressors = function(inputs, frame, x_sql, x_names, ss) {
   base = build_base_frame(inputs, x_sql, x_names)
   w = if (is.null(base[["weights_expr"]])) "1.0" else base[["weights_expr"]]
-  x = sql_cast_double(x_names, inputs[["conn"]])
+  x = dialect_cast_double(inputs[["conn"]], x_names)
   sql = paste0(
     base[["cte_sql"]], "\nSELECT SUM(", w, ") AS sum_w, ",
     paste(sprintf("SUM(%s * %s * %s) AS ss%d", w, x, x, seq_along(x)), collapse = ", "), " FROM base"
@@ -129,9 +129,9 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
     ap_res = dbreg_alternating_projections(inputs, x_sql, x_names)
     ap_tables = c(ap_res[["table"]], ap_res[["base_table"]])
     cleanup = function() {
-      backend = detect_backend(conn)[["name"]]
+      backend = detect_backend(conn)
       for (tbl in ap_tables) {
-        drop_table_if_exists(conn, tbl, backend)
+        dialect_drop_table(backend, conn, tbl)
       }
     }
     cte_sql = paste0("WITH demeaned AS (SELECT * FROM ", ap_res[["table"]], ")")
@@ -187,8 +187,8 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
     intercept = FALSE,
     cast = TRUE,
     prefix_terms = c(
-      sql_count(conn, "n_total"),
-      vapply(seq_along(fe), function(k) sql_count(conn, sprintf("n_fe%d", k), fe[k], distinct = TRUE), character(1))
+      dialect_count(conn, alias = "n_total"),
+      vapply(seq_along(fe), function(k) dialect_count(conn, fe[k], distinct = TRUE, alias = sprintf("n_fe%d", k)), character(1))
     ),
     ap_tol = if (use_ap) getOption("dbreg.ap_tol", 1e-10) else 0,
     cleanup = cleanup
@@ -207,7 +207,7 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
 frame_moments_sql = function(frame, y, x, conn) {
   col = function(v) {
     sql = unname(frame[["cols"]][v])
-    if (frame[["cast"]]) sql_cast_double(sql, conn) else sql
+    if (frame[["cast"]]) dialect_cast_double(conn, sql) else sql
   }
   terms = build_weighted_moment_terms(
     y_sql = col(y),

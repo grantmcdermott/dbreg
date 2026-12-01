@@ -11,7 +11,7 @@ library(DBI)
 # Native DBI drivers don't report dbms.name, so they are recognised by class.
 # Fake connections stand in for the drivers (no driver packages needed).
 fake = function(cls) structure(list(), class = cls)
-detect = function(conn) dbreg:::detect_backend(conn)[["name"]]
+detect = function(conn) dbreg:::detect_backend(conn)
 
 expect_equal(detect(fake("PqConnection")), "postgres", info = "RPostgres")
 expect_equal(detect(fake(c("RedshiftConnection", "PqConnection"))), "postgres", info = "RPostgres Redshift")
@@ -22,7 +22,7 @@ expect_equal(detect(fake("SQLiteConnection")), "sqlite", info = "RSQLite")
 expect_equal(detect(fake("AthenaConnection")), "athena", info = "noctua / RAthena")
 expect_equal(detect(fake("PrestoConnection")), "athena", info = "RPresto")
 expect_equal(detect(fake("BigQueryConnection")), "bigquery", info = "bigrquery")
-expect_false(dbreg:::detect_backend(fake("PqConnection"))[["supports_count_big"]], info = "COUNT_BIG only on SQL Server")
+expect_equal(dbreg:::dialect_count("postgres"), "COUNT(*)", info = "COUNT_BIG only on SQL Server")
 
 # Real connections
 con = DBI::dbConnect(duckdb::duckdb())
@@ -39,7 +39,7 @@ setClass("FakeOdbcConnection", representation(dbms = "character"))
 setMethod("dbGetInfo", "FakeOdbcConnection", function(dbObj, ...) list(dbms.name = dbObj@dbms))
 odbc_like = function(dbms) new("FakeOdbcConnection", dbms = dbms)
 expect_equal(detect(odbc_like("Microsoft SQL Server")), "sqlserver")
-expect_true(dbreg:::detect_backend(odbc_like("Microsoft SQL Server"))[["supports_count_big"]])
+expect_equal(dbreg:::dialect_count(odbc_like("Microsoft SQL Server"), "x", distinct = TRUE, alias = "n"), "COUNT_BIG(DISTINCT x) AS n")
 expect_equal(detect(odbc_like("Spark SQL")), "spark")
 expect_equal(detect(odbc_like("PostgreSQL")), "postgres")
 expect_equal(detect(odbc_like("MySQL")), "mysql")
@@ -151,7 +151,7 @@ for (backend in backends_requested()) {
     DBI::dbDisconnect(conn)
     next
   }
-  expect_equal(dbreg:::detect_backend(conn)[["name"]], sub("mariadb", "mysql", backend),
+  expect_equal(dbreg:::detect_backend(conn), sub("mariadb", "mysql", backend),
                info = paste0("[", backend, "] detect_backend"))
 
   for (case in cases) {

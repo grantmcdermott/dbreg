@@ -323,9 +323,9 @@ execute_mundlak_strategy = function(inputs) {
     intercept = TRUE,
     cast = TRUE,
     prefix_terms = c(
-      sql_count(conn, "n_total"),
-      if (n_fe >= 1) sql_count(conn, "n_fe1", fe[1], distinct = TRUE) else "1 AS n_fe1",
-      if (n_fe >= 2) sql_count(conn, "n_fe2", fe[2], distinct = TRUE) else "1 AS n_fe2"
+      dialect_count(conn, alias = "n_total"),
+      if (n_fe >= 1) dialect_count(conn, fe[1], distinct = TRUE, alias = "n_fe1") else "1 AS n_fe1",
+      if (n_fe >= 2) dialect_count(conn, fe[2], distinct = TRUE, alias = "n_fe2") else "1 AS n_fe2"
     )
   )
   mundlak_sql = frame_moments_sql(frame, yvar, all_regressors, conn)
@@ -449,9 +449,9 @@ execute_compress_strategy = function(inputs) {
   # Outcome cast to double: SUM() of an integer column is an integer, and
   # sum_wy / sum_w below would truncate on Postgres, SQL Server and SQLite
   moment_terms = build_weighted_moment_terms(
-    y_sql = sql_cast_double(yvar, conn),
+    y_sql = dialect_cast_double(conn, yvar),
     weights_expr = weights_expr,
-    prefix_terms = sql_count(conn, "n"),
+    prefix_terms = dialect_count(conn, alias = "n"),
     include_w_sq = TRUE
   )
   
@@ -642,17 +642,17 @@ nested_fe_df = function(inputs, from_statement = inputs[["from_statement"]]) {
   if (is.null(fe) || length(fe) == 0 || is.null(cluster_var)) {
     return(0L)
   }
-  backend = detect_backend(conn)[["name"]]
+  backend = detect_backend(conn)
   nested_df = 0L
   for (f in fe) {
     # Nested iff no FE value spans more than one cluster
-    nested_sql = sql_limit(
+    nested_sql = dialect_limit(
+      backend,
       glue(
         "SELECT {f} FROM (SELECT * {from_statement}) t ",
         "GROUP BY {f} HAVING COUNT(DISTINCT {cluster_var}) > 1"
       ),
-      1,
-      backend
+      1
     )
     count_sql = glue("SELECT COUNT(DISTINCT {f}) AS n FROM (SELECT * {from_statement}) t")
     n_levels = tryCatch(

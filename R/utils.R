@@ -169,7 +169,6 @@ solve_with_fallback = function(XtX, Xty, Rch = NULL) {
   list(betahat = betahat, XtX_inv = XtX_inv)
 }
 
-
 #' Set up database connection and data source
 #'
 #' Handles the precedence logic for data sources (table > data > path),
@@ -199,7 +198,6 @@ setup_db_connection = function(conn, table, data, path, caller = "dbreg") {
   table_name = NULL
   from_statement = NULL
 
-
   # If table is tbl_lazy and conn is NULL, try to infer conn from the table
   if (is.null(conn) && inherits(table, "tbl_lazy")) {
     inferred_con = tryCatch(dbplyr::remote_con(table), error = function(e) NULL)
@@ -221,8 +219,7 @@ setup_db_connection = function(conn, table, data, path, caller = "dbreg") {
     is_duckdb = TRUE
   } else {
     # Check if user-provided connection is DuckDB
-    backend_info = detect_backend(conn)
-    is_duckdb = (backend_info[["name"]] == "duckdb")
+    is_duckdb = detect_backend(conn) == "duckdb"
   }
 
   # Process data source with precedence: table > data > path
@@ -294,7 +291,6 @@ setup_db_connection = function(conn, table, data, path, caller = "dbreg") {
     is_duckdb = is_duckdb
   )
 }
-
 
 #' Variables used by a formula
 #'
@@ -377,7 +373,6 @@ parse_regression_formula = function(fml) {
   )
 }
 
-
 #' Release a connection set up by setup_db_connection()
 #'
 #' Unregisters any registered in-memory table and disconnects connections
@@ -422,18 +417,8 @@ sql_reserved = c(
   "when", "where", "window", "with"
 )
 
-#' Does the backend fold the case of identifiers?
-#'
-#' Postgres folds unquoted identifiers to lower case, and Athena/Trino stores
-#' and returns them in lower case. On these backends, safe identifiers must be
-#' lower case (both to reference columns and to read results back by name).
-#' @keywords internal
-folds_identifier_case = function(conn) {
-  detect_backend(conn)[["name"]] %in% c("postgres", "athena")
-}
-
 #' Is `x` usable as an unquoted SQL identifier?
-#' @param fold_case Logical. Require lower case (see [folds_identifier_case()]).
+#' @param fold_case Logical. Require lower case (see [dialect_folds_case()]).
 #' @keywords internal
 is_safe_identifier = function(x, fold_case = FALSE) {
   pattern = if (fold_case) "^[a-z_][a-z0-9_]*$" else "^[A-Za-z_][A-Za-z0-9_]*$"
@@ -502,7 +487,7 @@ rename_expr_vars = function(e, map) {
 #' @keywords internal
 safe_source = function(conn, from_statement, vars) {
   vars = unique(vars[!is.na(vars) & nzchar(vars)])
-  safe = safe_identifiers(vars, fold_case = folds_identifier_case(conn))
+  safe = safe_identifiers(vars, fold_case = dialect_folds_case(conn))
   renamed = safe != vars
   map = setNames(vars[renamed], safe[renamed])
   if (any(renamed)) {
@@ -742,97 +727,6 @@ parse_vcov_args = function(vcov, cluster = NULL, valid_types = c("iid", "hc1")) 
   )
 }
 
-# =============================================================================
-# SQL dialect helpers
-# =============================================================================
-
-#' Check if backend supports COUNT_BIG
-#' 
-#' SQL Server and Azure SQL use COUNT_BIG for large tables to avoid overflow.
-#' 
-#' @param conn A DBI database connection object.
-#' @return Logical: TRUE if backend supports COUNT_BIG, FALSE otherwise.
-#' @keywords internal
-backend_supports_count_big = function(conn) {
-  detect_backend(conn)[["supports_count_big"]]
-}
-
-#' Detect SQL backend from connection
-#' 
-#' Returns backend name and capabilities for SQL dialect handling.
-#' 
-#' @param conn A DBI database connection object.
-#' @return List with `name` (character) and `supports_count_big` (logical).
-#' @keywords internal
-detect_backend = function(conn) {
-  name = backend_from_class(conn)
-  if (is.null(name)) {
-    # odbc connections (SQL Server, Spark/Databricks, ...) report the DBMS
-    info = try(dbGetInfo(conn), silent = TRUE)
-    dbms = if (inherits(info, "try-error")) "" else tolower(paste(info[["dbms.name"]], collapse = " "))
-    name = if (inherits(info, "try-error")) {
-      "unknown"
-    } else if (grepl("duckdb", dbms)) {
-      "duckdb"
-    } else if (grepl("sql server|azure sql|microsoft sql server", dbms)) {
-      "sqlserver"
-    } else if (grepl("postgres|redshift", dbms)) {
-      "postgres"
-    } else if (grepl("sqlite", dbms)) {
-      "sqlite"
-    } else if (grepl("mysql|mariadb", dbms)) {
-      "mysql"
-    } else if (grepl("spark|databricks", dbms)) {
-      "spark"
-    } else if (grepl("athena|presto|trino", dbms)) {
-      "athena"
-    } else {
-      "other"
-    }
-  }
-  list(name = name, supports_count_big = name == "sqlserver")
-}
-
-#' Backend from the connection class
-#'
-#' Native DBI drivers (RPostgres, RMariaDB, RSQLite, ...) don't report
-#' `dbms.name` in [DBI::dbGetInfo()], so they are recognised by class. Class
-#' names are matched as strings, so no driver package is needed.
-#' @param conn A DBI database connection object.
-#' @return Backend name, or `NULL` when the class isn't known.
-#' @keywords internal
-backend_from_class = function(conn) {
-  classes = list(
-    duckdb = "duckdb_connection",
-    bigquery = "BigQueryConnection",
-    postgres = c("PqConnection", "PostgreSQLConnection"), # RPostgres (incl. Redshift), RPostgreSQL
-    mysql = c("MariaDBConnection", "MySQLConnection"), # RMariaDB, RMySQL
-    sqlite = "SQLiteConnection",
-    athena = c("AthenaConnection", "PrestoConnection"), # noctua/RAthena, RPresto
-    spark = "spark_connection" # sparklyr
-  )
-  for (name in names(classes)) {
-    if (inherits(conn, classes[[name]])) return(name)
-  }
-  NULL
-}
-
-#' Cast to double precision
-#'
-#' `FLOAT` is single precision on DuckDB, MySQL, Spark and Athena (`REAL`),
-#' which limits moment accuracy to ~1e-7. Use each backend's 8-byte type.
-#' @keywords internal
-sql_cast_double = function(sql, conn) {
-  type = switch(
-    detect_backend(conn)[["name"]],
-    postgres = "DOUBLE PRECISION",
-    sqlserver = "FLOAT",
-    bigquery = "FLOAT64",
-    "DOUBLE"
-  )
-  sprintf("CAST(%s AS %s)", sql, type)
-}
-
 #' Run a query, with 64-bit integer columns as doubles
 #'
 #' Drivers return BIGINT (e.g. counts) as bit64 `integer64`: RPostgres, odbc
@@ -867,225 +761,3 @@ integer64_to_double = function(data, cols) {
   data
 }
 
-#' Generate SQL COUNT expression with proper casting
-#' 
-#' Returns an aliased COUNT expression: `COUNT_BIG` on SQL Server, where
-#' `COUNT` is a 32-bit `INT` that overflows on large tables, and `COUNT`
-#' elsewhere, which already returns a 64-bit integer (and `CAST(... AS BIGINT)`
-#' is invalid on MySQL). [db_query()] reads 64-bit results as doubles.
-#'
-#' @param conn Database connection (used to detect backend)
-#' @param alias Column alias for the count result
-#' @param expr Expression to count (default "*")
-#' @param distinct Logical; if TRUE, count distinct values
-#' @return SQL expression string like "COUNT(*) AS n"
-#' @keywords internal
-sql_count = function(conn, alias, expr = "*", distinct = FALSE) {
-  fn = if (detect_backend(conn)[["supports_count_big"]]) "COUNT_BIG" else "COUNT"
-  glue("{fn}({if (distinct) 'DISTINCT ' else ''}{expr}) AS {alias}")
-}
-
-#' Get simple COUNT expression for backend
-#' 
-#' Returns just the count expression without alias (for use in aggregations).
-#' 
-#' @param backend Backend name from detect_backend()
-#' @return SQL expression: "COUNT_BIG(*)" for SQL Server, "COUNT(*)" otherwise
-#' @keywords internal
-sql_count_expr = function(backend) {
-  if (backend == "sqlserver") "COUNT_BIG(*)" else "COUNT(*)"
-}
-
-#' Cast an expression to a string type
-#'
-#' Used to make integer codes (e.g. bin ids) categorical, since dbreg treats
-#' character columns as factors.
-#' @param expr SQL expression
-#' @param backend Backend name from detect_backend()
-#' @keywords internal
-sql_cast_string = function(expr, backend) {
-  type = switch(backend,
-    "spark" = "STRING",
-    "bigquery" = "STRING",
-    "mysql" = "CHAR",
-    "VARCHAR(20)"
-  )
-  sprintf("CAST(%s AS %s)", expr, type)
-}
-
-#' Cast an expression to an integer type
-#'
-#' Bin ids from `FLOOR()` are doubles on some backends; casting before
-#' [sql_cast_string()] keeps the labels as "1", "2", ... rather than "1.0".
-#' @param expr SQL expression
-#' @param backend Backend name from detect_backend()
-#' @keywords internal
-sql_cast_int = function(expr, backend) {
-  type = switch(backend,
-    "mysql" = "SIGNED",
-    "bigquery" = "INT64",
-    "sqlserver" = "INT",
-    "spark" = "INT",
-    "INTEGER"
-  )
-  sprintf("CAST(%s AS %s)", expr, type)
-}
-
-#' Get backend-specific RANDOM() expression
-#' 
-#' Different SQL backends use different syntax for random number generation.
-#' 
-#' @param backend Backend name from detect_backend()
-#' @return SQL expression for random value (e.g., "RANDOM()", "NEWID()", "RAND()")
-#' @keywords internal
-sql_random = function(backend) {
-  switch(backend,
-    "duckdb" = "RANDOM()",
-    "sqlserver" = "NEWID()",
-    "postgres" = "RANDOM()",
-    "sqlite" = "RANDOM()",
-    "mysql" = "RAND()",
-    "RANDOM()"  # default fallback
-  )
-}
-
-#' Build efficient sample query (backend-specific)
-#' 
-#' Returns about `n` rows drawn at random from the rows matching `where_clause`.
-#' The filter is applied *before* sampling, so the sample isn't thinned by
-#' missing values. Uses native sampling where it is a real random sample and
-#' otherwise `ORDER BY RANDOM() LIMIT n`.
-#' 
-#' Spark's `TABLESAMPLE (n ROWS)` is a `LIMIT n` (the first rows the scan
-#' returns, not a random sample), so Spark uses a Bernoulli filter on `rand()`
-#' with a small oversampling factor, then a random shuffle of that subset down
-#' to `n` rows.
-#' 
-#' @param select_clause The SELECT clause (e.g., "*" or "col1, col2")
-#' @param table_name Table to sample from
-#' @param where_clause WHERE clause without "WHERE" keyword (or NULL)
-#' @param n Number of rows to sample
-#' @param backend Backend name from detect_backend()
-#' @param n_rows Number of rows matching `where_clause`. Needed for Spark to
-#'   choose the sampling probability.
-#' @return Complete SQL query for sampling
-#' @keywords internal
-sql_sample = function(select_clause, table_name, where_clause, n, backend, n_rows = NULL) {
-  where_sql = if (!is.null(where_clause)) paste("WHERE", where_clause) else ""
-  
-  if (backend == "duckdb") {
-    # DuckDB: efficient reservoir sampling. USING SAMPLE runs before WHERE in
-    # the same SELECT, so filter in a subquery first.
-    glue("SELECT {select_clause} FROM (SELECT * FROM {table_name} {where_sql}) __dbbinsreg_filtered USING SAMPLE {n} ROWS")
-  } else if (backend == "spark") {
-    # Spark: TABLESAMPLE (n ROWS) is a LIMIT, not random. Filter randomly with
-    # ~20% headroom (the exact size is trimmed by LIMIT after a shuffle).
-    p = if (is.null(n_rows) || n_rows <= 0) 1 else min(1, 1.2 * n / n_rows)
-    rand_where = if (p < 1) {
-      paste(c(if (!is.null(where_clause)) where_clause, sprintf("rand() < %.10g", p)), collapse = " AND ")
-    } else {
-      where_clause
-    }
-    rand_where_sql = if (!is.null(rand_where)) paste("WHERE", rand_where) else ""
-    glue("SELECT {select_clause} FROM {table_name} {rand_where_sql} ORDER BY rand() LIMIT {n}")
-  } else if (backend %in% c("athena", "presto", "trino")) {
-    # Athena/Presto/Trino: TABLESAMPLE BERNOULLI only supports percentages
-    # Fall back to ORDER BY RANDOM() for exact row counts
-    glue("SELECT {select_clause} FROM {table_name} {where_sql} ORDER BY RANDOM() LIMIT {n}")
-  } else if (backend == "postgres") {
-    # PostgreSQL: TABLESAMPLE BERNOULLI only supports percentages
-    random_expr = sql_random(backend)
-    glue("SELECT {select_clause} FROM {table_name} {where_sql} ORDER BY {random_expr} LIMIT {n}")
-  } else if (backend == "sqlserver") {
-    # SQL Server: TABLESAMPLE is block-level, not row-level; use TOP with NEWID()
-    glue("SELECT TOP {n} {select_clause} FROM {table_name} {where_sql} ORDER BY NEWID()")
-  } else {
-    # SQLite, MySQL, others: ORDER BY RANDOM() LIMIT n
-    random_expr = sql_random(backend)
-    glue("SELECT {select_clause} FROM {table_name} {where_sql} ORDER BY {random_expr} LIMIT {n}")
-  }
-}
-
-#' Apply row limit to a SQL query (backend-specific)
-#' 
-#' SQL Server uses TOP after SELECT, others use LIMIT at end.
-#' 
-#' @param query The SQL query string
-#' @param n Number of rows to limit to
-#' @param backend Backend name from detect_backend()
-#' @return SQL query with appropriate LIMIT/TOP clause
-#' @keywords internal
-sql_limit = function(query, n, backend) {
-  if (backend == "sqlserver") {
-    # SQL Server uses TOP n after SELECT
-    sub("^SELECT", paste("SELECT TOP", n), query, ignore.case = TRUE)
-  } else {
-    # Others use LIMIT at the end
-    paste(query, "LIMIT", n)
-  }
-}
-
-#' Generate a temp table name with optional SQL Server prefix
-#' 
-#' SQL Server uses # prefix for local temp tables.
-#' 
-#' @param base_name Base name for the temp table
-#' @param backend Backend name from detect_backend()
-#' @return Temp table name (with # prefix for SQL Server)
-#' @keywords internal
-temp_table_name = function(base_name, backend) {
-  if (backend == "sqlserver") {
-    paste0("#", base_name)
-  } else {
-    base_name
-  }
-}
-
-#' Create a temp table from a SELECT query
-#' 
-#' Handles SQL dialect differences:
-#' - SQL Server: SELECT ... INTO #table FROM (SELECT ...) AS __subq
-#' - Others: CREATE TEMPORARY TABLE name AS SELECT ...
-#' 
-#' @param conn Database connection
-#' @param table_name Name for the temp table
-#' @param select_sql The SELECT statement (without CREATE TABLE)
-#' @param backend Backend name from detect_backend()
-#' @keywords internal
-create_temp_table_as = function(conn, table_name, select_sql, backend) {
-  if (backend == "sqlserver") {
-    # SQL Server: SELECT ... INTO #table FROM ...
-    sql = sub("^SELECT", paste0("SELECT * INTO ", table_name, " FROM (SELECT"), 
-               select_sql, ignore.case = TRUE)
-    sql = paste0(sql, ") AS __subq")
-    dbExecute(conn, sql)
-  } else if (backend == "spark") {
-    # Spark/Databricks: CREATE OR REPLACE TEMPORARY TABLE ... (session temp
-    # tables can linger across scopes, so replace rather than fail)
-    sql = glue("CREATE OR REPLACE TEMPORARY TABLE {table_name} AS {select_sql}")
-    dbExecute(conn, sql)
-  } else {
-    # Standard SQL: CREATE TEMPORARY TABLE name AS SELECT ...
-    sql = glue("CREATE TEMPORARY TABLE {table_name} AS {select_sql}")
-    dbExecute(conn, sql)
-  }
-}
-
-#' Drop a table if it exists
-#'
-#' Handles SQL dialect differences for temporary-table cleanup.
-#'
-#' @param conn Database connection
-#' @param table_name Name of the table to drop
-#' @param backend Backend name from detect_backend()
-#' @keywords internal
-drop_table_if_exists = function(conn, table_name, backend) {
-  if (backend == "sqlserver") {
-    sql = glue("IF OBJECT_ID('tempdb..{table_name}') IS NOT NULL DROP TABLE {table_name}")
-  } else if (backend == "spark") {
-    sql = glue("DROP TEMPORARY TABLE IF EXISTS {table_name}")
-  } else {
-    sql = glue("DROP TABLE IF EXISTS {table_name}")
-  }
-  tryCatch(dbExecute(conn, sql), error = function(e) NULL)
-}

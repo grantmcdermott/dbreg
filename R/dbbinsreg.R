@@ -435,8 +435,7 @@ dbbinsreg = function(
   cluster_var = to_safe(cluster_var)
   
   # Detect backend for SQL compatibility
-  backend_info = detect_backend(conn)
-  backend = backend_info[["name"]]
+  backend = detect_backend(conn)
   
   # Cleanup function for connection
   cleanup = function() {
@@ -487,11 +486,11 @@ dbbinsreg = function(
   if (partition_method != "manual") {
     # Rows that will be used: complete cases on every model variable
     where_sql = binsreg_where_sql(x_name, y_name, controls, fe, cluster_filter)
-    count_expr = sql_count_expr(backend)
+    count_expr = dialect_count(backend)
     # Break values live in double precision, in R and in every SQL comparison.
     # Comparing an exact-decimal (NUMERIC) column to a double literal can
     # otherwise exclude the extreme rows.
-    x_dbl = sql_cast_double(x_name, conn)
+    x_dbl = dialect_cast_double(conn, x_name)
     count_sql = glue("
       SELECT {count_expr} AS n, COUNT(DISTINCT {x_name}) AS n_unique,
              MIN({x_dbl}) AS x_min, MAX({x_dbl}) AS x_max
@@ -559,11 +558,11 @@ dbbinsreg = function(
         # Create temp table with sampled data (all columns needed for regression)
         sample_table_base = sprintf("__dbbinsreg_%s_sample", 
                                     gsub("[^0-9]", "", format(Sys.time(), "%Y%m%d_%H%M%S_%OS3")))
-        sample_table = temp_table_name(sample_table_base, backend)
+        sample_table = dialect_temp_name(backend, sample_table_base)
         
         # Pass to sample helper query generator (to handle different SQL dialects)
-        sample_sql = sql_sample("*", table_name, where_sql, sample_size, backend, n_rows = n_rows)
-        create_temp_table_as(conn, sample_table, sample_sql, backend)
+        sample_sql = dialect_sample(backend, "*", table_name, where_sql, sample_size, n_rows = n_rows)
+        dialect_create_temp_table(backend, conn, sample_table, sample_sql)
         
         # Get x values from sample table for break computation
         if (need_x_sample) {
@@ -578,7 +577,7 @@ dbbinsreg = function(
         }
       } else if (need_x_sample) {
         # Just sample x values for break computation
-        sample_sql = sql_sample(x_dbl, table_name, where_sql, sample_size, backend, n_rows = n_rows)
+        sample_sql = dialect_sample(backend, x_dbl, table_name, where_sql, sample_size, n_rows = n_rows)
         x_sample = db_query(conn, sample_sql)[[1]]
       }
       if (need_x_sample) x_sample = as.numeric(x_sample)
@@ -874,8 +873,8 @@ query_quantile_breaks = function(conn, table_name, x_name, where_sql, n, B,
   hi = pmin(j + 1, n)
   ranks = sort(unique(c(lo[avg], hi)))
   sel = sprintf("MIN(CASE WHEN cum >= %.0f THEN xv END) AS q%d", ranks, seq_along(ranks))
-  count_expr = sql_count_expr(backend)
-  x_dbl = sql_cast_double(x_name, conn)
+  count_expr = dialect_count(backend)
+  x_dbl = dialect_cast_double(conn, x_name)
   sql = glue("
     SELECT {paste(sel, collapse = ', ')}
     FROM (
@@ -931,7 +930,7 @@ binned_data_sql = function(inputs) {
   # and basis arithmetic don't use integer division or integer overflow on
   # integer columns.
   cols = unique(c(inputs[["y_name"]], x_name, controls, fe, inputs[["cluster_var"]]))
-  x_dbl = sql_cast_double(x_name, conn)
+  x_dbl = dialect_cast_double(conn, x_name)
   col_exprs = ifelse(cols == x_name, sprintf("%s AS %s", x_dbl, x_name), cols)
   
   sprintf(
@@ -951,7 +950,7 @@ binned_data_sql = function(inputs) {
 #' and count per bin. Only `nbins` rows come back to R.
 #' @keywords internal
 query_bin_geometry = function(conn, binned_sql, x_name, backend) {
-  count_expr = sql_count_expr(backend)
+  count_expr = dialect_count(backend)
   geo_sql = glue("
     SELECT bin,
            MIN({x_name}) AS x_left,
@@ -1023,7 +1022,7 @@ execute_unconstrained_binsreg = function(inputs) {
   # Bin assignment stays in the database; only bin-level results come back
   conn = inputs[["conn"]]
   x_name = inputs[["x_name"]]
-  backend = detect_backend(conn)[["name"]]
+  backend = detect_backend(conn)
   binned_sql = binned_data_sql(inputs)
   
   # Compute bin geometry
@@ -1058,7 +1057,7 @@ execute_unconstrained_binsreg = function(inputs) {
   ))
   select_exprs = c(
     reg_cols,
-    sprintf("%s AS bin", sql_cast_string(sql_cast_int("bin", backend), backend)),
+    sprintf("%s AS bin", dialect_cast_string(backend, dialect_cast_int(backend, "bin"))),
     basis_column_sql(geo, x_name, inputs[["degree"]])
   )
   reg_sql = sprintf(
@@ -1173,27 +1172,26 @@ execute_constrained_binsreg = function(inputs) {
   vcov_type = if (isTRUE(inputs[["ci"]])) inputs[["vcov"]] else "iid"
   
   # Get backend info
-  backend_info = detect_backend(conn)
-  backend = backend_info[["name"]]
-  count_expr = sql_count_expr(backend)
+  backend = detect_backend(conn)
+  count_expr = dialect_count(backend)
   
   # Create temp table name for binned data (with # prefix for SQL Server)
   base_table_name = sprintf("__dbbinsreg_%s_binned", 
                             gsub("[^0-9]", "", format(Sys.time(), "%Y%m%d_%H%M%S_%OS3")))
-  binned_table = temp_table_name(base_table_name, backend)
+  binned_table = dialect_temp_name(backend, base_table_name)
   
   # Step 1: Create binned data table with bin assignments (value breaks,
   # same convention and filter as the unconstrained path)
   breaks = inputs[["breaks"]]
   bin_where = binsreg_where_sql(x_name, y_name, controls, fe, inputs[["cluster_filter"]])
-  x_dbl = sql_cast_double(x_name, conn)
+  x_dbl = dialect_cast_double(conn, x_name)
   bin_expr = sql_bin_case(x_dbl, breaks, left_closed = inputs[["partition_method"]] != "quantile")
   select_sql = glue("
     SELECT *, {bin_expr} AS bin
     FROM {table_name}
     WHERE {bin_where} AND {sql_bin_range(x_dbl, breaks)}
   ")
-  create_temp_table_as(conn, binned_table, select_sql, backend)
+  dialect_create_temp_table(backend, conn, binned_table, select_sql)
   
   # Ensure cleanup of temp table
   on.exit(try(dbRemoveTable(conn, binned_table, fail_if_missing = FALSE), silent = TRUE), add = TRUE)
@@ -1277,7 +1275,7 @@ execute_constrained_binsreg = function(inputs) {
   # Create new table with basis columns (replace binned table)
   base_spline_name = sprintf("__dbbinsreg_%s_spline", 
                              gsub("[^0-9]", "", format(Sys.time(), "%Y%m%d_%H%M%S_%OS3")))
-  spline_table = temp_table_name(base_spline_name, backend)
+  spline_table = dialect_temp_name(backend, base_spline_name)
   
   basis_cols_sql = paste(basis_exprs, collapse = ",\n           ")
   spline_select_sql = glue("
@@ -1285,7 +1283,7 @@ execute_constrained_binsreg = function(inputs) {
            {basis_cols_sql}
     FROM {binned_table}
   ")
-  create_temp_table_as(conn, spline_table, spline_select_sql, backend)
+  dialect_create_temp_table(backend, conn, spline_table, spline_select_sql)
   on.exit(try(dbRemoveTable(conn, spline_table, fail_if_missing = FALSE), silent = TRUE), add = TRUE)
   
   # Step 4: Build formula for dbreg
