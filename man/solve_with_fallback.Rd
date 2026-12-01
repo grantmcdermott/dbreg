@@ -4,7 +4,11 @@
 \alias{solve_with_fallback}
 \title{Solve linear system using Cholesky with QR fallback}
 \usage{
-solve_with_fallback(XtX, Xty)
+solve_with_fallback(XtX, Xty, Rch = NULL)
+}
+\arguments{
+\item{Rch}{Cholesky factor of `XtX`, if already known (e.g. from
+[detect_collinearity()]); `XtX` is then not used.}
 }
 \description{
 Solve linear system using Cholesky with QR fallback

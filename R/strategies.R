@@ -85,7 +85,8 @@ execute_moments_strategy = function(inputs) {
     nobs_orig = n_total,
     strategy = "moments",
     compression_ratio_est = compression_ratio_est,
-    df_residual = df_res
+    df_residual = df_res,
+    collin.var = standardize_coef_names(fit[["dropped"]])
   )
 }
 
@@ -141,10 +142,18 @@ execute_demean_strategy = function(inputs) {
   }, integer(1))
 
   S = cross_moments(demean_df, xvar_names, yvar, intercept = FALSE)
-  fit = fit_ols(S, yvar, xvar_names, drop_collinear = TRUE, verbose = verbose)
+  # Regressors absorbed by the fixed effects, demeaned to noise
+  absorbed = absorbed_regressors(inputs, frame, xvars_sql, xvar_names, diag(S))
+  if (length(absorbed) == length(xvar_names)) {
+    stop("[dbreg] All regressors are absorbed by the fixed effects: ", paste(absorbed, collapse = ", "), ".", call. = FALSE)
+  }
+  if (verbose && length(absorbed)) {
+    message(sprintf("[dbreg] %d variable(s) absorbed by the fixed effects: %s", length(absorbed), paste(absorbed, collapse = ", ")))
+  }
+  fit = fit_ols(S, yvar, setdiff(xvar_names, absorbed), drop_collinear = TRUE, verbose = verbose)
   betahat = fit[["coef"]]
   xvar_names_kept = fit[["x"]]
-  collin_vars = fit[["dropped"]]
+  collin_vars = intersect(xvar_names, c(absorbed, fit[["dropped"]]))
   p_kept = length(xvar_names_kept)
   rss = fit[["rss"]]
   n_fe = length(fe)
@@ -522,7 +531,7 @@ execute_compress_strategy = function(inputs) {
     X = X[, keep_idx, drop = FALSE]
   }
 
-  solve_result = solve_with_fallback(XtX, XtY)
+  solve_result = solve_with_fallback(XtX, XtY, collin[["chol"]])
   betahat = solve_result[["betahat"]]
   XtX_inv = solve_result[["XtX_inv"]]
   if (is.null(dim(betahat))) {
