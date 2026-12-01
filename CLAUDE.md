@@ -182,7 +182,9 @@ make website     # Build docs website (altdoc::render_docs)
 
 ## Contributing
 
-- All code should be contributed via pull requests — don't push directly to main.
+- All code should be contributed via pull requests — never push directly to main, including docs and other small changes.
+- Create branches without tracking main: `git switch -c <name> --no-track origin/main`, then push with `git push -u origin <name>`. A branch created from `origin/main` without `--no-track` gets `origin/main` as its upstream, and a plain `git push` then goes straight to main. Before handing a branch over for pushing, check `git rev-parse --abbrev-ref @{u}`: it should be unset or `origin/<name>`, never `origin/main`.
+- Run `make test-backends` for any change to SQL generation or `R/sql_dialect.R`, rather than relying on DuckDB alone. Docker covers MySQL, MariaDB, Postgres, SQLite and open-source Spark locally; the SQL Server image is x86_64 only, so it may not run on Apple Silicon. Databricks needs a workspace (`docker/README.md`).
 - PRs automatically trigger CI (`R CMD check` on Ubuntu, macOS, and Windows). Ensure CI passes before merging.
 - Use of automatic GitHub code reviewers (e.g., tagging `@copilot`) is encouraged but not required.
 
