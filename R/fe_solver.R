@@ -166,15 +166,15 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   m = length(d)
 
   # Crosstab of FE 1 with the others (kept, for a1), read as a sparse N1
+  # (one SELECT per other FE, each reading base once: MySQL can't read a temp
+  # table twice in one query, see dialect_create_temp_union())
   ct = tmp("ct")
-  dialect_create_temp_table(backend, conn, ct, paste0(
+  dialect_create_temp_union(backend, conn, ct, vapply(seq_along(others), function(o) paste0(
     "SELECT l.idx AS bi, t.idx, t.n FROM (",
-    paste(vapply(seq_along(others), function(o) paste0(
-      "SELECT b.", fe[big], " AS dbreg_key, ", gidx(o, "k"), " AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b JOIN ", lk[o],
-      " k ON b.", fe[others[o]], " = k.dbreg_key WHERE b.dbreg_fes_w > 0 GROUP BY b.", fe[big], ", k.idx"
-    ), character(1)), collapse = " UNION ALL "),
+    "SELECT b.", fe[big], " AS dbreg_key, ", gidx(o, "k"), " AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b JOIN ", lk[o],
+    " k ON b.", fe[others[o]], " = k.dbreg_key WHERE b.dbreg_fes_w > 0 GROUP BY b.", fe[big], ", k.idx",
     ") t JOIN ", lv, " l ON t.dbreg_key = l.dbreg_key"
-  ))
+  ), character(1)))
   n_collect = 0
   if (is.finite(max_collect)) {
     n_collect = as.numeric(q(paste0("SELECT COUNT(*) AS n FROM ", ct))[["n"]])

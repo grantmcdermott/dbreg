@@ -27,7 +27,10 @@ dialect_spark_temp_tables(conn)
   safe identifiers must be lower case (both to reference columns and to read
   results back by name).
 - `dialect_reopens_temp_table()`: whether one query can read a temporary
-  table more than once. MySQL can't ("Can't reopen table").
+  table more than once. MySQL can't ("Can't reopen table"). Where it
+  can't, run one query per read and combine the results in R when only
+  aggregates are needed (as the alternating projections' convergence check
+  does), or build a table with [dialect_create_temp_union()].
 - `dialect_ap_method()`: default implementation of alternating projections
   (see `dbreg.ap_method` in [dbreg-options]): `"window"` on Spark, where
   each table write is costly, `"join"` elsewhere.
