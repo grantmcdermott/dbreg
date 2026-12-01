@@ -294,6 +294,7 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
       sql_count(conn, "n_total"),
       vapply(seq_along(fe), function(k) sql_count(conn, sprintf("n_fe%d", k), fe[k], distinct = TRUE), character(1))
     ),
+    ap_tol = 0, # (no AP: only rounding noise left, see absorbed_regressors())
     cleanup = cleanup
   )
 }
