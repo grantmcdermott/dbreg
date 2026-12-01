@@ -611,7 +611,8 @@ sql_weighted_mean = function(expr, weights_expr, alias, conn) {
 # build_weighted_moment_terms: aggregate terms for weighted sufficient stats.
 # Aliases use variable indices (sum_w{i}, sum_w{i}_y, sum_w{i}_{j} for i <= j)
 # and are read back into a matrix by cross_moments(). Set intercept = FALSE to
-# skip the linear sums (e.g., for demeaned data).
+# skip the linear sums (e.g., for demeaned data). `count` counts rows when
+# unweighted: pass dialect_count(conn), COUNT_BIG on SQL Server.
 build_weighted_moment_terms = function(
   y_sql,
   x_sql = character(0),
@@ -619,12 +620,13 @@ build_weighted_moment_terms = function(
   intercept = TRUE,
   prefix_terms = NULL,
   include_w_sq = FALSE,
-  w_sq_alias_base = "sum_w2"
+  w_sq_alias_base = "sum_w2",
+  count = "COUNT(*)"
 ) {
   weights_sq_expr = if (is.null(weights_expr)) NULL else glue("({weights_expr}) * ({weights_expr})")
   moment_terms = c(
     prefix_terms,
-    if (is.null(weights_expr)) "COUNT(*) AS sum_w" else glue("SUM({weights_expr}) AS sum_w"),
+    if (is.null(weights_expr)) glue("{count} AS sum_w") else glue("SUM({weights_expr}) AS sum_w"),
     sql_weighted_sum(y_sql, weights_expr, "sum_wy"),
     sql_weighted_sum(glue("({y_sql}) * ({y_sql})"), weights_expr, "sum_wy_sq")
   )
@@ -633,7 +635,7 @@ build_weighted_moment_terms = function(
     moment_terms = c(
       moment_terms,
       if (is.null(weights_sq_expr)) {
-        glue("COUNT(*) AS {w_sq_alias_base}")
+        glue("{count} AS {w_sq_alias_base}")
       } else {
         glue("SUM({weights_sq_expr}) AS {w_sq_alias_base}")
       },

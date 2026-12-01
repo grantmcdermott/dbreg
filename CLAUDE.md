@@ -136,7 +136,7 @@ Everything that differs between backends lives in `R/sql_dialect.R`; the rest of
 - PostgreSQL, SQLite, MySQL/MariaDB
 - Spark, Athena/Presto/Trino
 
-`make test-backends` runs `inst/tinytest/test_backends.R` against all of them in Docker (see `docker/README.md`).
+`make test-backends` runs `inst/tinytest/test_backends.R` in Docker against DuckDB, SQLite, PostgreSQL, MySQL, MariaDB, SQL Server and Spark (open source, not Databricks); Athena/Presto/Trino and BigQuery are not covered (see `docker/README.md`).
 
 ## Testing
 

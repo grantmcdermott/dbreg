@@ -277,7 +277,7 @@ query_cluster_cells = function(inputs, from_statement, group_cols) {
   weights_expr = sql_weight_expr(weights)
   sql = paste0(
     "SELECT ", cluster_var, ", ", group_cols_sql, ",\n",
-    if (is.null(weights_expr)) "  COUNT(*) AS sum_w_gc,\n" else paste0("  SUM(", weights_expr, ") AS sum_w_gc,\n"),
+    if (is.null(weights_expr)) paste0("  ", dialect_count(conn), " AS sum_w_gc,\n") else paste0("  SUM(", weights_expr, ") AS sum_w_gc,\n"),
     "  ", sql_weighted_sum(yvar, weights_expr, "sum_wy_gc"), "\n",
     from_statement, "\n",
     "GROUP BY ", cluster_var, ", ", group_cols_sql

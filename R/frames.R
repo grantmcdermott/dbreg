@@ -214,7 +214,8 @@ frame_moments_sql = function(frame, y, x, conn) {
     x_sql = col(x),
     weights_expr = frame[["weights_expr"]],
     intercept = frame[["intercept"]],
-    prefix_terms = frame[["prefix_terms"]]
+    prefix_terms = frame[["prefix_terms"]],
+    count = dialect_count(conn)
   )
   paste0(
     frame[["cte_sql"]], ",\nmoments AS (\n  SELECT\n    ",

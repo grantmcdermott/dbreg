@@ -452,7 +452,8 @@ execute_compress_strategy = function(inputs) {
     y_sql = dialect_cast_double(conn, yvar),
     weights_expr = weights_expr,
     prefix_terms = dialect_count(conn, alias = "n"),
-    include_w_sq = TRUE
+    include_w_sq = TRUE,
+    count = dialect_count(conn)
   )
   
   query_string = paste0(
