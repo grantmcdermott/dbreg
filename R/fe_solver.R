@@ -119,8 +119,7 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
   zcm = sprintf("(%s - %.17g)", zc, mu)
 
   # Weights and sums of Z per level of each FE (levels with positive weight)
-  # (q: sums of squares, to tell the columns that the FE absorb; see below)
-  sums = paste(c(sprintf("SUM(dbreg_fes_w * %s) AS s%d", zcm, j), sprintf("SUM(dbreg_fes_w * %s * %s) AS q%d", zcm, zcm, j)), collapse = ", ")
+  sums = paste(sprintf("SUM(dbreg_fes_w * %s) AS s%d", zcm, j), collapse = ", ")
   lev = vapply(seq_along(fe), function(k) {
     tb = tmp(sprintf("lev%d", k))
     create_temp_table_as(conn, tb, paste0(
@@ -242,18 +241,6 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
     ), backend)
   }
 
-  # Regressors that the FE absorb (e.g. constant within the levels of one)
-  # are left as rounding noise, which detect_collinearity() can't tell from
-  # a regressor: their weighted sum of squares after demeaning, z'Wz - a'F'Wz
-  # at the solution, is below 1e-10 times the one before (fixest's rule).
-  # They are set to 0, and so dropped.
-  ss = unlist(q(paste0(
-    "SELECT ", paste(c(sprintf("SUM(l.q%d) AS q%d", j, j), sprintf("SUM(v.g%d * l.s%d) AS a%d", j, j, j)), collapse = ", "),
-    " FROM ", lv, " l JOIN ", vals[1], " v ON l.key = v.key"
-  )))
-  before = ss[sprintf("q%d", j)]
-  absorbed_cols = j > 0 & before - ss[sprintf("a%d", j)] - colSums(sol[["x"]] * B) <= 1e-10 * before
-
   # The demeaned rows: Z less the FE values of each row (levels without
   # weight have no value: 0, as in fixest)
   alias = sprintf("f%d", seq_along(vals))
@@ -261,7 +248,6 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
     "(b.%s - %.17g - %s) AS %s_tilde",
     zc, mu, vapply(j, function(jj) paste(sprintf("COALESCE(%s.g%d, 0)", alias, jj), collapse = " - "), character(1)), vars
   )
-  tilde[absorbed_cols] = sprintf("%s AS %s_tilde", dbl("0"), vars[absorbed_cols])
   joins = sprintf("LEFT JOIN %s %s ON b.%s = %s.key", vals, alias, fe[c(big, others)], alias)
   ok = TRUE
   list(
