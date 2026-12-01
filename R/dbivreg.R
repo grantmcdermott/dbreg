@@ -385,13 +385,38 @@ dbivreg_run_frame = function(inputs, frame, label) {
   if (verbose) {
     message(sprintf("[dbivreg] Executing %s%s SQL\n", if (!is.null(weights)) "weighted " else "", label))
   }
-  moments_df = dbGetQuery(conn, moments_sql)
+  moments_df = db_query(conn, moments_sql)
   if (data_only) {
     return(moments_df)
   }
-  dbivreg_finalize_fit(
+  S = cross_moments(moments_df, union_names, yvar, intercept = frame[["intercept"]])
+  # Variables absorbed by the fixed effects (see execute_demean_strategy())
+  # are dropped from the regressors and instruments
+  absorbed = character(0)
+  if (length(fe)) {
+    absorbed = absorbed_regressors(inputs, frame, inputs[["union_sql"]], union_names, diag(S))
+    for (nm in c("exog_names", "endog_names", "instr_names", "x_all_names", "z_all_names")) {
+      inputs[[nm]] = setdiff(inputs[[nm]], absorbed)
+    }
+    # (the model must still be an IV model, and identified)
+    if (!length(inputs[["endog_names"]])) {
+      stop("[dbivreg] All endogenous regressors are absorbed by the fixed effects: ", paste(absorbed, collapse = ", "), ".", call. = FALSE)
+    }
+    if (length(inputs[["instr_names"]]) < length(inputs[["endog_names"]])) {
+      stop(
+        "[dbivreg] Fewer excluded instruments than endogenous regressors once those absorbed by the fixed effects are dropped (",
+        paste(absorbed, collapse = ", "), ").", call. = FALSE
+      )
+    }
+    inputs[["endog_vars"]] = standardize_coef_names(inputs[["endog_names"]])
+    inputs[["instr_vars"]] = standardize_coef_names(inputs[["instr_names"]])
+    if (verbose && length(absorbed)) {
+      message(sprintf("[dbivreg] %d variable(s) absorbed by the fixed effects: %s", length(absorbed), paste(absorbed, collapse = ", ")))
+    }
+  }
+  out = dbivreg_finalize_fit(
     inputs = inputs,
-    S = cross_moments(moments_df, union_names, yvar, intercept = frame[["intercept"]]),
+    S = S,
     n_total = moments_df[["n_total"]],
     n_fe_levels = setNames(
       vapply(seq_along(fe), function(k) as.numeric(moments_df[[sprintf("n_fe%d", k)]]), numeric(1)),
@@ -400,6 +425,10 @@ dbivreg_run_frame = function(inputs, frame, label) {
     meats_fn = function(fits, ys) fit_meats(fits, frame, ys, inputs),
     query_string = moments_sql
   )
+  if (length(absorbed)) {
+    out[["collin.var"]] = standardize_coef_names(absorbed)
+  }
+  out
 }
 
 #' @keywords internal
@@ -438,7 +467,7 @@ execute_iv_compress_strategy = function(inputs) {
   if (verbose) {
     message(if (!is.null(weights)) "[dbivreg] Executing weighted compressed IV SQL\n" else "[dbivreg] Executing compressed IV SQL\n")
   }
-  dat = dbGetQuery(conn, compress_sql)
+  dat = db_query(conn, compress_sql, keys = union_names)
   if (data_only) {
     dat[["dbreg_cell"]] = NULL
     return(dat)
@@ -455,7 +484,8 @@ execute_iv_compress_strategy = function(inputs) {
 
   # Cell-level design over the union of X and Z, and the cross moments
   # U'WU, U'Wy, y'Wy (exact, since U is constant within cells)
-  U = as.matrix(dat[, union_names, drop = FALSE])
+  design = prepare_model_data(dat[, union_names, drop = FALSE], union_names)
+  U = as.matrix(design)
   if (intercept) {
     U = cbind("(Intercept)" = 1, U)
   }
@@ -483,7 +513,7 @@ execute_iv_compress_strategy = function(inputs) {
     if (cluster_sql && length(scores) == 1) {
       # One query for the 2SLS fit and its first stages (shared instruments)
       yhats = lapply(fits, function(fit) as.numeric(U[, fit[["x"]], drop = FALSE] %*% fit[["coef"]]))
-      y_cells = lapply(ys, function(y) if (y != yvar) dat[[y]])
+      y_cells = lapply(ys, function(y) if (y != yvar) design[[y]])
       return(compute_meat_cluster_compress_sql(inputs, cells_from, union_names, dat[["dbreg_cell"]], U[, scores[[1]], drop = FALSE], yhats, y_cells))
     }
     if (vcov_type == "cluster" && is.null(cells)) {
@@ -495,7 +525,7 @@ execute_iv_compress_strategy = function(inputs) {
       if (vcov_type == "cluster") {
         return(cluster_meat_from_cells(
           cells, dat, union_names, cluster_var, Z, yhat,
-          y_cell = if (y != yvar) dat[[y]]
+          y_cell = if (y != yvar) design[[y]]
         ))
       }
       # Sum of (squared) weights times y and y^2 per cell; a first-stage
@@ -505,8 +535,8 @@ execute_iv_compress_strategy = function(inputs) {
         wy = if (is.null(weights)) dat[["sum_wy"]] else dat[["sum_w2y"]]
         wy_sq = if (is.null(weights)) dat[["sum_wy_sq"]] else dat[["sum_w2y_sq"]]
       } else {
-        wy = w * dat[[y]]
-        wy_sq = w * dat[[y]]^2
+        wy = w * design[[y]]
+        wy_sq = w * design[[y]]^2
       }
       crossprod(Z, (wy_sq - 2 * yhat * wy + w * yhat^2) * Z)
     }, fits, ys)

@@ -499,7 +499,7 @@ any_continuous_vars = function(data, vars, conn, from_statement) {
       "SELECT COUNT(*) AS k FROM (SELECT DISTINCT {`v`} {DBI::SQL(from_statement)} LIMIT {floor(thr) + 1}) t",
       .con = conn
     )
-    dbGetQuery(conn, sql)[["k"]] > thr
+    db_query(conn, sql)[["k"]] > thr
   }
   for (v in vars) {
     if (is_continuous(v)) {
@@ -551,7 +551,7 @@ validate_weights = function(weights, data, conn, from_statement) {
       1,
       detect_backend(conn)[["name"]]
     )
-    has_neg = tryCatch(nrow(dbGetQuery(conn, neg_sql)) > 0, error = function(e) {
+    has_neg = tryCatch(nrow(db_query(conn, neg_sql)) > 0, error = function(e) {
       stop("Could not validate weight column '", weights, "': ", conditionMessage(e), call. = FALSE)
     })
     if (isTRUE(has_neg)) {
@@ -673,7 +673,7 @@ dbreg_is_balanced_panel = function(inputs) {
     "(COUNT(DISTINCT {fe[1]}) * COUNT(DISTINCT {fe[2]})) AS n_expected ",
     "FROM (SELECT COUNT(*) AS cnt, {fe[1]}, {fe[2]} {from_statement} GROUP BY {fe_expr}) t"
   )
-  res = tryCatch(dbGetQuery(conn, balance_sql), error = function(e) NULL)
+  res = tryCatch(db_query(conn, balance_sql), error = function(e) NULL)
   if (is.null(res)) {
     return(NA)
   }
@@ -857,7 +857,7 @@ dbreg_alternating_projections = function(
       collapse = " UNION ALL "
     )
     outer_cols = paste(sprintf("MAX(ABS(%s)) AS max_%s", mean_names, vars_all), collapse = ", ")
-    res = dbGetQuery(conn, paste0("SELECT ", outer_cols, " FROM (", inner_sql, ") t"))
+    res = db_query(conn, paste0("SELECT ", outer_cols, " FROM (", inner_sql, ") t"))
     max_abs = max(0, max(res[1, ], na.rm = TRUE))
 
     if (isTRUE(verbose)) {
@@ -908,7 +908,7 @@ choose_strategy = function(inputs) {
       sql = glue(
         "SELECT CAST(COUNT(*) AS BIGINT) AS g FROM (SELECT DISTINCT {cols_expr} {from_statement}) t"
       )
-      dbGetQuery(conn, sql)[["g"]]
+      db_query(conn, sql)[["g"]]
     }
 
     if (detect_backend(conn)[["name"]] == "duckdb") {

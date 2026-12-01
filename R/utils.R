@@ -43,22 +43,77 @@ gen_coeftable = function(betahat, vcov_mat, df_residual) {
   cbind(estimate = coefs, std.error = ses, statistic = tstats, p.value = pvals)
 }
 
+#' Linearly independent columns of a cross-product matrix
+#'
+#' A Cholesky factorization of `A` that drops, in order, each column whose sum
+#' of squares left after regressing it on the columns kept before it is at
+#' most `tol` times its own (1 - R^2 <= `tol`). Of collinear columns, the later
+#' ones are dropped, as in [lm()]. Columns are factored in blocks, with matrix
+#' products (fast with an optimized BLAS); a block in which a column is
+#' dropped is factored column by column.
+#'
+#' @param A Symmetric positive semi-definite matrix, e.g. X'X.
+#' @param tol Tolerance.
+#' @param block Columns per block.
+#' @return List: `keep`, the indices of the kept columns, and `chol`, the
+#'   upper triangular Cholesky factor of `A[keep, keep]`.
+#' @keywords internal
+independent_columns = function(A, tol = 1e-10, block = 256L) {
+  A = as.matrix(A)
+  d = diag(A)
+  keep = integer(0)
+  R = matrix(0, ncol(A), ncol(A)) # Cholesky factor of A[keep, keep], in its leading block
+  for (b0 in seq.int(1L, by = block, length.out = ceiling(ncol(A) / block))) {
+    j = b0:min(b0 + block - 1L, ncol(A))
+    m = length(keep)
+    L = if (m) backsolve(R, A[keep, j, drop = FALSE], k = m, transpose = TRUE) else matrix(0, 0L, length(j))
+    B = A[j, j, drop = FALSE] - crossprod(L) # block of the Schur complement
+    Rb = tryCatch(chol(B), error = function(e) NULL)
+    ok = !is.null(Rb) && all(diag(Rb)^2 > tol * d[j])
+    if (ok) {
+      ok = rep(TRUE, length(j))
+    } else {
+      # Column by column: each pivot is the sum of squares left in that column
+      Bk = B
+      ok = logical(length(j))
+      for (k in seq_along(j)) {
+        ok[k] = Bk[k, k] > tol * d[j[k]]
+        if (ok[k] && k < length(j)) {
+          r = (k + 1L):length(j)
+          v = Bk[r, k] / sqrt(Bk[k, k]) # (scaled first: no overflow of the square)
+          Bk[r, r] = Bk[r, r] - tcrossprod(v)
+        }
+      }
+      if (!any(ok)) next
+      Rb = chol(B[ok, ok, drop = FALSE])
+    }
+    n = m + seq_len(sum(ok))
+    R[seq_len(m), n] = L[, ok, drop = FALSE]
+    R[n, n] = Rb
+    keep = c(keep, j[ok])
+  }
+  m = length(keep)
+  list(keep = keep, chol = if (m == ncol(A)) R else R[seq_len(m), seq_len(m), drop = FALSE])
+}
+
 #' Detect and handle collinearity in design matrix
-#' 
-#' Uses QR decomposition with pivoting to identify rank deficiency.
-#' Returns reduced XtX/Xty matrices and lists of kept/dropped variables.
-#' 
+#'
+#' Drops the regressors that are (nearly) collinear with the ones before them
+#' (see [independent_columns()]). Returns reduced XtX/Xty matrices, lists of
+#' kept/dropped variables and the Cholesky factor of the reduced XtX (`chol`,
+#' for [solve_with_fallback()]).
+#'
 #' @keywords internal
 detect_collinearity = function(XtX, Xty, tol = 1e-10, verbose = FALSE) {
   p = ncol(XtX)
   var_names = colnames(XtX)
-  
-  qr_decomp = qr(XtX, tol = tol)
-  rank = qr_decomp[["rank"]]
-  
-  if (rank < p) {
-    keep_idx = qr_decomp[["pivot"]][seq_len(rank)]
-    drop_idx = qr_decomp[["pivot"]][(rank + 1):p]
+  ind = independent_columns(XtX, tol)
+  keep_idx = ind[["keep"]]
+  R = ind[["chol"]]
+  dimnames(R) = list(var_names[keep_idx], var_names[keep_idx])
+
+  if (length(keep_idx) < p) {
+    drop_idx = setdiff(seq_len(p), keep_idx)
     drop_names = var_names[drop_idx]
     keep_names = var_names[keep_idx]
     
@@ -75,7 +130,8 @@ detect_collinearity = function(XtX, Xty, tol = 1e-10, verbose = FALSE) {
       Xty = Xty[keep_idx, , drop = FALSE],
       keep_names = keep_names,
       drop_names = drop_names,
-      collinear = TRUE
+      collinear = TRUE,
+      chol = R
     )
   } else {
     list(
@@ -83,15 +139,22 @@ detect_collinearity = function(XtX, Xty, tol = 1e-10, verbose = FALSE) {
       Xty = Xty,
       keep_names = var_names,
       drop_names = character(0),
-      collinear = FALSE
+      collinear = FALSE,
+      chol = R
     )
   }
 }
 
 #' Solve linear system using Cholesky with QR fallback
+#'
+#' @param Rch Cholesky factor of `XtX`, if already known (e.g. from
+#'   [detect_collinearity()]); `XtX` is then not used.
 #' @keywords internal
-solve_with_fallback = function(XtX, Xty) {
-  Rch = tryCatch(chol(XtX), error = function(e) NULL)
+solve_with_fallback = function(XtX, Xty, Rch = NULL) {
+  dn = if (is.null(Rch)) dimnames(XtX) else dimnames(Rch)
+  if (is.null(Rch)) {
+    Rch = tryCatch(chol(XtX), error = function(e) NULL)
+  }
   if (is.null(Rch)) {
     # Cholesky failed, use QR fallback
     qr_decomp = qr(XtX)
@@ -102,7 +165,7 @@ solve_with_fallback = function(XtX, Xty) {
     betahat = backsolve(Rch, forwardsolve(Matrix::t(Rch), Xty))
     XtX_inv = chol2inv(Rch)
   }
-  dimnames(XtX_inv) = dimnames(XtX)
+  dimnames(XtX_inv) = dn
   list(betahat = betahat, XtX_inv = XtX_inv)
 }
 
@@ -691,12 +754,7 @@ parse_vcov_args = function(vcov, cluster = NULL, valid_types = c("iid", "hc1")) 
 #' @return Logical: TRUE if backend supports COUNT_BIG, FALSE otherwise.
 #' @keywords internal
 backend_supports_count_big = function(conn) {
-  info = try(dbGetInfo(conn), silent = TRUE)
-  if (inherits(info, "try-error")) {
-    return(FALSE)
-  }
-  dbms = tolower(paste(info[["dbms.name"]], collapse = " "))
-  grepl("sql server|azure sql|microsoft sql server", dbms)
+  detect_backend(conn)[["supports_count_big"]]
 }
 
 #' Detect SQL backend from connection
@@ -707,43 +765,56 @@ backend_supports_count_big = function(conn) {
 #' @return List with `name` (character) and `supports_count_big` (logical).
 #' @keywords internal
 detect_backend = function(conn) {
-  # First check connection class for DuckDB (dbms.name may be empty)
-  if (inherits(conn, "duckdb_connection")) {
-    return(list(name = "duckdb", supports_count_big = FALSE))
-  }
-  if (inherits(conn, "BigQueryConnection")) {
-    return(list(name = "bigquery", supports_count_big = FALSE))
-  }
-
-  
-  info = try(dbGetInfo(conn), silent = TRUE)
-  if (inherits(info, "try-error")) {
-    return(list(name = "unknown", supports_count_big = FALSE))
-  }
-  dbms = tolower(paste(info[["dbms.name"]], collapse = " "))
-  list(
-    name = if (grepl("duckdb", dbms)) {
+  name = backend_from_class(conn)
+  if (is.null(name)) {
+    # odbc connections (SQL Server, Spark/Databricks, ...) report the DBMS
+    info = try(dbGetInfo(conn), silent = TRUE)
+    dbms = if (inherits(info, "try-error")) "" else tolower(paste(info[["dbms.name"]], collapse = " "))
+    name = if (inherits(info, "try-error")) {
+      "unknown"
+    } else if (grepl("duckdb", dbms)) {
       "duckdb"
     } else if (grepl("sql server|azure sql|microsoft sql server", dbms)) {
       "sqlserver"
-    } else if (grepl("postgres", dbms)) {
+    } else if (grepl("postgres|redshift", dbms)) {
       "postgres"
     } else if (grepl("sqlite", dbms)) {
       "sqlite"
     } else if (grepl("mysql|mariadb", dbms)) {
       "mysql"
-    } else if (grepl("spark", dbms)) {
+    } else if (grepl("spark|databricks", dbms)) {
       "spark"
     } else if (grepl("athena|presto|trino", dbms)) {
       "athena"
     } else {
       "other"
-    },
-    supports_count_big = grepl(
-      "sql server|azure sql|microsoft sql server",
-      dbms
-    )
+    }
+  }
+  list(name = name, supports_count_big = name == "sqlserver")
+}
+
+#' Backend from the connection class
+#'
+#' Native DBI drivers (RPostgres, RMariaDB, RSQLite, ...) don't report
+#' `dbms.name` in [DBI::dbGetInfo()], so they are recognised by class. Class
+#' names are matched as strings, so no driver package is needed.
+#' @param conn A DBI database connection object.
+#' @return Backend name, or `NULL` when the class isn't known.
+#' @keywords internal
+backend_from_class = function(conn) {
+  classes = list(
+    duckdb = "duckdb_connection",
+    bigquery = "BigQueryConnection",
+    postgres = c("PqConnection", "PostgreSQLConnection"), # RPostgres (incl. Redshift), RPostgreSQL
+    mysql = c("MariaDBConnection", "MySQLConnection"), # RMariaDB, RMySQL
+    sqlite = "SQLiteConnection",
+    athena = c("AthenaConnection", "PrestoConnection"), # noctua/RAthena, RPresto
+    spark = "spark_connection" # sparklyr
   )
+  for (name in names(classes)) {
+    if (inherits(conn, classes[[name]])) return(name)
+  }
+  NULL
 }
 
 #' Cast to double precision
@@ -760,6 +831,40 @@ sql_cast_double = function(sql, conn) {
     "DOUBLE"
   )
   sprintf("CAST(%s AS %s)", sql, type)
+}
+
+#' Run a query, with 64-bit integer columns as doubles
+#'
+#' Drivers return BIGINT (e.g. counts) as bit64 `integer64`: RPostgres, odbc
+#' (SQL Server, Spark/Databricks) and DuckDB with `bigint = "integer64"`.
+#' Arithmetic that mixes a double with an integer64 truncates the double
+#' (`2502.9 / n` is `2502 / n`) and `pt()`/`qt()` return nonsense for an
+#' integer64 df, so results are converted on the way in. Doubles hold
+#' integers exactly up to 2^53.
+#' @param conn Database connection
+#' @param sql Query
+#' @param keys Columns to preserve for grouping and matching.
+#' @keywords internal
+db_query = function(conn, sql, keys = character()) {
+  res = dbGetQuery(conn, sql)
+  integer64_to_double(res, setdiff(names(res), keys))
+}
+
+# Build the R data used by model matrices and numeric calculations. Cell and
+# cluster matching can still use the exact columns in the query result.
+prepare_model_data = function(data, numeric_vars, fe = character()) {
+  for (f in fe) {
+    x = data[[f]]
+    # Explicit numeric ordering also keeps negative BIGINT levels in order.
+    data[[f]] = if (inherits(x, "integer64")) factor(x, levels = sort(unique(x))) else factor(x)
+  }
+  integer64_to_double(data, setdiff(numeric_vars, fe))
+}
+
+integer64_to_double = function(data, cols) {
+  convert = names(data) %in% cols & vapply(data, inherits, logical(1), "integer64")
+  for (i in which(convert)) data[[i]] = as.numeric(data[[i]])
+  data
 }
 
 #' Generate SQL COUNT expression with proper casting
