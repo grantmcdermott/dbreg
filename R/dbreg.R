@@ -132,11 +132,15 @@
 #'    (TWFE) case if your panel is balanced. For unbalanced two-way panels,
 #'    however, the double demeaning strategy is not algebraically equivalent to
 #'    the fixed effects projection and therefore does not recover the exact TWFE
-#'    coefficients. In such cases, and also for weighted two-way FE, `dbreg`
-#'    uses alternating projections (AP) to recover the exact FE coefficients,
-#'    at the cost of extra passes over the data. AP also generalizes the
-#'    `"demean"` strategy to three or more FE. See [dbreg-options] for AP
-#'    tuning options.
+#'    coefficients. In such cases, and also for weighted two-way FE or three
+#'    or more FE, `dbreg` solves the FE normal equations directly from
+#'    sufficient statistics computed in SQL (sums within FE levels and
+#'    crosstabs of the FE), without iterating over the rows, and then forms
+#'    the demeaned rows in SQL. This recovers the exact FE coefficients. When
+#'    the FE crosstabs are too large to read into R from a backend other
+#'    than DuckDB (see `dbreg.fe_max_crosstab`), or if the direct solve fails,
+#'    it falls back to alternating projections (AP), at the cost of extra
+#'    passes over the data. See [dbreg-options] for tuning options.
 #' 4. `"mundlak"`: a generalized Mundlak (1978), or correlated random effects
 #'    (CRE) estimator that regresses Y on X plus group means of X:
 #'    \deqn{Y_{it} = \alpha + \beta X_{it} + \gamma \bar{X}_i + \varepsilon_{it} \quad \text{(one-way)}}
@@ -163,9 +167,10 @@
 #' However, the demeaning approaches invite tradeoffs of their own. For example,
 #' the single-pass double demeaning transformation only obtains exact TWFE
 #' results for balanced panels with two FE. For unbalanced panels, weighted
-#' regressions, or three or more FE, `dbreg` uses alternating projections
-#' (iterative demeaning) which is exact but requires multiple passes and may be
-#' slower to converge on very large datasets. In such cases, `"mundlak"` (CRE)
+#' regressions, or three or more FE, `dbreg` solves the FE exactly from
+#' sufficient statistics or, as a fallback, by alternating projections (iterative
+#' demeaning, exact but with multiple passes, and slow to converge when the FE
+#' are poorly connected). In such cases, `"mundlak"` (CRE)
 #' may be preferable as it is a single-pass estimator that obtains consistent
 #' coefficients regardless of panel structure and FE count, but at the "cost" of
 #' recovering a different estimand. (It is a different model to TWFE, after
@@ -194,9 +199,9 @@
 #'   `"demean"`.
 #' - ELSE IF 2 FE AND (poor compression ratio OR too big compressed data):
 #'   - IF balanced panel THEN `"demean"`.
-#'   - ELSE `"demean"` via alternating projections.
+#'   - ELSE `"demean"` via the direct FE solver (or alternating projections).
 #' - ELSE IF 3+ FE AND (poor compression ratio OR too big compressed data)
-#'   THEN `"demean"` via alternating projections.
+#'   THEN `"demean"` via the direct FE solver (or alternating projections).
 #' - ELSE THEN `"compress"`.
 #' 
 #' _Tip: set `dbreg(..., verbose = TRUE)` to print information about the auto
@@ -383,7 +388,8 @@ dbreg = function(
     chosen_strategy,
     # sufficient statistics with no fixed effects
     "moments" = execute_moments_strategy(inputs),
-    # fixed effects via demeaning (1 FE: analytic; 2+ FE: alternating projections)
+    # fixed effects via demeaning (1 FE: analytic; 2+ FE: direct solver, or
+    # alternating projections as a fallback)
     "demean" = execute_demean_strategy(inputs),
     # true Mundlak/CRE: Y ~ X + group means of X
     "mundlak" = execute_mundlak_strategy(inputs),
@@ -1014,11 +1020,11 @@ choose_strategy = function(inputs) {
             if (isTRUE(is_balanced)) {
               message("        - panel is balanced")
             } else {
-              message("        - panel is unbalanced (using alternating projections)")
+              message("        - panel is unbalanced (direct FE solver on DuckDB, else alternating projections)")
             }
           }
         } else if (length(fe) > 2 && verbose) {
-          message("        - more than 2 FEs, using alternating projections")
+          message("        - more than 2 FEs (direct FE solver on DuckDB, else alternating projections)")
         }
       } else {
         chosen_strategy = "compress"

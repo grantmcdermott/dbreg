@@ -134,9 +134,10 @@ Everything that differs between backends lives in `R/sql_dialect.R`; the rest of
 - DuckDB (default, with reservoir sampling)
 - SQL Server (COUNT_BIG, TOP N, #temp tables, NEWID)
 - PostgreSQL, SQLite, MySQL/MariaDB
-- Spark, Athena/Presto/Trino
+- Spark and Databricks (one backend name, `"spark"`): temporary objects are session temporary tables on Databricks SQL warehouses and cached temporary views on open-source Spark and Databricks clusters (`dialect_spark_temp_tables()` asks the server once per connection). R data goes up as SQL literals via `dialect_write_temp_table()`, never `dbWriteTable()`, which the Spark ODBC driver gets wrong.
+- Athena/Presto/Trino
 
-`make test-backends` runs `inst/tinytest/test_backends.R` in Docker against DuckDB, SQLite, PostgreSQL, MySQL, MariaDB, SQL Server and Spark (open source, not Databricks); Athena/Presto/Trino and BigQuery are not covered (see `docker/README.md`).
+`make test-backends` runs `inst/tinytest/test_backends.R` in Docker against DuckDB, SQLite, PostgreSQL, MySQL, MariaDB, SQL Server and Spark (open source, not Databricks); Athena/Presto/Trino and BigQuery are not covered. `DBREG_TEST_BACKENDS=databricks` runs the same file against a Databricks workspace of your own (see `docker/README.md`).
 
 ## Testing
 

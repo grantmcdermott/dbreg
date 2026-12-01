@@ -95,7 +95,15 @@ dialect_backend = function(backend) {
 #' - `dialect_ap_method()`: default implementation of alternating projections
 #'   (see `dbreg.ap_method` in [dbreg-options]): `"window"` on Spark, where
 #'   each table write is costly, `"join"` elsewhere.
+#' - `dialect_spark_temp_tables()`: whether a Spark connection has session
+#'   temporary tables. Databricks SQL warehouses do, and reject `CACHE TABLE`;
+#'   open-source Spark and Databricks clusters are the reverse (see
+#'   [dialect-temp-tables]). The connection metadata is the same for all of
+#'   them, so this asks the server (`current_version()`, which only Databricks
+#'   has, with a `dbsql_version` only on warehouses) and keeps the answer for
+#'   the connection.
 #' @param backend Backend name from [detect_backend()], or a connection.
+#' @param conn Database connection.
 #' @name dialect-capabilities
 #' @keywords internal
 NULL
@@ -113,6 +121,44 @@ dialect_reopens_temp_table = function(backend) {
 #' @rdname dialect-capabilities
 dialect_ap_method = function(backend) {
   if (dialect_backend(backend) == "spark") "window" else "join"
+}
+
+#' @rdname dialect-capabilities
+dialect_spark_temp_tables = function(conn) {
+  # (sparklyr connects to clusters, never to a SQL warehouse)
+  if (inherits(conn, "spark_connection")) {
+    return(FALSE)
+  }
+  key = connection_key(conn)
+  if (!is.null(key) && !is.null(dialect_cache[[key]])) {
+    return(dialect_cache[[key]])
+  }
+  version = tryCatch(
+    dbGetQuery(conn, "SELECT current_version().dbsql_version AS v")[["v"]],
+    error = function(e) NULL
+  )
+  out = length(version) == 1L && !is.na(version) && nzchar(as.character(version))
+  if (!is.null(key)) dialect_cache[[key]] = out
+  out
+}
+
+# Answers to capability questions that cost a query, per connection
+dialect_cache = new.env(parent = emptyenv())
+
+# Key of a connection in `dialect_cache`: the address of its external pointer
+# (DBI connections are S4 objects around one) and its endpoint, so that an
+# address reused by a later connection to another server doesn't match. NULL
+# without a pointer: the answer is then asked again each time.
+connection_key = function(conn) {
+  slots = attributes(conn)
+  ptr = Filter(function(x) typeof(x) == "externalptr", slots)
+  if (!length(ptr)) {
+    return(NULL)
+  }
+  endpoint = slots[["connectionString"]] # (odbc)
+  if (!is.list(endpoint)) endpoint = list()
+  endpoint = endpoint[tolower(names(endpoint)) %in% c("dsn", "host", "server", "port", "httppath")]
+  paste(c(class(conn)[1L], utils::capture.output(print(ptr[[1L]]))[1L], unlist(endpoint, use.names = FALSE)), collapse = "|")
 }
 
 # Expressions ----
@@ -272,12 +318,23 @@ dialect_limit = function(backend, query, n) {
 #' - `dialect_temp_name()`: name for a temporary table (`#` prefix for SQL
 #'   Server's local temp tables).
 #' - `dialect_create_temp_table()`: creates one from a `SELECT` (`SELECT ...
-#'   INTO` on SQL Server, `CREATE TEMPORARY TABLE ... AS` elsewhere).
+#'   INTO` on SQL Server, `CREATE TEMPORARY TABLE ... AS` elsewhere). On Spark
+#'   it is a session temporary table where there are some
+#'   ([dialect_spark_temp_tables()]) and a cached temporary view otherwise.
+#' - `dialect_write_temp_table()`: creates one from an R data frame of
+#'   numbers: [DBI::dbWriteTable()], except on Spark, where the rows are
+#'   written as literals in the SQL. Through the Spark ODBC driver,
+#'   `dbWriteTable()` fails on open-source Spark (which rejects its `CREATE
+#'   TABLE` and its parameterised `INSERT`) and has stored other rows than the
+#'   ones sent, without an error, on Databricks.
 #' - `dialect_drop_table()`: drops one if it exists, ignoring errors.
 #' @param backend Backend name from [detect_backend()], or a connection.
 #' @param conn Database connection.
 #' @param name Table name (from `dialect_temp_name()`), or base name.
 #' @param select_sql The `SELECT` statement (without `CREATE TABLE`).
+#' @param data Data frame of finite integer and double columns.
+#' @param max_bytes Approximate largest size of one SQL statement of literals;
+#'   more rows are split over several statements.
 #' @name dialect-temp-tables
 #' @keywords internal
 NULL
@@ -290,13 +347,28 @@ dialect_temp_name = function(backend, name) {
 #' @rdname dialect-temp-tables
 dialect_create_temp_table = function(backend, conn, name, select_sql) {
   backend = dialect_backend(backend)
+  if (backend == "spark" && !dialect_spark_temp_tables(conn)) {
+    # Open-source Spark and Databricks clusters: no CREATE TEMPORARY TABLE ...
+    # AS. A temporary view is lazy, so it would be recomputed by every query
+    # that reads it: cache it (CACHE TABLE is eager and spills to disk). By
+    # default a view stores its SQL text, so it breaks when a view it reads
+    # from is dropped (as the alternating projections do); store the analyzed
+    # plan instead, for this statement only. Replace rather than fail, since
+    # session temp views can linger across scopes.
+    plan_conf = "spark.sql.legacy.storeAnalyzedPlanForView"
+    tryCatch(dbExecute(conn, glue("SET {plan_conf} = true")), error = function(e) NULL)
+    on.exit(tryCatch(dbExecute(conn, glue("RESET {plan_conf}")), error = function(e) NULL), add = TRUE)
+    dbExecute(conn, glue("CREATE OR REPLACE TEMPORARY VIEW {name} AS {select_sql}"))
+    return(dbExecute(conn, glue("CACHE TABLE {name}")))
+  }
   sql = if (backend == "sqlserver") {
     # SQL Server: SELECT ... INTO #table FROM ...
     paste0(sub("^SELECT", paste0("SELECT * INTO ", name, " FROM (SELECT"), select_sql, ignore.case = TRUE), ") AS __subq")
   } else if (backend == "spark") {
-    # Spark/Databricks: CREATE OR REPLACE TEMPORARY TABLE ... (session temp
-    # tables can linger across scopes, so replace rather than fail)
-    glue("CREATE OR REPLACE TEMPORARY TABLE {name} AS {select_sql}")
+    # Databricks SQL warehouse: session temporary tables, and no CACHE TABLE
+    # (a view left uncached would be recomputed by every reader). Replace
+    # rather than fail, as above.
+    glue("CREATE OR REPLACE TEMP TABLE {name} AS {select_sql}")
   } else {
     glue("CREATE TEMPORARY TABLE {name} AS {select_sql}")
   }
@@ -304,11 +376,57 @@ dialect_create_temp_table = function(backend, conn, name, select_sql) {
 }
 
 #' @rdname dialect-temp-tables
+dialect_write_temp_table = function(backend, conn, name, data, max_bytes = 4 * 1024^2) {
+  backend = dialect_backend(backend)
+  if (backend != "spark") {
+    return(invisible(dbWriteTable(conn, name, data, temporary = TRUE)))
+  }
+  if (!all(vapply(data, function(x) is.numeric(x) && all(is.finite(x)), logical(1)))) {
+    stop("Only finite numbers can be written as SQL literals.", call. = FALSE)
+  }
+  # One JSON array of rows per statement: a single string literal, which the
+  # parser reads far faster than as many VALUES rows (and exactly: 17
+  # significant digits round-trip a double)
+  rows = paste0("[", do.call(paste, c(lapply(data, function(x) sprintf("%.17g", x)), sep = ",")), "]")
+  element = sprintf("r[%d]", seq_along(data) - 1L)
+  int = vapply(data, is.integer, logical(1))
+  element[int] = dialect_cast_int(backend, element[int])
+  select = function(rows) {
+    paste0(
+      "SELECT ", paste(element, "AS", names(data), collapse = ", "),
+      " FROM (SELECT explode(from_json('[", paste(rows, collapse = ","), "]', 'ARRAY<ARRAY<DOUBLE>>')) AS r) t"
+    )
+  }
+  parts = unname(split(rows, cumsum(nchar(rows) + 1) %/% max_bytes))
+  if (length(parts) == 1L) {
+    return(invisible(dialect_create_temp_table(backend, conn, name, select(parts[[1L]]))))
+  }
+  # Several statements: one table each (a temporary view takes no INSERT),
+  # stacked into `name`
+  part_names = paste0(name, "_", seq_along(parts))
+  on.exit(for (part in part_names) dialect_drop_table(backend, conn, part), add = TRUE)
+  for (k in seq_along(parts)) {
+    dialect_create_temp_table(backend, conn, part_names[k], select(parts[[k]]))
+  }
+  invisible(dialect_create_temp_table(backend, conn, name, paste0("SELECT * FROM ", part_names, collapse = " UNION ALL ")))
+}
+
+#' @rdname dialect-temp-tables
 dialect_drop_table = function(backend, conn, name) {
-  sql = switch(dialect_backend(backend),
-    sqlserver = glue("IF OBJECT_ID('tempdb..{name}') IS NOT NULL DROP TABLE {name}"),
-    spark = glue("DROP TEMPORARY TABLE IF EXISTS {name}"),
+  backend = dialect_backend(backend)
+  spark_view = backend == "spark" && !dialect_spark_temp_tables(conn)
+  if (spark_view) {
+    # (temp views, cached by dialect_create_temp_table())
+    tryCatch(dbExecute(conn, glue("UNCACHE TABLE IF EXISTS {name}")), error = function(e) NULL)
+  }
+  sql = if (backend == "sqlserver") {
+    glue("IF OBJECT_ID('tempdb..{name}') IS NOT NULL DROP TABLE {name}")
+  } else if (spark_view) {
+    glue("DROP VIEW IF EXISTS {name}")
+  } else if (backend == "spark") {
+    glue("DROP TEMP TABLE IF EXISTS {name}")
+  } else {
     glue("DROP TABLE IF EXISTS {name}")
-  )
+  }
   tryCatch(dbExecute(conn, sql), error = function(e) NULL)
 }

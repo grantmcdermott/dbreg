@@ -5,6 +5,7 @@
 \alias{dialect_folds_case}
 \alias{dialect_reopens_temp_table}
 \alias{dialect_ap_method}
+\alias{dialect_spark_temp_tables}
 \title{Backend capabilities}
 \usage{
 dialect_folds_case(backend)
@@ -12,9 +13,13 @@ dialect_folds_case(backend)
 dialect_reopens_temp_table(backend)
 
 dialect_ap_method(backend)
+
+dialect_spark_temp_tables(conn)
 }
 \arguments{
 \item{backend}{Backend name from [detect_backend()], or a connection.}
+
+\item{conn}{Database connection.}
 }
 \description{
 - `dialect_folds_case()`: Postgres folds unquoted identifiers to lower case,
@@ -26,5 +31,12 @@ dialect_ap_method(backend)
 - `dialect_ap_method()`: default implementation of alternating projections
   (see `dbreg.ap_method` in [dbreg-options]): `"window"` on Spark, where
   each table write is costly, `"join"` elsewhere.
+- `dialect_spark_temp_tables()`: whether a Spark connection has session
+  temporary tables. Databricks SQL warehouses do, and reject `CACHE TABLE`;
+  open-source Spark and Databricks clusters are the reverse (see
+  [dialect-temp-tables]). The connection metadata is the same for all of
+  them, so this asks the server (`current_version()`, which only Databricks
+  has, with a `dbsql_version` only on warehouses) and keeps the answer for
+  the connection.
 }
 \keyword{internal}

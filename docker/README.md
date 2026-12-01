@@ -17,9 +17,12 @@ checks them against fixest.
 | Spark      | `apache/spark:4.0.1` Thrift server | odbc + Simba Spark (as Databricks) |
 
 Databricks itself can't run locally. The Spark container talks through the
-same ODBC driver that `odbc::databricks()` uses, but open-source Spark lacks
-some Databricks SQL (e.g. `CREATE TEMPORARY TABLE ... AS`), so test against a
-real workspace before you rely on a Spark result.
+same ODBC driver that `odbc::databricks()` uses, but the two differ where it
+matters: open-source Spark has no `CREATE TEMPORARY TABLE ... AS`, Databricks
+SQL warehouses have no `CACHE TABLE`, and the driver's `dbWriteTable()` fails
+on the first and has miswritten rows on the second. A pass on the Spark
+container says little about Databricks: run the tests on a workspace too (see
+[Databricks](#databricks)).
 
 ## Usage
 
@@ -47,3 +50,27 @@ con = backend_connect("postgres")
 
 `test_backends.R` exits early unless `DBREG_TEST_BACKENDS` is set, so CI and
 `make test` skip it.
+
+## Databricks
+
+`DBREG_TEST_BACKENDS=databricks` runs the same tests on a Databricks SQL
+warehouse or cluster of your own, through `odbc::databricks()`. It is never
+part of `all`. The tests create and drop a table named `dat` and session
+temporary tables or views, so point them at a schema you can write to:
+
+```bash
+export DATABRICKS_HOST=https://<workspace>.cloud.databricks.com
+export DATABRICKS_TOKEN=<personal access token>     # or any credentials odbc::databricks() finds
+export DBREG_DATABRICKS_HTTP_PATH=/sql/1.0/warehouses/<id>
+export DBREG_DATABRICKS_CATALOG=<catalog>           # optional
+export DBREG_DATABRICKS_SCHEMA=<schema>             # optional
+
+# with R and the Databricks ODBC driver on the host
+DBREG_TEST_BACKENDS=databricks Rscript -e 'pkgload::load_all(); tinytest::run_test_file("inst/tinytest/test_backends.R")'
+# or in the R runner image, which has the driver
+DBREG_TEST_BACKENDS=databricks make test-backends
+```
+
+A warehouse and a cluster take different paths (session temporary tables on
+the first, cached temporary views on the second), so a change to the
+temporary-table code is worth a run on each.

@@ -621,7 +621,7 @@ dbbinsreg = function(
   
   # Cleanup sample table if created
   if (!is.null(sampled_table_name)) {
-    on.exit(try(dbRemoveTable(conn, sampled_table_name, fail_if_missing = FALSE), silent = TRUE), add = TRUE)
+    on.exit(dialect_drop_table(backend, conn, sampled_table_name), add = TRUE)
   }
   
   # Bundle inputs (environment for reference semantics, consistent with dbreg)
@@ -1194,7 +1194,7 @@ execute_constrained_binsreg = function(inputs) {
   dialect_create_temp_table(backend, conn, binned_table, select_sql)
   
   # Ensure cleanup of temp table
-  on.exit(try(dbRemoveTable(conn, binned_table, fail_if_missing = FALSE), silent = TRUE), add = TRUE)
+  on.exit(dialect_drop_table(backend, conn, binned_table), add = TRUE)
   
   # Compute bin geometry (boundaries and counts) using direct SQL
   geo_sql = glue("
@@ -1284,7 +1284,7 @@ execute_constrained_binsreg = function(inputs) {
     FROM {binned_table}
   ")
   dialect_create_temp_table(backend, conn, spline_table, spline_select_sql)
-  on.exit(try(dbRemoveTable(conn, spline_table, fail_if_missing = FALSE), silent = TRUE), add = TRUE)
+  on.exit(dialect_drop_table(backend, conn, spline_table), add = TRUE)
   
   # Step 4: Build formula for dbreg
   # y ~ basis_terms [+ controls] [| fe]

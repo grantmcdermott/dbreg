@@ -1,5 +1,8 @@
 library(dbreg)
 
+# These tests exercise alternating projections: bypass the direct FE solver
+old_solver = options(dbreg.ap_solver = "iterative")
+
 # Alternating projections (AP) on the default join implementation. Random,
 # unbalanced two-way FE route `strategy = "demean"` through AP.
 set.seed(42)
@@ -53,3 +56,5 @@ expect_equal(DBI::dbListTables(con), "dat", info = "AP tables dropped after non-
 DBI::dbDisconnect(con, shutdown = TRUE)
 
 options(old)
+
+options(old_solver)
