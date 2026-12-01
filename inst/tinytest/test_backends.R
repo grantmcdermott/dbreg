@@ -1,12 +1,57 @@
 # Cross-backend tests: the same models on every backend in DBREG_TEST_BACKENDS
 # (comma-separated, or "all"), checked against fixest. Start the databases
-# with docker/compose.yml; see docker/README.md.
+# with docker/compose.yml; see docker/README.md. The detection tests at the
+# top need no database and always run.
+
+library(dbreg)
+library(DBI)
+
+## Backend detection (no databases needed) ----
+
+# Native DBI drivers don't report dbms.name, so they are recognised by class.
+# Fake connections stand in for the drivers (no driver packages needed).
+fake = function(cls) structure(list(), class = cls)
+detect = function(conn) dbreg:::detect_backend(conn)[["name"]]
+
+expect_equal(detect(fake("PqConnection")), "postgres", info = "RPostgres")
+expect_equal(detect(fake(c("RedshiftConnection", "PqConnection"))), "postgres", info = "RPostgres Redshift")
+expect_equal(detect(fake("PostgreSQLConnection")), "postgres", info = "RPostgreSQL")
+expect_equal(detect(fake("MariaDBConnection")), "mysql", info = "RMariaDB")
+expect_equal(detect(fake("MySQLConnection")), "mysql", info = "RMySQL")
+expect_equal(detect(fake("SQLiteConnection")), "sqlite", info = "RSQLite")
+expect_equal(detect(fake("AthenaConnection")), "athena", info = "noctua / RAthena")
+expect_equal(detect(fake("PrestoConnection")), "athena", info = "RPresto")
+expect_equal(detect(fake("BigQueryConnection")), "bigquery", info = "bigrquery")
+expect_false(dbreg:::detect_backend(fake("PqConnection"))[["supports_count_big"]], info = "COUNT_BIG only on SQL Server")
+
+# Real connections
+con = DBI::dbConnect(duckdb::duckdb())
+expect_equal(detect(con), "duckdb")
+DBI::dbDisconnect(con)
+if (requireNamespace("RSQLite", quietly = TRUE)) {
+  con = DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  expect_equal(detect(con), "sqlite", info = "real RSQLite connection")
+  DBI::dbDisconnect(con)
+}
+
+# odbc-style connections are still recognised by dbms.name
+setClass("FakeOdbcConnection", representation(dbms = "character"))
+setMethod("dbGetInfo", "FakeOdbcConnection", function(dbObj, ...) list(dbms.name = dbObj@dbms))
+odbc_like = function(dbms) new("FakeOdbcConnection", dbms = dbms)
+expect_equal(detect(odbc_like("Microsoft SQL Server")), "sqlserver")
+expect_true(dbreg:::detect_backend(odbc_like("Microsoft SQL Server"))[["supports_count_big"]])
+expect_equal(detect(odbc_like("Spark SQL")), "spark")
+expect_equal(detect(odbc_like("PostgreSQL")), "postgres")
+expect_equal(detect(odbc_like("MySQL")), "mysql")
+expect_equal(detect(odbc_like("Trino")), "athena")
+expect_equal(detect(odbc_like("Oracle")), "other")
+
+## Models on each backend ----
 
 if (!nzchar(Sys.getenv("DBREG_TEST_BACKENDS"))) {
   exit_file("Set DBREG_TEST_BACKENDS to run cross-backend tests")
 }
 if (!requireNamespace("fixest", quietly = TRUE)) exit_file("fixest not installed")
-library(dbreg)
 library(fixest)
 source("backends.R")
 

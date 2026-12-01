@@ -16,8 +16,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && printf '[Simba Spark ODBC Driver]\nDriver=/opt/simba/spark/lib/64/libsparkodbc_sb64.so\n' >> /etc/odbcinst.ini \
  && rm -rf /tmp/ms.deb /tmp/spark* /var/lib/apt/lists/*
 
-# Package dependencies (P3M binaries via rocker's default repo) and DB clients
-RUN install2.r --error --skipinstalled \
+# Package dependencies and DB clients: current P3M binaries (rocker pins its
+# repo to the R release's snapshot, which can lag DESCRIPTION's minimums)
+RUN echo 'options(repos = c(CRAN = "https://p3m.dev/cran/__linux__/noble/latest"))' >> /usr/local/lib/R/etc/Rprofile.site \
+ && install2.r --error \
       DBI duckdb Formula generics glue MASS Matrix tinyplot \
       fixest RSQLite tinytest pkgload binsreg \
       RPostgres RMariaDB odbc
