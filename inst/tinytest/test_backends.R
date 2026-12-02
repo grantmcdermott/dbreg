@@ -314,9 +314,9 @@ for (backend in backends_requested()) {
     expect_true(FALSE, info = paste0("[", backend, "] connect: ", conditionMessage(conn)))
     next
   }
-  setup = tryCatch(backend_write(conn, "dat", dat), error = function(e) e)
-  if (inherits(setup, "error")) {
-    expect_true(FALSE, info = paste0("[", backend, "] write fixture: ", conditionMessage(setup)))
+  finish = tryCatch(backend_fixture(backend, conn, "dat", dat), error = function(e) e)
+  if (inherits(finish, "error")) {
+    expect_true(FALSE, info = paste0("[", backend, "] write fixture: ", conditionMessage(finish)))
     DBI::dbDisconnect(conn)
     next
   }
@@ -367,22 +367,24 @@ for (backend in backends_requested()) {
 
   # NaN is missing, where a floating-point NaN is a value rather than a NULL
   if (!is.null(dbreg:::dialect_is_nan(conn, "x1"))) {
-    try(DBI::dbExecute(conn, "DROP TABLE IF EXISTS dat_nan"), silent = TRUE)
-    DBI::dbExecute(conn, paste0(
-      "CREATE TABLE dat_nan AS SELECT fe1, x2, y, w, cl, CASE WHEN cl = 7 AND d2 = 1 THEN ",
+    nan_table = dbreg:::dialect_temp_name(conn, "dat_nan")
+    dbreg:::dialect_drop_table(conn, conn, nan_table)
+    dbreg:::dialect_create_temp_table(conn, conn, nan_table, paste0(
+      "SELECT fe1, x2, y, w, cl, CASE WHEN cl = 7 AND d2 = 1 THEN ",
       dbreg:::dialect_cast_double(conn, "'NaN'"), " ELSE x1 END AS x1 FROM dat"
     ))
     dat_nan = transform(dat, x1 = ifelse(cl == 7 & d2 == 1, NaN, x1))
     nan_cases = list(
       list(label = "NaN regressor, moments",
-           db = function(conn) dbreg(y ~ x1 + x2, conn = conn, table = "dat_nan", strategy = "moments", vcov = "hc1"),
+           db = function(conn) dbreg(y ~ x1 + x2, conn = conn, table = nan_table, strategy = "moments", vcov = "hc1"),
            ref = suppressMessages(feols(y ~ x1 + x2, dat_nan, vcov = "hc1", notes = FALSE))),
       list(label = "NaN regressor, demean with weights",
-           db = function(conn) dbreg(y ~ x1 + x2 | fe1, conn = conn, table = "dat_nan", strategy = "demean", weights = "w"),
+           db = function(conn) dbreg(y ~ x1 + x2 | fe1, conn = conn, table = nan_table, strategy = "demean", weights = "w"),
            ref = suppressMessages(feols(y ~ x1 + x2 | fe1, dat_nan, vcov = "iid", weights = ~w, fixef.rm = "none", notes = FALSE)))
     )
     for (case in nan_cases) {
       info = paste0("[", backend, "] ", case[["label"]])
+      if (nzchar(Sys.getenv("DBREG_TEST_TRACE"))) message(info)
       fit = tryCatch(suppressMessages(case[["db"]](conn)), error = function(e) e)
       if (inherits(fit, "error")) {
         expect_true(FALSE, info = paste0(info, ": ", conditionMessage(fit)))
@@ -393,14 +395,14 @@ for (backend in backends_requested()) {
       expect_equal(unname(sqrt(diag(as.matrix(vcov(fit))))[names(coef(ref))]), unname(as.vector(se(ref))), tolerance = tol, info = paste(info, "(se)"))
       expect_equal(as.numeric(fit[["nobs_orig"]]), as.numeric(nobs(ref)), info = paste(info, "(nobs)"))
     }
-    try(DBI::dbExecute(conn, "DROP TABLE IF EXISTS dat_nan"), silent = TRUE)
+    dbreg:::dialect_drop_table(conn, conn, nan_table)
   }
 
   # dbbinsreg: same bins and fits as on DuckDB
   if (backend != "duckdb") {
     duck = DBI::dbConnect(duckdb::duckdb())
     DBI::dbWriteTable(duck, "dat", dat)
-    brk = c(floor(min(dat$x1)), -1, -0.3, 0.3, 1, ceiling(max(dat$x1))) # fixed: quantiles are sampled
+    brk = c(floor(min(dat$x1)), -1, -0.3, 0.3, 1, ceiling(max(dat$x1))) # fixed breaks
     # SQLite hangs on points of degree > 0 with a continuous x ("too many
     # columns in result set"), so it checks only the binned means
     pts_list = if (backend == "sqlite") list(c(0, 0)) else list(c(0, 0), c(1, 0))
@@ -416,6 +418,16 @@ for (backend in backends_requested()) {
       b = dbbinsreg(y ~ x1, conn = duck, table = "dat", binspos = brk, points = pts, plot = FALSE)[["points"]]
       expect_equal(a[["fit"]], b[["fit"]], tolerance = 1e-6, info = info)
     }
+    info = paste0("[", backend, "] dbbinsreg quantile breaks")
+    if (nzchar(Sys.getenv("DBREG_TEST_TRACE"))) message(info)
+    a = tryCatch(dbbinsreg(y ~ x1, conn = conn, table = "dat", nbins = 5, plot = FALSE)[["points"]],
+                 error = function(e) e)
+    if (inherits(a, "error")) {
+      expect_true(FALSE, info = paste0(info, ": ", conditionMessage(a)))
+    } else {
+      b = dbbinsreg(y ~ x1, conn = duck, table = "dat", nbins = 5, plot = FALSE)[["points"]]
+      expect_equal(a[["fit"]], b[["fit"]], tolerance = 1e-6, info = info)
+    }
     DBI::dbDisconnect(duck)
   }
 
@@ -424,8 +436,18 @@ for (backend in backends_requested()) {
   expect_equal(sort(DBI::dbGetQuery(conn, "SELECT DISTINCT lvl FROM dat")[[1]]), sort(unique(dat$lvl)),
                info = paste0("[", backend, "] fixture strings"))
 
-  leftover = grep("dbreg", DBI::dbListTables(conn), value = TRUE)
+  # dialect_sample(): syntax and row count on every backend
+  info = paste0("[", backend, "] dialect_sample")
+  if (nzchar(Sys.getenv("DBREG_TEST_TRACE"))) message(info)
+  q = dbreg:::dialect_sample(conn, "x1", "dat", "x1 > 0", 50L, n_rows = sum(dat$x1 > 0))
+  s = tryCatch(DBI::dbGetQuery(conn, q), error = function(e) e)
+  if (inherits(s, "error")) {
+    expect_true(FALSE, info = paste0(info, ": ", conditionMessage(s)))
+  } else {
+    expect_true(nrow(s) > 0L && nrow(s) <= 50L, info = paste(info, "(rows)"))
+  }
+
+  leftover = finish()
   expect_equal(length(leftover), 0L, info = paste0("[", backend, "] temp tables dropped: ", toString(leftover)))
-  try(DBI::dbRemoveTable(conn, "dat"), silent = TRUE)
   DBI::dbDisconnect(conn)
 }
