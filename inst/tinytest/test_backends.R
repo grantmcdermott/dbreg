@@ -57,7 +57,7 @@ expect_equal(lit("duckdb", "Zo\u00eb"), "'Zo\u00eb'", info = "N prefix on SQL Se
 # to VARCHAR in the column's collation instead
 vc = list(unicode = FALSE, collation = "SQL_Latin1_General_CP1_CI_AS")
 expect_equal(dbreg:::dialect_string_literal("sqlserver", c("a", "Zo\u00eb"), column = vc),
-             c("'a'", "CAST(N'Zo\u00eb' COLLATE SQL_Latin1_General_CP1_CI_AS AS VARCHAR(8000))"),
+             c("'a'", "CAST(N'Zo\u00eb' COLLATE SQL_Latin1_General_CP1_CI_AS AS VARCHAR(MAX))"),
              info = "SQL Server, VARCHAR column")
 expect_equal(dbreg:::dialect_string_literal("sqlserver", "Zo\u00eb", column = list(unicode = TRUE, collation = "x")),
              "N'Zo\u00eb'", info = "SQL Server, NVARCHAR column")

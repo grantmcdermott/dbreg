@@ -256,7 +256,7 @@ dialect_string_literal = function(backend, x, column = NULL) {
     out[wide] = paste0("N", out[wide])
     collation = column[["collation"]]
     if (isFALSE(column[["unicode"]]) && isTRUE(grepl("^[A-Za-z0-9_]+$", collation))) {
-      out[wide] = sprintf("CAST(%s COLLATE %s AS VARCHAR(8000))", out[wide], collation)
+      out[wide] = sprintf("CAST(%s COLLATE %s AS VARCHAR(MAX))", out[wide], collation)
     }
     return(out)
   }
