@@ -521,7 +521,7 @@ Logical indicating whether only the underlying compression SQL query should be r
 <code id="data_only">data_only</code>
 </td>
 <td>
-Logical indicating whether only the compressed dataset should be returned (i.e., no regression is run). Default is <code>FALSE</code>.
+Logical indicating whether only the compressed dataset should be returned (i.e., no regression is run). Default is <code>FALSE</code>. With <code>strategy = “compress”</code>, the summary columns (<code>dbreg_n</code>, <code>dbreg_sum_w</code>, <code>dbreg_sum_wy</code>, …) follow the grouping columns.
 </td>
 </tr>
 <tr>
