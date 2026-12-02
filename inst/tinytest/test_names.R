@@ -106,3 +106,59 @@ expect_equal(
   tolerance = 1e-10,
   info = "reserved-prefix names: compressed IV clustered SEs"
 )
+
+# Regressors named like compress's internal columns (#98). The internal columns
+# used to be unprefixed, and R read the regressor in their place
+internal = c(
+  "n", "sum_w", "sum_wy", "sum_wy_sq", "sum_w2", "sum_w2y", "sum_w2y_sq",
+  "mean_y", "wts", "sum_w_gc", "sum_wy_gc", "dbreg_n", "dbreg_sum_w"
+)
+set.seed(98)
+d98 = data.frame(
+  y = rnorm(500), b = sample(0:1, 500, TRUE), w = runif(500),
+  cl = sample(20, 500, TRUE), fe = sample(4, 500, TRUE), z = sample(0:2, 500, TRUE)
+)
+d98$x2 = d98$z + sample(0:1, 500, TRUE)
+# Coefficients and SEs of a dbreg model, in the order (and with the names) of
+# a fixest model; fixest names instrumented regressors fit_*
+sd98 = function(m) sqrt(diag(as.matrix(vcov(m))))
+align98 = function(x, fx) {
+  x[sub("^fit_", "", names(coef(fx)))]
+}
+for (v in internal) {
+  d98[[v]] = sample(3, 500, TRUE)
+  f = as.formula(sprintf("y ~ %s + b", v))
+  info = function(what) sprintf("regressor named %s: %s", v, what)
+
+  db = dbreg(f, data = d98, strategy = "compress")
+  fx = feols(f, data = d98, vcov = "iid")
+  expect_equal(unname(align98(coef(db), fx)), unname(coef(fx)), tolerance = 1e-8, info = info("coefficients"))
+  expect_equal(unname(align98(sd98(db), fx)), unname(sd98(fx)), tolerance = 1e-8, info = info("iid SEs"))
+
+  db = dbreg(f, data = d98, strategy = "compress", weights = "w", vcov = "hc1")
+  fx = feols(f, data = d98, weights = ~w, vcov = "hc1")
+  expect_equal(unname(align98(coef(db), fx)), unname(coef(fx)), tolerance = 1e-8, info = info("weighted coefficients"))
+  expect_equal(unname(align98(sd98(db), fx)), unname(sd98(fx)), tolerance = 1e-8, info = info("weighted HC1 SEs"))
+
+  db = dbreg(f, data = d98, strategy = "compress", vcov = ~cl)
+  fx = feols(f, data = d98, cluster = ~cl)
+  expect_equal(unname(align98(sd98(db), fx)), unname(sd98(fx)), tolerance = 1e-8, info = info("clustered SEs"))
+  # Few cells: the SQL score pass above. drop_missings = FALSE (no missings
+  # here) forces the cluster-by-cell query, query_cluster_cells(), instead
+  db = dbreg(f, data = d98, strategy = "compress", vcov = ~cl, drop_missings = FALSE)
+  expect_equal(unname(align98(sd98(db), fx)), unname(sd98(fx)), tolerance = 1e-8, info = info("clustered SEs, cell query"))
+
+  ffe = as.formula(sprintf("y ~ %s + b | fe", v))
+  db = dbreg(ffe, data = d98, strategy = "compress", vcov = ~cl)
+  fx = feols(ffe, data = d98, cluster = ~cl, fixef.rm = "none")
+  expect_equal(unname(align98(coef(db), fx)), unname(coef(fx)), tolerance = 1e-8, info = info("FE coefficients"))
+  expect_equal(unname(align98(sd98(db), fx)), unname(sd98(fx)), tolerance = 1e-8, info = info("FE clustered SEs"))
+
+  fiv = as.formula(sprintf("y ~ %s + b | x2 ~ z", v))
+  db = dbivreg(fiv, data = d98, strategy = "compress", vcov = ~cl)
+  fx = feols(fiv, data = d98, cluster = ~cl)
+  expect_equal(unname(align98(coef(db), fx)), unname(coef(fx)), tolerance = 1e-8, info = info("IV coefficients"))
+  expect_equal(unname(align98(sd98(db), fx)), unname(sd98(fx)), tolerance = 1e-8, info = info("IV clustered SEs"))
+
+  d98[[v]] = NULL
+}

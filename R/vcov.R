@@ -273,8 +273,8 @@ compute_meat_cluster_compress_sql = function(inputs, cells_from, group_cols, cel
 
 #' Cluster-by-cell sufficient statistics for compressed cluster meats
 #'
-#' Returns one row per (cluster, cell) with the summed weights `sum_w_gc` (the
-#' count if unweighted) and the weighted outcome sum `sum_wy_gc`.
+#' Returns one row per (cluster, cell) with the summed weights `dbreg_sum_w_gc` (the
+#' count if unweighted) and the weighted outcome sum `dbreg_sum_wy_gc`.
 #' @param y_shift Shift of the outcome (see [center_compressed_y()]).
 #' @keywords internal
 query_cluster_cells = function(inputs, from_statement, group_cols, y_shift = 0) {
@@ -286,8 +286,8 @@ query_cluster_cells = function(inputs, from_statement, group_cols, y_shift = 0) 
   weights_expr = sql_weight_expr(weights)
   sql = paste0(
     "SELECT ", cluster_var, ", ", group_cols_sql, ",\n",
-    if (is.null(weights_expr)) paste0("  ", dialect_count(conn), " AS sum_w_gc,\n") else paste0("  SUM(", weights_expr, ") AS sum_w_gc,\n"),
-    "  ", sql_weighted_sum(y_sql, weights_expr, "sum_wy_gc"), "\n",
+    if (is.null(weights_expr)) paste0("  ", dialect_count(conn), " AS dbreg_sum_w_gc,\n") else paste0("  SUM(", weights_expr, ") AS dbreg_sum_w_gc,\n"),
+    "  ", sql_weighted_sum(y_sql, weights_expr, "dbreg_sum_wy_gc"), "\n",
     from_statement, "\n",
     "GROUP BY ", cluster_var, ", ", group_cols_sql
   )
@@ -301,7 +301,7 @@ query_cluster_cells = function(inputs, from_statement, group_cols, y_shift = 0) 
 #' @param yhat Cell-level fitted values.
 #' @param y_cell Optional cell-level outcome column. Use when the outcome is
 #'   itself constant within cells (e.g. a first-stage outcome in compressed
-#'   IV), in which case `cells$sum_wy_gc` is not needed.
+#'   IV), in which case `cells$dbreg_sum_wy_gc` is not needed.
 #' @keywords internal
 cluster_meat_from_cells = function(cells, compressed_dat, group_cols, cluster_var, X, yhat, y_cell = NULL) {
   # Cell keys for matching (pasted rather than interaction(), which
@@ -310,9 +310,9 @@ cluster_meat_from_cells = function(cells, compressed_dat, group_cols, cluster_va
   cell_to_row = setNames(seq_len(nrow(compressed_dat)), cell_key(compressed_dat))
   row = cell_to_row[cell_key(cells)]
 
-  # Summed residuals per (cluster, cell): sum_wy_gc - sum_w_gc * yhat
-  sum_wy_gc = if (is.null(y_cell)) cells[["sum_wy_gc"]] else cells[["sum_w_gc"]] * y_cell[row]
-  u_sum_gc = sum_wy_gc - cells[["sum_w_gc"]] * yhat[row]
+  # Summed residuals per (cluster, cell): dbreg_sum_wy_gc - dbreg_sum_w_gc * yhat
+  sum_wy_gc = if (is.null(y_cell)) cells[["dbreg_sum_wy_gc"]] else cells[["dbreg_sum_w_gc"]] * y_cell[row]
+  u_sum_gc = sum_wy_gc - cells[["dbreg_sum_w_gc"]] * yhat[row]
 
   # Cluster scores s_g = sum over the cluster's cells of X_cell * u_sum_gc,
   # for all clusters at once via a sparse cluster-indicator matrix (works for

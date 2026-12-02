@@ -573,7 +573,7 @@ center_design = function(X, w) {
 #' outcome sums. Cells are matched on `dbreg_cell`.
 #'
 #' @param inputs Inputs environment.
-#' @param dat Compressed data, with `sum_w`, `sum_wy`, `sum_wy_sq`.
+#' @param dat Compressed data, with `dbreg_sum_w`, `dbreg_sum_wy`, `dbreg_sum_wy_sq`.
 #' @param compress_sql Function of the outcome's SQL that returns the compress
 #'   query.
 #' @param keys Passed to [db_query()].
@@ -583,7 +583,7 @@ center_design = function(X, w) {
 #' @keywords internal
 center_compressed_y = function(inputs, dat, compress_sql, keys) {
   env2env(inputs, environment(), c("conn", "yvar", "verbose"))
-  center = moment_centers(sum(dat[["sum_w"]]), setNames(sum(dat[["sum_wy"]]), yvar), sum(dat[["sum_wy_sq"]]))
+  center = moment_centers(sum(dat[["dbreg_sum_w"]]), setNames(sum(dat[["dbreg_sum_wy"]]), yvar), sum(dat[["dbreg_sum_wy_sq"]]))
   if (!length(center)) {
     return(list(dat = dat, center = NULL, sql = NULL))
   }
@@ -597,7 +597,7 @@ center_compressed_y = function(inputs, dat, compress_sql, keys) {
   if (nrow(shifted) != nrow(dat) || anyNA(rows)) {
     return(list(dat = dat, center = NULL, sql = NULL))
   }
-  cols = intersect(c("sum_wy", "sum_wy_sq", "sum_w2y", "sum_w2y_sq", "mean_y"), names(dat))
+  cols = intersect(paste0("dbreg_", c("sum_wy", "sum_wy_sq", "sum_w2y", "sum_w2y_sq", "mean_y")), names(dat))
   dat[cols] = shifted[rows, cols]
   list(dat = dat, center = center, sql = sql)
 }

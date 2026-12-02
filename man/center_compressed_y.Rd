@@ -9,7 +9,7 @@ center_compressed_y(inputs, dat, compress_sql, keys)
 \arguments{
 \item{inputs}{Inputs environment.}
 
-\item{dat}{Compressed data, with \code{sum_w}, \code{sum_wy}, \code{sum_wy_sq}.}
+\item{dat}{Compressed data, with \code{dbreg_sum_w}, \code{dbreg_sum_wy}, \code{dbreg_sum_wy_sq}.}
 
 \item{compress_sql}{Function of the outcome's SQL that returns the compress
 query.}
