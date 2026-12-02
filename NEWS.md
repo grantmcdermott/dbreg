@@ -114,7 +114,8 @@ New features
   regressors use the same factor cells: the residual-weighted sums are grouped
   by cluster and cell, and each cluster's scores are summed from its cells
   rather than from every row and dummy. On 5e6 rows with 1,000 clusters,
-  `y ~ x1 * f` (a 50-level `f`) went from 5.8 s to 0.5 s.
+  `y ~ x1 * f` (a 50-level `f`) went from 1.5 s to 0.5 s; the gain is
+  smaller with fewer factor columns or many more clusters.
 - `strategy = "auto"` decides faster: without fixed effects, continuous
   regressors now go straight to `"moments"` without estimating the
   compression; on DuckDB the compression is estimated in one scan with an
