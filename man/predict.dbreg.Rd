@@ -14,22 +14,22 @@
 )
 }
 \arguments{
-\item{object}{A `dbreg` object.}
+\item{object}{A \code{dbreg} object.}
 
 \item{newdata}{Data frame for predictions. Required for objects that were
-estimated using the `"mundlak"` and `"moments"` strategies, since `dbreg`
+estimated using the \code{"mundlak"} and \code{"moments"} strategies, since \code{dbreg}
 does not retain any data for these estimations.}
 
-\item{interval}{Type of interval to compute: `"none"` (default), 
-`"confidence"`, or `"prediction"`. Note that `"confidence"` intervals
-reflect uncertainty in the estimated mean, while `"prediction"` intervals
+\item{interval}{Type of interval to compute: \code{"none"} (default),
+\code{"confidence"}, or \code{"prediction"}. Note that \code{"confidence"} intervals
+reflect uncertainty in the estimated mean, while \code{"prediction"} intervals
 additionally account for residual variance. See
 \code{\link[stats]{predict.lm}} for details.}
 
 \item{level}{Confidence level for intervals. Default is 0.95.}
 
-\item{type}{For generalized linear models, `"response"` (default, as in
-`fixest`) for predictions on the scale of the outcome, or `"link"` for the
+\item{type}{For generalized linear models, \code{"response"} (default, as in
+\code{fixest}) for predictions on the scale of the outcome, or \code{"link"} for the
 linear predictor. Ignored for linear models.}
 
 \item{...}{Additional arguments (currently unused).}
@@ -39,29 +39,29 @@ Predict method for dbreg objects
 }
 \section{Generalized linear models}{
 
-Predictions add the offset (from `newdata`) and, with fixed effects, the
+Predictions add the offset (from \code{newdata}) and, with fixed effects, the
 estimated value of each row's FE levels; rows with a level not seen in
-estimation are `NA`. Intervals are not supported.
+estimation are \code{NA}. Intervals are not supported.
 }
 
 \section{Predicting on "demean" strategy objects}{
 
 
-Predicting on `dbreg` objects should generally work as expected. However,
-predictions from `"demean"` strategy models carry two important caveats:
-
-1. Predictions require group means to transform back to the original scale.
-If `newdata` contains the outcome variable, group means are computed from
-`newdata` and used to return level predictions. If the outcome is absent,
+Predicting on \code{dbreg} objects should generally work as expected. However,
+predictions from \code{"demean"} strategy models carry two important caveats:
+\enumerate{
+\item Predictions require group means to transform back to the original scale.
+If \code{newdata} contains the outcome variable, group means are computed from
+\code{newdata} and used to return level predictions. If the outcome is absent,
 within-group predictions (deviations from group means) are returned instead,
 with a message.
-
-2. Confidence/prediction intervals are not supported. A demeaned model cannot
+\item Confidence/prediction intervals are not supported. A demeaned model cannot
 account for uncertainty in the fixed-effects (since these were absorbed at
 estimation time), which in turn would yield intervals that are too narrow.
-Requesting intervals for `"demean"` strategy models will return point
+Requesting intervals for \code{"demean"} strategy models will return point
 predictions with a message. Users should re-estimate with a different
 strategy if intervals are needed.
+}
 }
 
 \examples{
@@ -82,5 +82,5 @@ head(predict(mod, newdata = airquality))
 head(predict(mod, newdata = airquality, interval = "confidence"))
 }
 \seealso{
-[dbreg()] for examples.
+\code{\link[=dbreg]{dbreg()}} for examples.
 }

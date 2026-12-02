@@ -8,8 +8,8 @@ detect_collinearity(XtX, Xty, tol = 1e-10, verbose = FALSE)
 }
 \description{
 Drops the regressors that are (nearly) collinear with the ones before them
-(see [independent_columns()]). Returns reduced XtX/Xty matrices, lists of
-kept/dropped variables and the Cholesky factor of the reduced XtX (`chol`,
-for [solve_with_fallback()]).
+(see \code{\link[=independent_columns]{independent_columns()}}). Returns reduced XtX/Xty matrices, lists of
+kept/dropped variables and the Cholesky factor of the reduced XtX (\code{chol},
+for \code{\link[=solve_with_fallback]{solve_with_fallback()}}).
 }
 \keyword{internal}

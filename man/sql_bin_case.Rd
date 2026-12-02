@@ -2,17 +2,17 @@
 % Please edit documentation in R/dbbinsreg.R
 \name{sql_bin_case}
 \alias{sql_bin_case}
-\title{SQL expression that assigns x to bins defined by `breaks`}
+\title{SQL expression that assigns x to bins defined by \code{breaks}}
 \usage{
 sql_bin_case(x_name, breaks, left_closed = FALSE)
 }
 \description{
-Quantile breaks use binsreg's convention: bin 1 is `[b0, b1]` and bin i is
-`(b_{i-1}, b_i]`, so tied values equal to a break stay with the lower bin. A
-repeated first break (`b0 == b1`, from heavily tied x) gives a bin holding
-only `x == b0`. Evenly spaced and user-supplied breaks (`binspos = "es"` or
-`c(...)`) keep dbbinsreg's long-standing left-closed convention instead:
-bin i is `[b_{i-1}, b_i)` and the last bin is closed on both ends. Rows
-outside `[b0, b_B]` must be removed with [sql_bin_range()].
+Quantile breaks use binsreg's convention: bin 1 is \verb{[b0, b1]} and bin i is
+\verb{(b_\{i-1\}, b_i]}, so tied values equal to a break stay with the lower bin. A
+repeated first break (\code{b0 == b1}, from heavily tied x) gives a bin holding
+only \code{x == b0}. Evenly spaced and user-supplied breaks (\code{binspos = "es"} or
+\code{c(...)}) keep dbbinsreg's long-standing left-closed convention instead:
+bin i is \verb{[b_\{i-1\}, b_i)} and the last bin is closed on both ends. Rows
+outside \verb{[b0, b_B]} must be removed with \code{\link[=sql_bin_range]{sql_bin_range()}}.
 }
 \keyword{internal}

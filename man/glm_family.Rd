@@ -7,10 +7,10 @@
 glm_family(family)
 }
 \arguments{
-\item{family}{A family object, function or name, as for [stats::glm()].}
+\item{family}{A family object, function or name, as for \code{\link[stats:glm]{stats::glm()}}.}
 }
 \value{
-The family object, or `NULL` for gaussian with identity link (OLS).
+The family object, or \code{NULL} for gaussian with identity link (OLS).
 }
 \description{
 Family of a GLM

@@ -7,6 +7,6 @@
 cross_product(a, b, sep = "_x_")
 }
 \description{
-Columns of `a` vary slowest (as in a nested loop over `a`, then `b`).
+Columns of \code{a} vary slowest (as in a nested loop over \code{a}, then \code{b}).
 }
 \keyword{internal}

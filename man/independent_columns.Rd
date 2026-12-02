@@ -14,14 +14,14 @@ independent_columns(A, tol = 1e-10, block = 256L)
 \item{block}{Columns per block.}
 }
 \value{
-List: `keep`, the indices of the kept columns, and `chol`, the
-  upper triangular Cholesky factor of `A[keep, keep]`.
+List: \code{keep}, the indices of the kept columns, and \code{chol}, the
+upper triangular Cholesky factor of \code{A[keep, keep]}.
 }
 \description{
-A Cholesky factorization of `A` that drops, in order, each column whose sum
+A Cholesky factorization of \code{A} that drops, in order, each column whose sum
 of squares left after regressing it on the columns kept before it is at
-most `tol` times its own (1 - R^2 <= `tol`). Of collinear columns, the later
-ones are dropped, as in [lm()]. Columns are factored in blocks, with matrix
+most \code{tol} times its own (1 - R^2 <= \code{tol}). Of collinear columns, the later
+ones are dropped, as in \code{\link[=lm]{lm()}}. Columns are factored in blocks, with matrix
 products (fast with an optimized BLAS); a block in which a column is
 dropped is factored column by column.
 }

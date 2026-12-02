@@ -2,11 +2,11 @@
 % Please edit documentation in R/dbreg.R
 \name{resolve_compress_ratio}
 \alias{resolve_compress_ratio}
-\title{Validate or default the `compress_ratio` threshold}
+\title{Validate or default the \code{compress_ratio} threshold}
 \usage{
 resolve_compress_ratio(compress_ratio, fe)
 }
 \description{
-Validate or default the `compress_ratio` threshold
+Validate or default the \code{compress_ratio} threshold
 }
 \keyword{internal}

@@ -167,21 +167,21 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   m = length(d)
 
   # Crosstab of FE 1 with the others (kept, for a1), read as a sparse N1
+  # (one SELECT per other FE, each reading base once: MySQL can't read a temp
+  # table twice in one query, see dialect_create_temp_union())
   ct = tmp("ct")
-  dialect_create_temp_table(backend, conn, ct, paste0(
-    "SELECT l.idx AS bi, t.idx, t.n FROM (",
-    if (length(others)) {
-      paste(vapply(seq_along(others), function(o) paste0(
-        "SELECT b.", fe[big], " AS dbreg_key, ", gidx(o, "k"), " AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b JOIN ", lk[o],
-        " k ON b.", fe[others[o]], " = k.dbreg_key WHERE b.dbreg_fes_w > 0 GROUP BY b.", fe[big], ", k.idx"
-      ), character(1)), collapse = " UNION ALL ")
-    } else {
-      # One FE: no rows. Read from base, not lv, which the query joins below
-      # (MySQL can't read a temporary table twice in one query)
-      paste0("SELECT b.", fe[big], " AS dbreg_key, 0 AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b WHERE 1 = 0 GROUP BY b.", fe[big])
-    },
-    ") t JOIN ", lv, " l ON t.dbreg_key = l.dbreg_key"
-  ))
+  ct_sql = if (length(others)) {
+    vapply(seq_along(others), function(o) paste0(
+      "SELECT l.idx AS bi, t.idx, t.n FROM (",
+      "SELECT b.", fe[big], " AS dbreg_key, ", gidx(o, "k"), " AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b JOIN ", lk[o],
+      " k ON b.", fe[others[o]], " = k.dbreg_key WHERE b.dbreg_fes_w > 0 GROUP BY b.", fe[big], ", k.idx",
+      ") t JOIN ", lv, " l ON t.dbreg_key = l.dbreg_key"
+    ), character(1))
+  } else {
+    # One FE (GLMs): no crosstab rows, but the table's columns
+    paste0("SELECT l.idx AS bi, 0 AS idx, l.n FROM ", lv, " l WHERE 1 = 0")
+  }
+  dialect_create_temp_union(backend, conn, ct, ct_sql)
   n_collect = 0
   if (is.finite(max_collect)) {
     n_collect = as.numeric(q(paste0("SELECT COUNT(*) AS n FROM ", ct))[["n"]])
@@ -202,16 +202,13 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
       "JOIN ", lk[a], " ka ON r.", fe[others[a]], " = ka.dbreg_key JOIN ", lk[b], " kb ON r.", fe[others[b]], " = kb.dbreg_key ",
       "WHERE r.dbreg_fes_w > 0 GROUP BY ka.idx, kb.idx"
     )
-    # (counted only when the product of the level counts could exceed the cap)
-    if (is.finite(max_collect)) {
-      n_pair = G[others[a]] * G[others[b]]
-      if (n_collect + n_pair > max_collect) {
-        n_pair = as.numeric(q(paste0("SELECT COUNT(*) AS n FROM (", pair_sql, ") t"))[["n"]])
-      }
-      n_collect = n_collect + n_pair
-      collect_cap(n_collect)
+    # (counted first only when the product of the level counts, a bound on its
+    # rows, could exceed the cap; the rows read are what count against it)
+    if (is.finite(max_collect) && n_collect + G[others[a]] * G[others[b]] > max_collect) {
+      collect_cap(n_collect + as.numeric(q(paste0("SELECT COUNT(*) AS n FROM (", pair_sql, ") t"))[["n"]]))
     }
     x = num(q(pair_sql))
+    n_collect = n_collect + nrow(x)
     O = O + Matrix::sparseMatrix(i = x[["i"]], j = x[["j"]], x = x[["n"]], dims = c(m, m))
   }
 
@@ -268,7 +265,10 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   # FE values: a2 uploaded, a1 = D1^-1 (s - N1 a2) in the database
   gt = tmp("g")
   gn = sprintf("g%d", j)
-  dbWriteTable(conn, gt, stats::setNames(data.frame(seq_len(m), sol[["x"]]), c("idx", gn)), temporary = TRUE)
+  dialect_write_temp_table(backend, conn, gt, stats::setNames(data.frame(seq_len(m), sol[["x"]]), c("idx", gn)))
+  if (!fe_values_stored(conn, gt, m)) {
+    fe_unsolved("the database did not store the solved FE values as sent (a driver that miswrites rows)")
+  }
   vals = tmp(sprintf("v%d", big))
   dialect_create_temp_table(backend, conn, vals, paste0(
     "SELECT l.dbreg_key, ",
@@ -313,6 +313,23 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     # table per FE (for GLMs: R/glm.R)
     fe_values = list(tables = vals, fe = fe[c(big, others)], mu = mu)
   )
+}
+
+# Whether the uploaded FE values hold idx = 1, ..., m once each. Every later
+# join is on idx, so a driver that stores other rows than the ones sent (the
+# Databricks ODBC driver has, in batched inserts, without an error) would
+# drop and duplicate observations silently.
+fe_values_stored = function(conn, table, m) {
+  stored = dbGetQuery(conn, paste0(
+    "SELECT ", dialect_count(conn, alias = "n"), ", ", dialect_count(conn, "idx", distinct = TRUE, alias = "n_distinct"),
+    ", MIN(idx) AS lo, MAX(idx) AS hi FROM ", table
+  ))
+  stored = vapply(stored, as.numeric, numeric(1))
+  # (one FE, as in GLMs: no levels solved, an empty table whose MIN() is NULL)
+  if (m == 0) {
+    return(isTRUE(stored[[1]] == 0))
+  }
+  isTRUE(all(stored == c(m, m, 1, m)))
 }
 
 # The direct solve can't be used here: build_demean_frame() falls back to AP

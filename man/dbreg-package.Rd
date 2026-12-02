@@ -29,6 +29,7 @@ Other contributors:
   \item Apoorva Lal \email{lal.apoorva@gmail.com} (\href{https://orcid.org/0000-0002-3697-614X}{ORCID}) [contributor]
   \item Laurent Berge \email{laurent.berge@u-bordeaux.fr} [contributor]
   \item Wojtek Klimowicz \email{wojtekklimowicz96@gmail.com} [contributor]
+  \item Vincent Arel-Bundock \email{vincent.arel-bundock@umontreal.ca} (\href{https://orcid.org/0000-0003-1995-6531}{ORCID}) [contributor]
 }
 
 }

@@ -4,12 +4,20 @@
 \alias{binsreg_where_sql}
 \title{Complete-case filter shared by every dbbinsreg query}
 \usage{
-binsreg_where_sql(x_name, y_name, controls = NULL, fe = NULL, cluster = NULL)
+binsreg_where_sql(
+  x_name,
+  y_name,
+  controls = NULL,
+  fe = NULL,
+  cluster = NULL,
+  nan_filter = NULL
+)
 }
 \description{
 Rows used for counting, sampling, bin breaks, bin assignment and fitting
-must be the same, so they all use this filter. `cluster` is the clustering
-variable when clustered SEs will be computed, since `dbreg()` drops rows where
-it is missing.
+must be the same, so they all use this filter. \code{cluster} is the clustering
+variable when clustered SEs will be computed, since \code{dbreg()} drops rows where
+it is missing. \code{nan_filter} holds the \code{\link[=sql_not_nan]{sql_not_nan()}} clauses of the same
+variables.
 }
 \keyword{internal}

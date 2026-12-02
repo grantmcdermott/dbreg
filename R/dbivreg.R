@@ -1,6 +1,5 @@
 #' Instrumental-variables regression on a database backend
 #'
-#' @md
 #' @description
 #' Estimates a linear IV model via exact sufficient statistics on a database
 #' backend. The current implementation supports three exact strategies:
@@ -47,7 +46,8 @@
 #' @param sql_only Logical indicating whether to return only the underlying SQL
 #'   query.
 #' @param data_only Logical indicating whether to return only the aggregated
-#'   sufficient statistics.
+#'   sufficient statistics. With `strategy = "compress"`, these are the columns
+#'   starting with `dbreg_` (`dbreg_n`, `dbreg_sum_w`, `dbreg_sum_wy`, ...).
 #' @param drop_missings Logical indicating whether incomplete cases should be
 #'   dropped.
 #' @param verbose Logical indicating whether progress messages are printed.
@@ -199,7 +199,8 @@ process_dbivreg_inputs = function(inputs) {
       cluster_var
     ),
     weights = weights,
-    drop_missings = drop_missings
+    drop_missings = drop_missings,
+    conn = conn
   )
 
   design_source = sub("^FROM\\s+", "", from_statement, ignore.case = TRUE)
@@ -390,6 +391,11 @@ dbivreg_run_frame = function(inputs, frame, label) {
     return(moments_df)
   }
   S = cross_moments(moments_df, union_names, yvar, intercept = frame[["intercept"]])
+  # Variables far from zero are centered and summed again (#97)
+  centered = center_moments(inputs, frame, S, yvar, union_names, moments_sql)
+  S = centered[["S"]]
+  frame = centered[["frame"]]
+  moments_sql = centered[["sql"]]
   # Variables absorbed by the fixed effects (see execute_demean_strategy())
   # are dropped from the regressors and instruments
   absorbed = character(0)
@@ -423,7 +429,8 @@ dbivreg_run_frame = function(inputs, frame, label) {
       fe
     ),
     meats_fn = function(fits, ys) fit_meats(fits, frame, ys, inputs),
-    query_string = moments_sql
+    query_string = moments_sql,
+    center = frame[["center"]]
   )
   if (length(absorbed)) {
     out[["collin.var"]] = standardize_coef_names(absorbed)
@@ -448,20 +455,25 @@ execute_iv_compress_strategy = function(inputs) {
 
   # Compress on all of X and Z: each cell is constant in both
   group_cols_sql = paste(union_names, collapse = ", ")
-  moment_terms = build_weighted_moment_terms(
-    y_sql = dialect_cast_double(conn, yvar),
-    weights_expr = frame[["weights_expr"]],
-    prefix_terms = dialect_count(conn, alias = "n"),
-    include_w_sq = TRUE,
-    count = dialect_count(conn)
-  )
-  compress_sql = paste0(
-    frame[["cte_sql"]],
-    "\nSELECT ", group_cols_sql, ",\n  ", paste(moment_terms, collapse = ",\n  "), ",\n",
-    # Cell ids, reproducible in later queries (see compute_meat_cluster_compress_sql())
-    "  ROW_NUMBER() OVER (ORDER BY ", group_cols_sql, ") AS dbreg_cell",
-    "\nFROM base\nGROUP BY ", group_cols_sql
-  )
+  compress_query = function(y_sql) {
+    moment_terms = build_weighted_moment_terms(
+      y_sql = y_sql,
+      weights_expr = frame[["weights_expr"]],
+      prefix_terms = dialect_count(conn, alias = "dbreg_n"),
+      include_w_sq = TRUE,
+      count = dialect_count(conn),
+      # Internal columns can't collide with the grouping (user) columns
+      prefix = "dbreg_"
+    )
+    paste0(
+      frame[["cte_sql"]],
+      "\nSELECT ", group_cols_sql, ",\n  ", paste(moment_terms, collapse = ",\n  "), ",\n",
+      # Cell ids, reproducible in later queries (see compute_meat_cluster_compress_sql())
+      "  ROW_NUMBER() OVER (ORDER BY ", group_cols_sql, ") AS dbreg_cell",
+      "\nFROM base\nGROUP BY ", group_cols_sql
+    )
+  }
+  compress_sql = compress_query(dialect_cast_double(conn, yvar))
   if (sql_only) {
     return(compress_sql)
   }
@@ -474,7 +486,7 @@ execute_iv_compress_strategy = function(inputs) {
     return(dat)
   }
 
-  n_total = sum(dat[["n"]])
+  n_total = sum(dat[["dbreg_n"]])
   compression_ratio = nrow(dat) / max(n_total, 1)
   if (verbose && compression_ratio > 0.8) {
     warning(paste0(
@@ -487,12 +499,27 @@ execute_iv_compress_strategy = function(inputs) {
   # U'WU, U'Wy, y'Wy (exact, since U is constant within cells)
   design = prepare_model_data(dat[, union_names, drop = FALSE], union_names)
   U = as.matrix(design)
+  center = NULL
+  y_center = 0
   if (intercept) {
     U = cbind("(Intercept)" = 1, U)
+    # Variables far from zero are centered (#97): the columns of U here, and
+    # the outcome in a second pass over the data. The fits are on the shifted
+    # variables until uncenter_fit().
+    centered = center_design(U, dat[["dbreg_sum_w"]])
+    U = centered[["X"]]
+    center = centered[["center"]]
+    centered = center_compressed_y(inputs, dat, compress_query, union_names)
+    if (!is.null(centered[["center"]])) {
+      dat = centered[["dat"]]
+      compress_sql = centered[["sql"]]
+      center = c(center, centered[["center"]])
+      y_center = center[[yvar]]
+    }
   }
   S = rbind(
-    cbind(crossprod(U, dat[["sum_w"]] * U), crossprod(U, dat[["sum_wy"]])),
-    c(crossprod(dat[["sum_wy"]], U), sum(dat[["sum_wy_sq"]]))
+    cbind(crossprod(U, dat[["dbreg_sum_w"]] * U), crossprod(U, dat[["dbreg_sum_wy"]])),
+    c(crossprod(dat[["dbreg_sum_wy"]], U), sum(dat[["dbreg_sum_wy_sq"]]))
   )
   dimnames(S) = list(c(colnames(U), yvar), c(colnames(U), yvar))
 
@@ -504,7 +531,7 @@ execute_iv_compress_strategy = function(inputs) {
   # Many clusters but few cells: sum the scores by cluster in the database
   cluster_sql = vcov_type == "cluster" && use_cluster_sql(nrow(dat), ncol(U), inputs)
   cells = if (vcov_type == "cluster" && !cluster_sql) {
-    query_cluster_cells(inputs, cells_from, union_names)
+    query_cluster_cells(inputs, cells_from, union_names, y_center)
   }
   meats_fn = function(fits, ys) {
     if (!vcov_type %in% c("hc1", "cluster")) {
@@ -514,11 +541,11 @@ execute_iv_compress_strategy = function(inputs) {
     if (cluster_sql && length(scores) == 1) {
       # One query for the 2SLS fit and its first stages (shared instruments)
       yhats = lapply(fits, function(fit) as.numeric(U[, fit[["x"]], drop = FALSE] %*% fit[["coef"]]))
-      y_cells = lapply(ys, function(y) if (y != yvar) design[[y]])
-      return(compute_meat_cluster_compress_sql(inputs, cells_from, union_names, dat[["dbreg_cell"]], U[, scores[[1]], drop = FALSE], yhats, y_cells))
+      y_cells = lapply(ys, function(y) if (y != yvar) U[, y])
+      return(compute_meat_cluster_compress_sql(inputs, cells_from, union_names, dat[["dbreg_cell"]], U[, scores[[1]], drop = FALSE], yhats, y_cells, y_shift = y_center))
     }
     if (vcov_type == "cluster" && is.null(cells)) {
-      cells = query_cluster_cells(inputs, cells_from, union_names)
+      cells = query_cluster_cells(inputs, cells_from, union_names, y_center)
     }
     Map(function(fit, y) {
       Z = U[, fit[["scores"]], drop = FALSE]
@@ -526,18 +553,18 @@ execute_iv_compress_strategy = function(inputs) {
       if (vcov_type == "cluster") {
         return(cluster_meat_from_cells(
           cells, dat, union_names, cluster_var, Z, yhat,
-          y_cell = if (y != yvar) design[[y]]
+          y_cell = if (y != yvar) U[, y]
         ))
       }
       # Sum of (squared) weights times y and y^2 per cell; a first-stage
       # outcome is itself a cell column
-      w = if (is.null(weights)) dat[["sum_w"]] else dat[["sum_w2"]]
+      w = if (is.null(weights)) dat[["dbreg_sum_w"]] else dat[["dbreg_sum_w2"]]
       if (y == yvar) {
-        wy = if (is.null(weights)) dat[["sum_wy"]] else dat[["sum_w2y"]]
-        wy_sq = if (is.null(weights)) dat[["sum_wy_sq"]] else dat[["sum_w2y_sq"]]
+        wy = if (is.null(weights)) dat[["dbreg_sum_wy"]] else dat[["dbreg_sum_w2y"]]
+        wy_sq = if (is.null(weights)) dat[["dbreg_sum_wy_sq"]] else dat[["dbreg_sum_w2y_sq"]]
       } else {
-        wy = w * design[[y]]
-        wy_sq = w * design[[y]]^2
+        wy = w * U[, y]
+        wy_sq = w * U[, y]^2
       }
       crossprod(Z, (wy_sq - 2 * yhat * wy + w * yhat^2) * Z)
     }, fits, ys)
@@ -549,7 +576,8 @@ execute_iv_compress_strategy = function(inputs) {
     n_total = n_total,
     n_fe_levels = numeric(0),
     meats_fn = meats_fn,
-    query_string = compress_sql
+    query_string = compress_sql,
+    center = center
   )
   result[["nobs"]] = nrow(dat)
   result[["compression_ratio"]] = compression_ratio
@@ -557,7 +585,7 @@ execute_iv_compress_strategy = function(inputs) {
 }
 
 #' @keywords internal
-dbivreg_finalize_fit = function(inputs, S, n_total, n_fe_levels, meats_fn, query_string) {
+dbivreg_finalize_fit = function(inputs, S, n_total, n_fe_levels, meats_fn, query_string, center = NULL) {
   env2env(inputs, environment(), c(
     "x_all_names", "z_all_names", "vcov_type_req", "instr_names",
     "endog_names", "structural_fml", "endog_vars", "instr_vars", "yvar", "fe",
@@ -601,6 +629,11 @@ dbivreg_finalize_fit = function(inputs, S, n_total, n_fe_levels, meats_fn, query
     n_params = n_params,
     meat = fit[["project_meat"]](meat)
   )
+  # `S` and the meats are of variables shifted by `center` (see
+  # center_moments()), which leaves the diagnostics below unchanged
+  est = uncenter_fit(betahat, vcov_mat, center, yvar)
+  betahat = est[["coef"]]
+  vcov_mat = est[["vcov"]]
   attr(vcov_mat, "rss") = rss
   attr(vcov_mat, "tss") = tss
 
@@ -739,8 +772,11 @@ dbivreg_parse_formula = function(fml) {
   )
 }
 
+#' Expand the right-hand side of the structural formula into SQL
+#'
+#' Expands the right-hand side into SQL expressions for the design matrix,
+#' including fixed effects if specified.
 #' @keywords internal
-#' Expands the right-hand side of the structural formula into SQL expressions for the design matrix, including fixed effects if specified.
 dbivreg_expand_block = function(rhs_formula, conn, table, fe_vars = character(), intercept = TRUE) {
   if (is.null(fe_vars)) {
     fe_vars = character()
@@ -952,7 +988,6 @@ dbivreg_diag_unavailable = function(what, e) {
 
 #' Print method for `dbivreg` objects
 #'
-#' @md
 #' @param x A `dbivreg` object.
 #' @param ... Additional unused arguments.
 #' @export

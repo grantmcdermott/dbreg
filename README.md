@@ -44,7 +44,7 @@ install.packages(
 )
 ```
 
-We plan to submit **dbreg** to CRAN in 2026Q1. See our
+We plan to submit **dbreg** to CRAN in 2026Q4. See our
 [TO-DO](https://github.com/grantmcdermott/dbreg/issues/5) list for an
 idea of what still needs to be completed. Until then, please help us by
 kicking the tyres and creating GitHub issues for both bug reports and

@@ -2,22 +2,22 @@
 % Please edit documentation in R/sql_model_matrix.R
 \name{parse_i_term}
 \alias{parse_i_term}
-\title{Parse a `fixest`-style `i()` term}
+\title{Parse a \code{fixest}-style \code{i()} term}
 \usage{
 parse_i_term(term, env = NULL)
 }
 \arguments{
 \item{term}{A term label.}
 
-\item{env}{Environment in which to evaluate `ref` and `keep` (e.g. the
-formula's), or `NULL` to only validate the term.}
+\item{env}{Environment in which to evaluate \code{ref} and \code{keep} (e.g. the
+formula's), or \code{NULL} to only validate the term.}
 }
 \value{
-`NULL` if `term` is not an `i()` call, else a list with the factor
-  `f`, interacted variable `var` and the `ref` and `keep` levels (each
-  `NULL` if absent or not evaluated).
+\code{NULL} if \code{term} is not an \code{i()} call, else a list with the factor
+\code{f}, interacted variable \code{var} and the \code{ref} and \code{keep} levels (each
+\code{NULL} if absent or not evaluated).
 }
 \description{
-Parse a `fixest`-style `i()` term
+Parse a \code{fixest}-style \code{i()} term
 }
 \keyword{internal}

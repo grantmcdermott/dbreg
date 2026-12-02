@@ -6,6 +6,36 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 Bug fixes
 
+- Factor and `i()` levels that contain a backslash (MySQL, MariaDB, Spark) or
+  a single quote (Spark) are now matched. These backends read such characters
+  differently inside a string literal, so the level's dummy matched no row: it
+  was dropped without a message and its rows were counted in the reference
+  level, which changed the other estimates.
+- `NaN` now counts as missing in `dbreg()`, `dbivreg()` and `dbbinsreg()` on
+  DuckDB, Spark and Postgres, like `NA` and as in R. A floating-point `NaN` is a value
+  there rather than a `NULL`, so it passed the missing-value filter and the
+  fit stopped with "missing value where TRUE/FALSE needed". This includes
+  `NaN` in a data frame passed as `data`.
+- `strategy = "compress"` (in `dbreg()` and `dbivreg()`) no longer gives
+  wrong estimates or standard errors when a regressor is named like one of
+  its internal columns (`n`, `sum_w`, `sum_wy`, `sum_wy_sq`, `mean_y`, `wts`,
+  ...). R read the regressor in place of the internal column, without any
+  error or warning. The internal columns now start with `dbreg_`, which user
+  columns can't, so the compressed data returned by `data_only = TRUE` has
+  columns `dbreg_n`, `dbreg_sum_w`, `dbreg_sum_wy`, etc. (#98)
+- `dbreg()` and `dbivreg()` no longer lose the residual sum of squares when
+  the outcome is far from zero. Sums of squares of a variable whose variation
+  is small next to its level cancel, so that e.g. adding `1e8` to the outcome
+  gave zero or `NaN` standard errors with the `"moments"`, `"compress"` and
+  `"mundlak"` strategies (and wrong `"compress"` HC1 standard errors with
+  weights). Such variables are now shifted by their means in a second pass
+  over the data, which only runs when it is needed: a mean more than 1000
+  standard deviations from zero (see `dbreg.center_tol` in `?"dbreg-options"`).
+  Estimates are reported for the original variables. Regressors and
+  instruments far from zero (e.g. `1e6 + x`) are now kept, as by `lm()`,
+  instead of being dropped as collinear with the intercept. Without an
+  intercept, the squared residuals are summed directly, which also fixes
+  `dbbinsreg()` standard errors for such outcomes. (#97)
 - On connections that return 64-bit integers (such as RPostgres and SQL Server
   via ODBC), `dbreg()` and `dbivreg()` now handle observation and cluster
   counts correctly when calculating standard errors, p-values, and confidence
@@ -33,7 +63,8 @@ Bug fixes
   `binsreg`'s bins. The constrained (`smooth > 0`) path uses the same bins.
   Evenly spaced bins (`binspos = "es"`) and user-supplied breaks keep their
   existing left-closed convention, `[b_{i-1}, b_i)`.
-- `dbbinsreg()` now stops with a clear message if `x` contains `NaN` or `Inf`.
+- `dbbinsreg()` now stops with a clear message if `x` contains `Inf` (or
+  `NaN`, on a backend where it does not count as missing: see above).
   Previously these values ended up in the last bin and gave it a non-finite
   `x` mean.
 - `dbbinsreg()` no longer returns fewer, oddly numbered bins when `x` is
@@ -54,6 +85,10 @@ Bug fixes
 - When breaks come from a sample (large data, or `randcut < 1`), the outer
   breaks are the true minimum and maximum of `x`, so no rows fall outside the
   bins.
+- Alternating projections and constrained `dbbinsreg()` (`smooth > 0`) now
+  run on open-source Spark and Databricks clusters, which have no `CREATE
+  TEMPORARY TABLE ... AS`: intermediate results are cached temporary views
+  there, and session temporary tables on Databricks SQL warehouses. (#89)
 
 New features
 
@@ -67,6 +102,20 @@ New features
   is tested on DuckDB and Spark; elsewhere, an error in it falls back to
   alternating projections with a warning asking for a bug report. Opt out
   with `options(dbreg.ap_solver = "iterative")`. (#89)
+- The `"moments"` strategy is much faster with factor regressors, including
+  `i()` terms and interactions with factors. Instead of expanding every factor
+  into dummies and summing the products of every pair of dummies on every row,
+  it aggregates the numeric cross-products within factor cells in a single
+  `GROUP BY` and assembles X'X in R. Same results, up to rounding. On 2e7 rows,
+  `y ~ x1 + x2 + f` with a 50-level factor `f` went from 9 s to 0.4 s, and
+  `y ~ x1 * f` from 49 s to 0.2 s. HC1 standard errors use the same
+  aggregation. See `dbreg.factor_moments_max` in `?dbreg-options`. (#92)
+- `strategy = "auto"` decides faster: without fixed effects, continuous
+  regressors now go straight to `"moments"` without estimating the
+  compression; on DuckDB the compression is estimated in one scan with an
+  approximate distinct count; and the distinct fixed-effect groups are only
+  counted for `verbose` output. On 2e7 rows, this cut the overhead of the
+  decision from about 0.3 s to 0.07 s. (#92)
 - Generalized linear models: `dbreg(..., family = poisson)` (also
   `quasipoisson`, and `binomial` and `quasibinomial` with logit, probit or
   cloglog links). They are fit by iteratively reweighted least squares, each

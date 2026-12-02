@@ -7,8 +7,8 @@
 any_continuous_vars(data, vars, conn, from_statement)
 }
 \description{
-Only checkable for in-memory `data` registered with DuckDB; callers skip it
-otherwise. Used by the `"auto"` strategy to steer away from `"compress"`.
+Only checkable for in-memory \code{data} registered with DuckDB; callers skip it
+otherwise. Used by the \code{"auto"} strategy to steer away from \code{"compress"}.
 Distinct values are counted in the database, stopping as soon as the
 threshold is exceeded.
 }

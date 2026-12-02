@@ -7,8 +7,8 @@
 solve_with_fallback(XtX, Xty, Rch = NULL)
 }
 \arguments{
-\item{Rch}{Cholesky factor of `XtX`, if already known (e.g. from
-[detect_collinearity()]); `XtX` is then not used.}
+\item{Rch}{Cholesky factor of \code{XtX}, if already known (e.g. from
+\code{\link[=detect_collinearity]{detect_collinearity()}}); \code{XtX} is then not used.}
 }
 \description{
 Solve linear system using Cholesky with QR fallback

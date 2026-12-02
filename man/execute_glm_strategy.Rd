@@ -9,9 +9,9 @@ execute_glm_strategy(inputs, chosen_strategy)
 \arguments{
 \item{inputs}{Inputs environment.}
 
-\item{chosen_strategy}{`"moments"` (no FE) or `"demean"`.}
+\item{chosen_strategy}{\code{"moments"} (no FE) or \code{"demean"}.}
 }
 \description{
-See the header of `R/glm.R`.
+See the header of \code{R/glm.R}.
 }
 \keyword{internal}

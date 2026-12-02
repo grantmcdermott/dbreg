@@ -37,6 +37,10 @@
 #'   - `factor_levels`: list of factor levels by variable (for reference)
 #'   - `i_columns`: data frame mapping each `i()` column `alias` to its factor
 #'     `var`, `level` and interacted variable `by` (`NA` if none)
+#'   - `numeric_vars`: list with, for each column, the numeric variables it
+#'     is a multiple of (none for a dummy). Every column is a function of the
+#'     categorical variables (those in `factor_levels`) times the product of
+#'     these (see [factor_moments_plan()]).
 #' @importFrom stats terms
 #' @export
 #' @examples
@@ -71,7 +75,7 @@ sql_model_matrix = function(
     return(list(
       select_exprs = character(), col_names = character(), aliases = character(),
       factor_levels = list(), level_aliases = data.frame(alias = character(), var = character(), level = character()),
-      i_columns = empty_i_columns()
+      i_columns = empty_i_columns(), numeric_vars = list()
     ))
   }
   env = environment(formula)
@@ -98,7 +102,7 @@ sql_model_matrix = function(
   level_aliases = do.call(rbind, c(list(data.frame(alias = character(), var = character(), level = character())), level_aliases))
   col_info[["level_aliases"]] = level_aliases
 
-  result = list(select_exprs = character(), col_names = character(), aliases = character())
+  result = list(select_exprs = character(), col_names = character(), aliases = character(), numeric_vars = list())
   
   # Without an intercept, the first factor main effect (incl. a plain i(f))
   # keeps all its levels
@@ -128,6 +132,10 @@ sql_model_matrix = function(
     result[["select_exprs"]] = c(result[["select_exprs"]], expanded[["sql"]])
     result[["col_names"]] = c(result[["col_names"]], expanded[["name"]])
     result[["aliases"]] = c(result[["aliases"]], expanded[["alias"]])
+    # Every column of a term is multiplied by the term's numeric variables
+    num = if (is.null(i_specs[[k]])) term_vars[[k]] else i_specs[[k]][["var"]]
+    num = num[vapply(num, function(v) identical(col_info[["types"]][[v]], "numeric"), logical(1))]
+    result[["numeric_vars"]] = c(result[["numeric_vars"]], rep(list(num), length(expanded[["sql"]])))
   }
   
   result[["factor_levels"]] = col_info[["levels"]]
@@ -166,7 +174,7 @@ get_column_info = function(conn, table, vars, level_vars = character()) {
     }
   }
   
-  list(types = types, levels = levels, classes = classes)
+  list(types = types, levels = levels, classes = classes, backend = backend)
 }
 
 #' Expand a single term into SQL expressions
@@ -218,8 +226,7 @@ expand_variable = function(var, col_info, expand, in_interaction, drop_ref = TRU
     lvls = lvls[-1]
   }
   list(
-    # Escape single quotes in level names
-    sql = paste0("CASE WHEN ", var, " = '", gsub("'", "''", lvls, fixed = TRUE), "' THEN 1.0 ELSE 0.0 END"),
+    sql = paste0("CASE WHEN ", var, " = ", dialect_string_literal(col_info[["backend"]], lvls), " THEN 1.0 ELSE 0.0 END"),
     name = paste0(var, lvls),
     alias = la[["alias"]][match(lvls, la[["level"]])]
   )
@@ -331,7 +338,7 @@ expand_i_term = function(spec, col_info, k, keep_all_levels = FALSE) {
     stop("i(", f, ", ...) has no levels left after applying ref/keep.", call. = FALSE)
   }
   # Numeric levels are compared unquoted (doubles at full precision, since
-  # as.character() rounds to 15 digits); others as (escaped) strings
+  # as.character() rounds to 15 digits); others as string literals
   literal = if (inherits(lvls, "integer64")) {
     lvl_chr
   } else if (is.double(lvls) && !inherits(lvls, "Date")) {
@@ -339,7 +346,7 @@ expand_i_term = function(spec, col_info, k, keep_all_levels = FALSE) {
   } else if (is.numeric(lvls)) {
     lvl_chr
   } else {
-    paste0("'", gsub("'", "''", lvl_chr, fixed = TRUE), "'")
+    dialect_string_literal(col_info[["backend"]], lvl_chr)
   }
   cond = paste0(f, " = ", literal)
   if (is.null(var)) {

@@ -18,25 +18,25 @@ query_quantile_breaks(
 )
 }
 \arguments{
-\item{n}{Number of rows matching `where_sql` (from the count query).}
+\item{n}{Number of rows matching \code{where_sql} (from the count query).}
 
 \item{x_min, x_max}{Minimum and maximum of x over the same rows.}
 }
 \value{
-Numeric vector of `B + 1` breaks (may contain repeats).
+Numeric vector of \code{B + 1} breaks (may contain repeats).
 }
 \description{
-Reproduces `quantile(x, seq(0, 1, 1/B), type = 2)`, the definition binsreg
-uses, including how R decides whether `n * p` is a whole number (a floating
-point comparison; this matters for round `n`, e.g. `n = 2000`). One query:
+Reproduces \code{quantile(x, seq(0, 1, 1/B), type = 2)}, the definition binsreg
+uses, including how R decides whether \code{n * p} is a whole number (a floating
+point comparison; this matters for round \code{n}, e.g. \code{n = 2000}). One query:
 count rows per distinct x, take a running sum, and pick out the needed
-order statistics with conditional `MIN()`s. Only one row comes back. Values
+order statistics with conditional \code{MIN()}s. Only one row comes back. Values
 are grouped first, so tied x values never end up on both sides of a break.
 x is cast to double in SQL, so the breaks compare exactly with the same cast
 in the bin assignment (also for integer64 and exact-decimal columns).
 }
 \details{
-When `snap = TRUE` (the default), a break that type 2 would put halfway
+When \code{snap = TRUE} (the default), a break that type 2 would put halfway
 between two distinct values is moved down to the lower one. Every row gets
 the same bin, but every interior break is then an observed value, so no
 interval is empty once repeated breaks are dropped.

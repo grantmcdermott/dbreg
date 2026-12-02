@@ -7,13 +7,13 @@
 dialect_ln(backend, x)
 }
 \arguments{
-\item{backend}{Backend name from [detect_backend()], or a connection.}
+\item{backend}{Backend name from \code{\link[=detect_backend]{detect_backend()}}, or a connection.}
 
 \item{x}{SQL expression(s).}
 }
 \description{
-`LN()` on most backends. SQL Server calls it `LOG()`. RSQLite's SQLite has
-no `LN()`, and its `LOG()` is natural while SQLite's built-in `log()` is
-base 10, so SQLite divides by `LOG(e)`: right in either case.
+\code{LN()} on most backends. SQL Server calls it \code{LOG()}. RSQLite's SQLite has
+no \code{LN()}, and its \code{LOG()} is natural while SQLite's built-in \code{log()} is
+base 10, so SQLite divides by \code{LOG(e)}: right in either case.
 }
 \keyword{internal}

@@ -7,10 +7,10 @@
 dialect_random(backend)
 }
 \arguments{
-\item{backend}{Backend name from [detect_backend()], or a connection.}
+\item{backend}{Backend name from \code{\link[=detect_backend]{detect_backend()}}, or a connection.}
 }
 \value{
-SQL expression for a random value (e.g. `"RANDOM()"`, `"NEWID()"`).
+SQL expression for a random value (e.g. \code{"RANDOM()"}, \code{"NEWID()"}).
 }
 \description{
 Random number expression
