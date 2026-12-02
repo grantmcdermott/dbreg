@@ -18,6 +18,6 @@ Integer component labels of the m levels.
 }
 \description{
 Labels the levels of the other FE by connected component of the graph of
-all FE levels linked by the crosstabs `N1` and `O`.
+all FE levels linked by the crosstabs \code{N1} and \code{O}.
 }
 \keyword{internal}

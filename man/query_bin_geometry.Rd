@@ -8,6 +8,6 @@ query_bin_geometry(conn, binned_sql, x_name, backend)
 }
 \description{
 One GROUP BY over the binned subquery: bin boundaries, midpoint, mean of x
-and count per bin. Only `nbins` rows come back to R.
+and count per bin. Only \code{nbins} rows come back to R.
 }
 \keyword{internal}

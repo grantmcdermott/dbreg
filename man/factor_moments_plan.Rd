@@ -6,6 +6,7 @@
 \alias{factor_cross_moments}
 \alias{factor_meat_hc1}
 \alias{factor_meat_cluster}
+\alias{center_plan}
 \title{Cross-moments by factor cells}
 \usage{
 factor_moments_plan(sql_design, inputs)
@@ -21,44 +22,53 @@ factor_cross_moments(plan, cells)
 factor_meat_hc1(plan, fit, inputs)
 
 factor_meat_cluster(plan, fit, inputs)
+
+center_plan(plan, cells, center, conn)
 }
 \arguments{
-\item{sql_design}{Result of [sql_model_matrix()].}
+\item{sql_design}{Result of \code{\link[=sql_model_matrix]{sql_model_matrix()}}.}
 
 \item{inputs}{Inputs environment.}
 
-\item{plan}{Result of `factor_moments_plan()`.}
+\item{plan}{Result of \code{factor_moments_plan()}.}
 
-\item{weights_expr}{SQL weight of each row, or `NULL`.}
+\item{weights_expr}{SQL weight of each row, or \code{NULL}.}
 
-\item{cells}{Result of the query of `factor_moments_sql()`, read with
-[db_query()] (no integer64 columns).}
+\item{cells}{Result of the query of \code{factor_moments_sql()}, read with
+\code{\link[=db_query]{db_query()}} (no integer64 columns).}
 
-\item{fit}{Result of [fit_ols()].}
+\item{fit}{Result of \code{\link[=fit_ols]{fit_ols()}}.}
+
+\item{center}{Named shifts of columns (see \code{\link[=center_moments]{center_moments()}}).}
 }
 \value{
-`factor_moments_plan()` returns `NULL` when the rows are not
-  aggregated by cells: no categorical variable, `data_only`,
-  `drop_missings = FALSE` (missing values make a cell's sums differ from
-  the row-wise ones, where a dummy's zeros are not missing), a variable
-  that is both categorical and numeric (`i(f) + f`), or a table of cells
-  that could exceed `getOption("dbreg.factor_moments_max", 5e7)` values
-  (at most one cell per combination of levels or missing values, times
-  the columns of the query; `0` turns the cells off).
+\code{factor_moments_plan()} returns \code{NULL} when the rows are not
+aggregated by cells: no categorical variable, \code{data_only},
+\code{drop_missings = FALSE} (missing values make a cell's sums differ from
+the row-wise ones, where a dummy's zeros are not missing), a variable
+that is both categorical and numeric (\code{i(f) + f}), or a table of cells
+that could exceed \code{getOption("dbreg.factor_moments_max", 5e7)} values
+(at most one cell per combination of levels or missing values, times
+the columns of the query; \code{0} turns the cells off).
+
+\code{center_plan()} returns the plan with those columns shifted, or
+\code{NULL} if the cells can't hold the shifts: only a column that is its
+numeric part (1 in every cell, e.g. the outcome or a numeric regressor)
+stays a cell value times a numeric part once shifted.
 }
 \description{
-`factor_moments_plan()` describes the columns of the moment matrix (the
-intercept, the regressors and the outcome), `factor_moments_sql()` writes
-the query (one row per cell), `factor_cross_moments()` assembles the matrix
-from its result, and `factor_meat_hc1()` returns the HC1 meat of a fit.
+\code{factor_moments_plan()} describes the columns of the moment matrix (the
+intercept, the regressors and the outcome), \code{factor_moments_sql()} writes
+the query (one row per cell), \code{factor_cross_moments()} assembles the matrix
+from its result, and \code{factor_meat_hc1()} returns the HC1 meat of a fit.
 }
 \details{
-`factor_meat_cluster()` returns the cluster meat of a fit: the sums
-  of `w e` times each distinct numeric part, by cluster and cell, then each
-  cluster's scores (a column's value in the cell times its numeric part's
-  sum), summed over the cluster's cells in SQL. Only one row per cluster is
-  read, as in the row-wise score pass, but the rows are summed over a few
-  numeric parts rather than over every column. `NULL` (use the row-wise
-  pass) when the cluster variable is also a numeric variable of the design.
+\code{factor_meat_cluster()} returns the cluster meat of a fit: the sums
+of \verb{w e} times each distinct numeric part, by cluster and cell, then each
+cluster's scores (a column's value in the cell times its numeric part's
+sum), summed over the cluster's cells in SQL. Only one row per cluster is
+read, as in the row-wise score pass, but the rows are summed over a few
+numeric parts rather than over every column. \code{NULL} (use the row-wise
+pass) when the cluster variable is also a numeric variable of the design.
 }
 \keyword{internal}

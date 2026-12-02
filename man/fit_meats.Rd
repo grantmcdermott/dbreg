@@ -10,24 +10,24 @@ fit_meats(fits, frame, ys, inputs)
 fit_meat(fit, frame, y, inputs)
 }
 \arguments{
-\item{fits}{List of [fit_ols()] / [fit_2sls()] results.}
+\item{fits}{List of \code{\link[=fit_ols]{fit_ols()}} / \code{\link[=fit_2sls]{fit_2sls()}} results.}
 
-\item{frame}{List with `cte_sql`, `cte_name`, `cols` (named character
-vector mapping variable names to SQL columns in `cte_name`) and
-`weights_expr`.}
+\item{frame}{List with \code{cte_sql}, \code{cte_name}, \code{cols} (named character
+vector mapping variable names to SQL columns in \code{cte_name}) and
+\code{weights_expr}.}
 
-\item{ys}{Outcome names (in `frame$cols`), one per fit.}
+\item{ys}{Outcome names (in \code{frame$cols}), one per fit.}
 
-\item{inputs}{Inputs environment (for `conn`, `vcov_type_req`,
-`cluster_var`).}
+\item{inputs}{Inputs environment (for \code{conn}, \code{vcov_type_req},
+\code{cluster_var}).}
 
 \item{fit, y}{A single fit and its outcome name.}
 }
 \value{
-List of meat matrices (or `NULL`s for iid), one per fit.
+List of meat matrices (or \code{NULL}s for iid), one per fit.
 }
 \description{
-Thin wrapper around [compute_score_meat()] that builds each fit's residual
+Thin wrapper around \code{\link[=compute_score_meat]{compute_score_meat()}} that builds each fit's residual
 from its coefficients and regressors, and scores all fits in one pass.
 The fits must share the same score columns (e.g. a 2SLS fit and its first
 stages, which all use the instruments).

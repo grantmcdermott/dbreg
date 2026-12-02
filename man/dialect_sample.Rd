@@ -14,7 +14,7 @@ dialect_sample(
 )
 }
 \arguments{
-\item{backend}{Backend name from [detect_backend()], or a connection.}
+\item{backend}{Backend name from \code{\link[=detect_backend]{detect_backend()}}, or a connection.}
 
 \item{select_clause}{The SELECT clause (e.g., "*" or "col1, col2")}
 
@@ -24,22 +24,22 @@ dialect_sample(
 
 \item{n}{Number of rows to sample}
 
-\item{n_rows}{Number of rows matching `where_clause`. Needed for Spark to
+\item{n_rows}{Number of rows matching \code{where_clause}. Needed for Spark to
 choose the sampling probability.}
 }
 \value{
 Complete SQL query for sampling
 }
 \description{
-Returns about `n` rows drawn at random from the rows matching `where_clause`.
-The filter is applied *before* sampling, so the sample isn't thinned by
+Returns about \code{n} rows drawn at random from the rows matching \code{where_clause}.
+The filter is applied \emph{before} sampling, so the sample isn't thinned by
 missing values. Uses native sampling where it is a real random sample and
-otherwise `ORDER BY RANDOM() LIMIT n`.
+otherwise \verb{ORDER BY RANDOM() LIMIT n}.
 }
 \details{
-Spark's `TABLESAMPLE (n ROWS)` is a `LIMIT n` (the first rows the scan
-returns, not a random sample), so Spark uses a Bernoulli filter on `rand()`
+Spark's \verb{TABLESAMPLE (n ROWS)} is a \verb{LIMIT n} (the first rows the scan
+returns, not a random sample), so Spark uses a Bernoulli filter on \code{rand()}
 with a small oversampling factor, then a random shuffle of that subset down
-to `n` rows.
+to \code{n} rows.
 }
 \keyword{internal}

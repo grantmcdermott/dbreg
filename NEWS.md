@@ -6,6 +6,36 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 Bug fixes
 
+- Factor and `i()` levels that contain a backslash (MySQL, MariaDB, Spark) or
+  a single quote (Spark) are now matched. These backends read such characters
+  differently inside a string literal, so the level's dummy matched no row: it
+  was dropped without a message and its rows were counted in the reference
+  level, which changed the other estimates.
+- `NaN` now counts as missing in `dbreg()`, `dbivreg()` and `dbbinsreg()` on
+  DuckDB, Spark and Postgres, like `NA` and as in R. A floating-point `NaN` is a value
+  there rather than a `NULL`, so it passed the missing-value filter and the
+  fit stopped with "missing value where TRUE/FALSE needed". This includes
+  `NaN` in a data frame passed as `data`.
+- `strategy = "compress"` (in `dbreg()` and `dbivreg()`) no longer gives
+  wrong estimates or standard errors when a regressor is named like one of
+  its internal columns (`n`, `sum_w`, `sum_wy`, `sum_wy_sq`, `mean_y`, `wts`,
+  ...). R read the regressor in place of the internal column, without any
+  error or warning. The internal columns now start with `dbreg_`, which user
+  columns can't, so the compressed data returned by `data_only = TRUE` has
+  columns `dbreg_n`, `dbreg_sum_w`, `dbreg_sum_wy`, etc. (#98)
+- `dbreg()` and `dbivreg()` no longer lose the residual sum of squares when
+  the outcome is far from zero. Sums of squares of a variable whose variation
+  is small next to its level cancel, so that e.g. adding `1e8` to the outcome
+  gave zero or `NaN` standard errors with the `"moments"`, `"compress"` and
+  `"mundlak"` strategies (and wrong `"compress"` HC1 standard errors with
+  weights). Such variables are now shifted by their means in a second pass
+  over the data, which only runs when it is needed: a mean more than 1000
+  standard deviations from zero (see `dbreg.center_tol` in `?"dbreg-options"`).
+  Estimates are reported for the original variables. Regressors and
+  instruments far from zero (e.g. `1e6 + x`) are now kept, as by `lm()`,
+  instead of being dropped as collinear with the intercept. Without an
+  intercept, the squared residuals are summed directly, which also fixes
+  `dbbinsreg()` standard errors for such outcomes. (#97)
 - On connections that return 64-bit integers (such as RPostgres and SQL Server
   via ODBC), `dbreg()` and `dbivreg()` now handle observation and cluster
   counts correctly when calculating standard errors, p-values, and confidence
@@ -33,7 +63,8 @@ Bug fixes
   `binsreg`'s bins. The constrained (`smooth > 0`) path uses the same bins.
   Evenly spaced bins (`binspos = "es"`) and user-supplied breaks keep their
   existing left-closed convention, `[b_{i-1}, b_i)`.
-- `dbbinsreg()` now stops with a clear message if `x` contains `NaN` or `Inf`.
+- `dbbinsreg()` now stops with a clear message if `x` contains `Inf` (or
+  `NaN`, on a backend where it does not count as missing: see above).
   Previously these values ended up in the last bin and gave it a non-finite
   `x` mean.
 - `dbbinsreg()` no longer returns fewer, oddly numbered bins when `x` is

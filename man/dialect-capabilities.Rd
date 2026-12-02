@@ -17,26 +17,31 @@ dialect_ap_method(backend)
 dialect_spark_temp_tables(conn)
 }
 \arguments{
-\item{backend}{Backend name from [detect_backend()], or a connection.}
+\item{backend}{Backend name from \code{\link[=detect_backend]{detect_backend()}}, or a connection.}
 
 \item{conn}{Database connection.}
 }
 \description{
-- `dialect_folds_case()`: Postgres folds unquoted identifiers to lower case,
-  and Athena/Trino stores and returns them in lower case. On these backends,
-  safe identifiers must be lower case (both to reference columns and to read
-  results back by name).
-- `dialect_reopens_temp_table()`: whether one query can read a temporary
-  table more than once. MySQL can't ("Can't reopen table").
-- `dialect_ap_method()`: default implementation of alternating projections
-  (see `dbreg.ap_method` in [dbreg-options]): `"window"` on Spark, where
-  each table write is costly, `"join"` elsewhere.
-- `dialect_spark_temp_tables()`: whether a Spark connection has session
-  temporary tables. Databricks SQL warehouses do, and reject `CACHE TABLE`;
-  open-source Spark and Databricks clusters are the reverse (see
-  [dialect-temp-tables]). The connection metadata is the same for all of
-  them, so this asks the server (`current_version()`, which only Databricks
-  has, with a `dbsql_version` only on warehouses) and keeps the answer for
-  the connection.
+\itemize{
+\item \code{dialect_folds_case()}: Postgres folds unquoted identifiers to lower case,
+and Athena/Trino stores and returns them in lower case. On these backends,
+safe identifiers must be lower case (both to reference columns and to read
+results back by name).
+\item \code{dialect_reopens_temp_table()}: whether one query can read a temporary
+table more than once. MySQL can't ("Can't reopen table"). Where it
+can't, run one query per read and combine the results in R when only
+aggregates are needed (as the alternating projections' convergence check
+does), or build a table with \code{\link[=dialect_create_temp_union]{dialect_create_temp_union()}}.
+\item \code{dialect_ap_method()}: default implementation of alternating projections
+(see \code{dbreg.ap_method} in \link{dbreg-options}): \code{"window"} on Spark, where
+each table write is costly, \code{"join"} elsewhere.
+\item \code{dialect_spark_temp_tables()}: whether a Spark connection has session
+temporary tables. Databricks SQL warehouses do, and reject \verb{CACHE TABLE};
+open-source Spark and Databricks clusters are the reverse (see
+\link{dialect-temp-tables}). The connection metadata is the same for all of
+them, so this asks the server (\code{current_version()}, which only Databricks
+has, with a \code{dbsql_version} only on warehouses) and keeps the answer for
+the connection.
+}
 }
 \keyword{internal}

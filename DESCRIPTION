@@ -81,4 +81,5 @@ License: MIT + file LICENSE
 URL: https://grantmcdermott.com/dbreg/
 BugReports: https://github.com/grantmcdermott/dbreg/issues
 VignetteBuilder: quarto
+Roxygen: list(markdown = TRUE)
 Config/roxygen2/version: 8.1.0

@@ -11,31 +11,35 @@ compute_meat_cluster_compress_sql(
   cell,
   Z,
   yhat,
-  y_cell = vector("list", length(yhat))
+  y_cell = vector("list", length(yhat)),
+  y_shift = 0
 )
 }
 \arguments{
-\item{cells_from}{FROM clause exposing the cell columns (`group_cols`).}
+\item{cells_from}{FROM clause exposing the cell columns (\code{group_cols}).}
 
-\item{cell}{Cell ids of the rows of `Z` (`ROW_NUMBER()` over the cells,
-ordered by `group_cols`, as in the compress query).}
+\item{cell}{Cell ids of the rows of \code{Z} (\code{ROW_NUMBER()} over the cells,
+ordered by \code{group_cols}, as in the compress query).}
 
 \item{Z}{Cell-level score columns, shared by all fits (the regressors for
 OLS; the instruments for IV and its first stages).}
 
 \item{yhat}{List of cell-level fitted values, one per fit.}
 
-\item{y_cell}{List of cell-level outcomes, one per fit: `NULL` for the
+\item{y_cell}{List of cell-level outcomes, one per fit: \code{NULL} for the
 model outcome (residuals are formed row by row), or a cell column (e.g. a
 first-stage outcome in compressed IV), whose residuals are constant
 within cells.}
+
+\item{y_shift}{Shift of the model outcome that its \code{yhat} fits (see
+\code{\link[=center_compressed_y]{center_compressed_y()}}).}
 }
 \value{
 List of meat matrices, one per fit.
 }
 \description{
 Pushes each cell's score columns and fitted values to the database, forms
-each row's scores `z * w * e` (one set per fit), sums them by cluster and
+each row's scores \code{z * w * e} (one set per fit), sums them by cluster and
 returns their cross-products, i.e. the cluster meats. Only one group per
 cluster is formed and only the meats' entries are returned, which beats
 fetching one row per (cluster, cell) when there are many clusters but few

@@ -117,11 +117,15 @@ SQL query should be returned (i.e., no computation will be performed).
 Default is \code{FALSE}.}
 
 \item{data_only}{Logical indicating whether only the compressed dataset
-should be returned (i.e., no regression is run). Default is \code{FALSE}.}
+should be returned (i.e., no regression is run). Default is \code{FALSE}. With
+\code{strategy = "compress"}, the summary columns (\code{dbreg_n}, \code{dbreg_sum_w},
+\code{dbreg_sum_wy}, ...) follow the grouping columns.}
 
 \item{drop_missings}{Logical indicating whether incomplete cases (i.e., rows
 where any of the dependent, independent or FE variables are
-missing) should be dropped. The default is \code{TRUE}, according with standard
+missing) should be dropped. Missing means \code{NULL}, and also \code{NaN} on DuckDB,
+Spark and Postgres, where it is a value rather than a \code{NULL}. The default is
+\code{TRUE}, according with standard
 regression software. It is \emph{strongly} recommended not to change this value
 unless you are absolutely sure that your data have no missings and you wish
 to skip some internal checks. (Even then, it probably isn't worth it.)}

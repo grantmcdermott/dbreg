@@ -1,6 +1,5 @@
 #' Run a regression on a database backend
 #'
-#' @md
 #' @description
 #' Leverages the power of databases to run regressions on very large datasets,
 #' which may not fit into R's memory. Various acceleration strategies allow for
@@ -86,10 +85,14 @@
 #'   SQL query should be returned (i.e., no computation will be performed).
 #'   Default is `FALSE`.
 #' @param data_only Logical indicating whether only the compressed dataset
-#'   should be returned (i.e., no regression is run). Default is `FALSE`.
+#'   should be returned (i.e., no regression is run). Default is `FALSE`. With
+#'   `strategy = "compress"`, the summary columns (`dbreg_n`, `dbreg_sum_w`,
+#'   `dbreg_sum_wy`, ...) follow the grouping columns.
 #' @param drop_missings Logical indicating whether incomplete cases (i.e., rows
 #'   where any of the dependent, independent or FE variables are
-#'   missing) should be dropped. The default is `TRUE`, according with standard
+#'   missing) should be dropped. Missing means `NULL`, and also `NaN` on DuckDB,
+#'   Spark and Postgres, where it is a value rather than a `NULL`. The default is
+#'   `TRUE`, according with standard
 #'   regression software. It is *strongly* recommended not to change this value
 #'   unless you are absolutely sure that your data have no missings and you wish
 #'   to skip some internal checks. (Even then, it probably isn't worth it.)
@@ -468,7 +471,8 @@ process_dbreg_inputs = function(inputs) {
     from_statement,
     vars = c(yvar, xvars, fe, cluster_var),
     weights = weights,
-    drop_missings = drop_missings
+    drop_missings = drop_missings,
+    conn = conn
   )
   is_balanced = NULL
 
@@ -570,25 +574,72 @@ validate_weights = function(weights, data, conn, from_statement) {
 #' Restrict the estimation sample
 #'
 #' Appends a WHERE clause dropping rows with missing `vars` (if
-#' `drop_missings`) and non-positive weights.
+#' `drop_missings`) and non-positive weights. NaN counts as missing, as in R:
+#' see [sql_not_nan()].
 #' @keywords internal
-filter_estimation_sample = function(from_statement, vars, weights = NULL, drop_missings = TRUE) {
+filter_estimation_sample = function(from_statement, vars, weights = NULL, drop_missings = TRUE, conn = NULL) {
   vars = unique(vars[!is.na(vars) & nzchar(vars)])
+  # Wrap in subquery if from_statement contains clauses that must come after WHERE
+  wrapped = from_statement
+  if (grepl("WHERE|LIMIT|ORDER\\s+BY|GROUP\\s+BY|HAVING", from_statement, ignore.case = TRUE)) {
+    wrapped = glue("FROM (SELECT * {from_statement}) AS subq")
+  }
   where_clauses = c(
     if (isTRUE(drop_missings)) paste0(vars, " IS NOT NULL"),
-    if (!is.null(weights)) paste0(weights, " > 0")
+    if (!is.null(weights)) paste0(weights, " > 0"),
+    sql_not_nan(conn, wrapped, c(if (isTRUE(drop_missings)) vars, weights))
   )
   if (!length(where_clauses)) {
     return(from_statement)
   }
-  # Wrap in subquery if from_statement contains clauses that must come after WHERE
-  if (grepl("WHERE|LIMIT|ORDER\\s+BY|GROUP\\s+BY|HAVING", from_statement, ignore.case = TRUE)) {
-    from_statement = glue("FROM (SELECT * {from_statement}) AS subq")
-  }
   glue("
-  {from_statement}
+  {wrapped}
   WHERE {paste(where_clauses, collapse = ' AND ')}
   ")
+}
+
+#' NaN filter
+#'
+#' `NOT` [dialect_is_nan()] clauses for the floating-point columns among
+#' `vars`, on the backends where NaN is a value rather than a `NULL`: there a
+#' NaN passes `IS NOT NULL` and `> 0`, and one NaN makes every moment NaN. The
+#' columns tested are those an empty result returns as plain doubles. Dates
+#' and `integer64` columns carry a class and are skipped, but drivers that
+#' return 64-bit integers or decimals as plain doubles (DuckDB's default, for
+#' instance) get a test on those too: harmless, and cheap.
+#' @param conn Database connection (`NULL`: no clauses).
+#' @param from_statement `FROM` clause the columns are read from.
+#' @param vars Column names.
+#' @return Character vector of SQL predicates (possibly empty).
+#' @keywords internal
+sql_not_nan = function(conn, from_statement, vars) {
+  vars = unique(vars[!is.na(vars) & nzchar(vars)])
+  if (is.null(conn) || !length(vars) || is.null(dialect_is_nan(conn, vars[1L]))) {
+    return(character(0))
+  }
+  # A failing query is left to the fit, which runs the same query and gives
+  # the error users know
+  schema = tryCatch(
+    dbGetQuery(conn, dialect_limit(conn, glue("SELECT {paste(vars, collapse = ', ')} {from_statement}"), 0)),
+    error = function(e) NULL
+  )
+  if (is.null(schema)) {
+    return(character(0))
+  }
+  # A result without the columns would drop the filter silently, and a NaN
+  # would then end the fit with an obscure error: say so
+  if (ncol(schema) != length(vars)) {
+    warning(
+      "Could not read the column types of ", paste(vars, collapse = ", "),
+      ", so NaN values are not treated as missing.", call. = FALSE
+    )
+    return(character(0))
+  }
+  float = vapply(schema, function(x) is.double(x) && !is.object(x), logical(1))
+  if (!any(float)) {
+    return(character(0))
+  }
+  paste("NOT", dialect_is_nan(conn, vars[float]))
 }
 
 # sql_weight_expr: returns a weight expression or NULL if no weights
@@ -622,7 +673,9 @@ sql_weighted_mean = function(expr, weights_expr, alias, conn) {
 # Aliases use variable indices (sum_w{i}, sum_w{i}_y, sum_w{i}_{j} for i <= j)
 # and are read back into a matrix by cross_moments(). Set intercept = FALSE to
 # skip the linear sums (e.g., for demeaned data). `count` counts rows when
-# unweighted: pass dialect_count(conn), COUNT_BIG on SQL Server.
+# unweighted: pass dialect_count(conn), COUNT_BIG on SQL Server. `prefix` is
+# prepended to every alias: queries that also return user columns (compress)
+# pass "dbreg_", which user columns can't start with (see safe_identifiers()).
 build_weighted_moment_terms = function(
   y_sql,
   x_sql = character(0),
@@ -630,40 +683,41 @@ build_weighted_moment_terms = function(
   intercept = TRUE,
   prefix_terms = NULL,
   include_w_sq = FALSE,
-  w_sq_alias_base = "sum_w2",
-  count = "COUNT(*)"
+  count = "COUNT(*)",
+  prefix = ""
 ) {
+  alias = function(x) paste0(prefix, x)
   weights_sq_expr = if (is.null(weights_expr)) NULL else glue("({weights_expr}) * ({weights_expr})")
   moment_terms = c(
     prefix_terms,
-    if (is.null(weights_expr)) glue("{count} AS sum_w") else glue("SUM({weights_expr}) AS sum_w"),
-    sql_weighted_sum(y_sql, weights_expr, "sum_wy"),
-    sql_weighted_sum(glue("({y_sql}) * ({y_sql})"), weights_expr, "sum_wy_sq")
+    if (is.null(weights_expr)) glue("{count} AS {alias('sum_w')}") else glue("SUM({weights_expr}) AS {alias('sum_w')}"),
+    sql_weighted_sum(y_sql, weights_expr, alias("sum_wy")),
+    sql_weighted_sum(glue("({y_sql}) * ({y_sql})"), weights_expr, alias("sum_wy_sq"))
   )
 
   if (isTRUE(include_w_sq)) {
     moment_terms = c(
       moment_terms,
       if (is.null(weights_sq_expr)) {
-        glue("{count} AS {w_sq_alias_base}")
+        glue("{count} AS {alias('sum_w2')}")
       } else {
-        glue("SUM({weights_sq_expr}) AS {w_sq_alias_base}")
+        glue("SUM({weights_sq_expr}) AS {alias('sum_w2')}")
       },
-      sql_weighted_sum(y_sql, weights_sq_expr, paste0(w_sq_alias_base, "y")),
-      sql_weighted_sum(glue("({y_sql}) * ({y_sql})"), weights_sq_expr, paste0(w_sq_alias_base, "y_sq"))
+      sql_weighted_sum(y_sql, weights_sq_expr, alias("sum_w2y")),
+      sql_weighted_sum(glue("({y_sql}) * ({y_sql})"), weights_sq_expr, alias("sum_w2y_sq"))
     )
   }
 
   for (i in seq_along(x_sql)) {
     moment_terms = c(
       moment_terms,
-      if (intercept) sql_weighted_sum(x_sql[i], weights_expr, sprintf("sum_w%d", i)),
-      sql_weighted_sum(glue("({x_sql[i]}) * ({y_sql})"), weights_expr, sprintf("sum_w%d_y", i))
+      if (intercept) sql_weighted_sum(x_sql[i], weights_expr, alias(sprintf("sum_w%d", i))),
+      sql_weighted_sum(glue("({x_sql[i]}) * ({y_sql})"), weights_expr, alias(sprintf("sum_w%d_y", i)))
     )
     for (j in seq_len(i)) {
       moment_terms = c(
         moment_terms,
-        sql_weighted_sum(glue("({x_sql[j]}) * ({x_sql[i]})"), weights_expr, sprintf("sum_w%d_%d", j, i))
+        sql_weighted_sum(glue("({x_sql[j]}) * ({x_sql[i]})"), weights_expr, alias(sprintf("sum_w%d_%d", j, i)))
       )
     }
   }

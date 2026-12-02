@@ -7,14 +7,14 @@
 frame_moments_sql(frame, y, x, conn)
 }
 \arguments{
-\item{frame}{Result of a `build_*_frame()` function.}
+\item{frame}{Result of a \verb{build_*_frame()} function.}
 
 \item{y, x}{Outcome and regressor names.}
 
 \item{conn}{Database connection (for the cast type).}
 }
 \description{
-Appends the cross-moment aggregates for `y` and `x` (names in `frame$cols`)
-to the frame's CTE. Read the result back with [cross_moments()].
+Appends the cross-moment aggregates for \code{y} and \code{x} (names in \code{frame$cols})
+to the frame's CTE. Read the result back with \code{\link[=cross_moments]{cross_moments()}}.
 }
 \keyword{internal}

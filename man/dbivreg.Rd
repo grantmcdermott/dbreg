@@ -69,7 +69,8 @@ excluded from K, matching the default behavior of \code{fixest::feols}. See
 query.}
 
 \item{data_only}{Logical indicating whether to return only the aggregated
-sufficient statistics.}
+sufficient statistics. With \code{strategy = "compress"}, these are the columns
+starting with \code{dbreg_} (\code{dbreg_n}, \code{dbreg_sum_w}, \code{dbreg_sum_wy}, ...).}
 
 \item{drop_missings}{Logical indicating whether incomplete cases should be
 dropped.}

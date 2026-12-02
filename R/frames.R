@@ -452,6 +452,198 @@ factor_weighted_resid = function(plan, fit, inputs) {
   x = fit[["x"]]
   b = fit[["coef"]][, 1]
   slopes = setdiff(x, "(Intercept)")
-  xb = sql_linear_predictor(unname(plan[["exprs"]][slopes]), b[slopes], if ("(Intercept)" %in% x) b[["(Intercept)"]])
-  paste(c(sql_weight_expr(weights), dialect_cast_double(conn, sprintf("(%s - %s)", yvar, xb))), collapse = " * ")
+  # (columns shifted by center_plan(), which the fit is on)
+  exprs = if (is.null(plan[["shifted"]])) plan[["exprs"]] else plan[["shifted"]]
+  xb = sql_linear_predictor(unname(exprs[slopes]), b[slopes], if ("(Intercept)" %in% x) b[["(Intercept)"]])
+  paste(c(sql_weight_expr(weights), dialect_cast_double(conn, sprintf("(%s - %s)", exprs[[yvar]], xb))), collapse = " * ")
+}
+
+#' @rdname factor_moments_plan
+#' @param center Named shifts of columns (see [center_moments()]).
+#' @return `center_plan()` returns the plan with those columns shifted, or
+#'   `NULL` if the cells can't hold the shifts: only a column that is its
+#'   numeric part (1 in every cell, e.g. the outcome or a numeric regressor)
+#'   stays a cell value times a numeric part once shifted.
+center_plan = function(plan, cells, center, conn) {
+  if (is.null(plan)) {
+    return(NULL)
+  }
+  j = match(names(center), plan[["cols"]])
+  if (!all(vapply(j, function(k) all(cells[[sprintf("dbreg_c%d", k)]] == 1), logical(1)))) {
+    return(NULL)
+  }
+  plan[["num_sql"]][j] = sprintf("(%s - %s)", plan[["num_sql"]][j], dialect_cast_double(conn, sprintf("%.17g", center)))
+  # Shifted columns as row-level SQL, for residuals (see factor_meat_hc1())
+  plan[["shifted"]] = replace(plan[["exprs"]], j, sql_shift(plan[["exprs"]][j], center, conn))
+  plan
+}
+
+# Centering
+#
+# Uncentered sums lose a variable's variation when it is small next to its
+# level. With y = 1e8 + e, sum(y^2) is 1e16 per row and the residual sum of
+# squares is of the order of sum(e^2): it falls below the 16 digits of a
+# double before the sums reach R (#97). Likewise, a regressor 1e6 + x looks
+# collinear with the constant. A model with a constant is invariant to
+# shifting its variables, so such variables are shifted by their means (known
+# from the first pass) and the moments are summed again.
+
+#' Variables whose uncentered sums of squares cancel
+#'
+#' A variable is centered when its (weighted) sum of squares about its mean is
+#' less than `getOption("dbreg.center_tol", 1e-6)` times the one about zero,
+#' i.e. when its mean is more than 1000 standard deviations from zero. Above
+#' that, the uncentered sums keep 10 digits or more of its variation. A
+#' tolerance of `0` centers nothing.
+#'
+#' @param n,sum,ss Sum of the weights, and each variable's weighted sum and
+#'   sum of squares.
+#' @return Named means of the variables to center.
+#' @keywords internal
+moment_centers = function(n, sum, ss) {
+  mu = sum / n
+  tol = getOption("dbreg.center_tol", 1e-6)
+  mu[which(tol > 0 & ss > 0 & ss - n * mu^2 < tol * ss)]
+}
+
+# A centered regressor left with rounding noise is a constant: per row, 100
+# epsilons of the size of its values (`ss_raw` is its uncentered sum of
+# squares). Shifting by one constant is exact up to the rounding of the
+# values themselves, so the noise is far below that of demeaning by fixed
+# effects (see absorbed_regressors()).
+is_centered_constant = function(ss, ss_raw) {
+  ss <= (100 * .Machine[["double.eps"]])^2 * ss_raw
+}
+
+#' Shift the columns of a frame
+#'
+#' @param frame Result of a `build_*_frame()` function.
+#' @param center Named shifts, by variable (names of `frame$cols`).
+#' @param conn Database connection (for the cast type).
+#' @return The frame, with `cols` shifted in SQL and the shifts in `center`
+#'   (undone by [uncenter_fit()]).
+#' @keywords internal
+center_frame = function(frame, center, conn) {
+  v = names(center)
+  frame[["cols"]][v] = sql_shift(frame[["cols"]][v], center, conn)
+  frame[["center"]] = center
+  frame
+}
+
+# `sql - center` in double precision (literals are cast too: some backends
+# read them as exact DECIMALs)
+sql_shift = function(sql, center, conn) {
+  sprintf("(%s - %s)", dialect_cast_double(conn, sql), dialect_cast_double(conn, sprintf("%.17g", center)))
+}
+
+#' Re-center the moments of a frame, if they cancel
+#'
+#' Centers the variables found by [moment_centers()] and sums the moments
+#' again. Only frames with a constant can be centered: the fit of `y - c_y` on
+#' `x - c_x` then has the same slopes, residuals and scores, and
+#' [uncenter_fit()] recovers the intercept. Constant regressors (centered to
+#' noise) get exactly zero moments, so that collinearity detection drops them.
+#'
+#' @param inputs Inputs environment.
+#' @param frame Result of a `build_*_frame()` function.
+#' @param S Cross-moment matrix of the frame, from [cross_moments()].
+#' @param y,x Outcome and regressor names.
+#' @param sql Moments query that gave `S`.
+#' @param plan,cells Plan and result of the factor-cell moments that gave `S`
+#'   (see [factor_moments_plan()]), if any. The second pass then sums by
+#'   cells too, if they can hold the shifts ([center_plan()]).
+#' @return List: `S` and `frame`, re-centered if needed (a centered frame
+#'   records the shifts in `center`), `sql`, the query that gave `S`, and
+#'   `plan`, the plan that gave `S` (`NULL` if it was summed over the frame).
+#' @keywords internal
+center_moments = function(inputs, frame, S, y, x, sql, plan = NULL, cells = NULL) {
+  out = list(S = S, frame = frame, sql = sql, plan = plan)
+  if (!isTRUE(frame[["intercept"]])) {
+    return(out)
+  }
+  conn = inputs[["conn"]]
+  vars = c(x, y)
+  ss_raw = diag(S)[vars]
+  center = moment_centers(S[1, 1], S[1, vars], ss_raw)
+  if (!length(center)) {
+    return(out)
+  }
+  if (isTRUE(inputs[["verbose"]])) {
+    message(sprintf("[dbreg] Centering %d variable(s) far from zero: %s", length(center), paste(names(center), collapse = ", ")))
+  }
+  frame = center_frame(frame, center, conn)
+  plan = center_plan(plan, cells, center, conn)
+  if (is.null(plan)) {
+    sql = frame_moments_sql(frame, y, x, conn)
+    S = cross_moments(db_query(conn, sql), x, y)
+  } else {
+    sql = factor_moments_sql(plan, inputs)
+    S = factor_cross_moments(plan, db_query(conn, sql))
+  }
+  xc = intersect(x, names(center))
+  const = xc[is_centered_constant(diag(S)[xc], ss_raw[xc])]
+  S[const, ] = 0
+  S[, const] = 0
+  list(S = S, frame = frame, sql = sql, plan = plan)
+}
+
+#' Center the columns of a cell-level design
+#'
+#' The compress strategies build the design in R, from the cells, so the
+#' regressors found by [moment_centers()] are centered here, exactly.
+#' Constants are set to zero, so that collinearity detection drops them.
+#'
+#' @param X Design matrix (dense or sparse), one row per cell.
+#' @param w Sum of the weights of each cell.
+#' @return List: `X`, and `center`, the named shifts of its columns (undone by
+#'   [uncenter_fit()]). Unchanged without an `"(Intercept)"` column.
+#' @keywords internal
+center_design = function(X, w) {
+  if (!"(Intercept)" %in% colnames(X)) {
+    return(list(X = X, center = NULL))
+  }
+  ss_raw = Matrix::colSums(X^2 * w)
+  center = moment_centers(sum(w), Matrix::colSums(X * w), ss_raw)
+  center = center[setdiff(names(center), "(Intercept)")]
+  for (v in names(center)) {
+    x = X[, v] - center[[v]]
+    X[, v] = if (is_centered_constant(sum(w * x^2), ss_raw[[v]])) 0 else x
+  }
+  list(X = X, center = center)
+}
+
+#' Outcome sums of compressed cells, about the outcome's mean
+#'
+#' If the outcome is far from zero (see [moment_centers()]), compresses the
+#' data again with the outcome shifted by its mean, and replaces the cells'
+#' outcome sums. Cells are matched on `dbreg_cell`.
+#'
+#' @param inputs Inputs environment.
+#' @param dat Compressed data, with `dbreg_sum_w`, `dbreg_sum_wy`, `dbreg_sum_wy_sq`.
+#' @param compress_sql Function of the outcome's SQL that returns the compress
+#'   query.
+#' @param keys Passed to [db_query()].
+#' @return List: `dat`, `center` (the outcome's named shift, or `NULL`) and
+#'   `sql`, the query that gave the outcome sums of `dat` (`NULL` if `dat` is
+#'   unchanged).
+#' @keywords internal
+center_compressed_y = function(inputs, dat, compress_sql, keys) {
+  env2env(inputs, environment(), c("conn", "yvar", "verbose"))
+  center = moment_centers(sum(dat[["dbreg_sum_w"]]), setNames(sum(dat[["dbreg_sum_wy"]]), yvar), sum(dat[["dbreg_sum_wy_sq"]]))
+  if (!length(center)) {
+    return(list(dat = dat, center = NULL, sql = NULL))
+  }
+  if (isTRUE(verbose)) {
+    message(sprintf("[dbreg] Centering the outcome, far from zero: %s", yvar))
+  }
+  sql = compress_sql(sql_shift(yvar, center, conn))
+  shifted = db_query(conn, sql, keys = keys)
+  rows = match(dat[["dbreg_cell"]], shifted[["dbreg_cell"]])
+  # (a source that changes between queries: keep the first pass)
+  if (nrow(shifted) != nrow(dat) || anyNA(rows)) {
+    return(list(dat = dat, center = NULL, sql = NULL))
+  }
+  cols = intersect(paste0("dbreg_", c("sum_wy", "sum_wy_sq", "sum_w2y", "sum_w2y_sq", "mean_y")), names(dat))
+  dat[cols] = shifted[rows, cols]
+  list(dat = dat, center = center, sql = sql)
 }

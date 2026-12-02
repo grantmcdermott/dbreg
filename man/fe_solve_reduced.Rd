@@ -26,13 +26,13 @@ fe_solve_reduced(
 
 \item{d}{Weights per level of the other FE.}
 
-\item{diagS}{Diagonal of `S`.}
+\item{diagS}{Diagonal of \code{S}.}
 
 \item{keep}{Levels solved for.}
 
 \item{r}{Right-hand sides (m x k).}
 
-\item{scale}{Size of each column of `r` before cancellation: residuals
+\item{scale}{Size of each column of \code{r} before cancellation: residuals
 are relative to it.}
 
 \item{tol}{Relative residual at which a column is solved.}
@@ -40,11 +40,11 @@ are relative to it.}
 \item{maxit}{Maximum iterations.}
 }
 \value{
-list(x (all levels, 0 outside `keep`), method, iterations)
+list(x (all levels, 0 outside \code{keep}), method, iterations)
 }
 \description{
-Solves `S x = r`, `S = diag(d) + O + O' - N1' D1^-1 N1`, on the levels
-`keep` (the others are 0), by preconditioned conjugate gradients; see the
-header of `R/fe_solver.R`.
+Solves \verb{S x = r}, \verb{S = diag(d) + O + O' - N1' D1^-1 N1}, on the levels
+\code{keep} (the others are 0), by preconditioned conjugate gradients; see the
+header of \code{R/fe_solver.R}.
 }
 \keyword{internal}

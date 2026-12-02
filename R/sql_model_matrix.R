@@ -174,7 +174,7 @@ get_column_info = function(conn, table, vars, level_vars = character()) {
     }
   }
   
-  list(types = types, levels = levels, classes = classes)
+  list(types = types, levels = levels, classes = classes, backend = backend)
 }
 
 #' Expand a single term into SQL expressions
@@ -226,8 +226,7 @@ expand_variable = function(var, col_info, expand, in_interaction, drop_ref = TRU
     lvls = lvls[-1]
   }
   list(
-    # Escape single quotes in level names
-    sql = paste0("CASE WHEN ", var, " = '", gsub("'", "''", lvls, fixed = TRUE), "' THEN 1.0 ELSE 0.0 END"),
+    sql = paste0("CASE WHEN ", var, " = ", dialect_string_literal(col_info[["backend"]], lvls), " THEN 1.0 ELSE 0.0 END"),
     name = paste0(var, lvls),
     alias = la[["alias"]][match(lvls, la[["level"]])]
   )
@@ -339,7 +338,7 @@ expand_i_term = function(spec, col_info, k, keep_all_levels = FALSE) {
     stop("i(", f, ", ...) has no levels left after applying ref/keep.", call. = FALSE)
   }
   # Numeric levels are compared unquoted (doubles at full precision, since
-  # as.character() rounds to 15 digits); others as (escaped) strings
+  # as.character() rounds to 15 digits); others as string literals
   literal = if (inherits(lvls, "integer64")) {
     lvl_chr
   } else if (is.double(lvls) && !inherits(lvls, "Date")) {
@@ -347,7 +346,7 @@ expand_i_term = function(spec, col_info, k, keep_all_levels = FALSE) {
   } else if (is.numeric(lvls)) {
     lvl_chr
   } else {
-    paste0("'", gsub("'", "''", lvl_chr, fixed = TRUE), "'")
+    dialect_string_literal(col_info[["backend"]], lvl_chr)
   }
   cond = paste0(f, " = ", literal)
   if (is.null(var)) {

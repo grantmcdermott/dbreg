@@ -34,6 +34,20 @@ if (requireNamespace("RSQLite", quietly = TRUE)) {
   DBI::dbDisconnect(con)
 }
 
+# String literals: no database needed either.
+
+# Spark and MySQL read backslash escapes inside a literal, and Spark reads ''
+# as two literals side by side: these characters stay out of the literals
+lit = function(backend, x) dbreg:::dialect_string_literal(backend, x)
+strings = c("a", "b\\c", "d'e", "\\", "")
+expect_equal(lit("duckdb", strings), c("'a'", "'b\\c'", "'d''e'", "'\\'", "''"), info = "standard SQL")
+expect_equal(lit("postgres", strings), lit("duckdb", strings))
+expect_equal(lit("spark", strings),
+             c("'a'", "CONCAT('b', CHAR(92), 'c')", "CONCAT('d', CHAR(39), 'e')", "CHAR(92)", "''"), info = "Spark")
+expect_equal(lit("mysql", strings), c("'a'", "_utf8mb4 X'625C63'", "'d''e'", "_utf8mb4 X'5C'", "''"), info = "MySQL")
+expect_equal(lit("spark", "it's a\\b"), "CONCAT('it', CHAR(39), 's a', CHAR(92), 'b')")
+expect_equal(lit(fake("spark_connection"), "d'e"), "CONCAT('d', CHAR(39), 'e')", info = "from a connection")
+
 # odbc-style connections are still recognised by dbms.name
 setClass("FakeOdbcConnection", representation(dbms = "character"))
 setMethod("dbGetInfo", "FakeOdbcConnection", function(dbObj, ...) list(dbms.name = dbObj@dbms))
@@ -134,6 +148,19 @@ removeClass("FakeSparkConnection")
 con = DBI::dbConnect(duckdb::duckdb())
 dbreg:::dialect_write_temp_table(con, con, "g", values)
 expect_equal(DBI::dbGetQuery(con, "SELECT * FROM g ORDER BY idx"), values, info = "dbWriteTable upload")
+
+# A UNION ALL, in one statement or (where a query can't read a temp table
+# twice) one per SELECT, inserted into the first
+selects = sprintf("SELECT idx, g0 * %d AS g0 FROM g", 1:3)
+union = do.call(rbind, lapply(1:3, function(k) transform(values, g0 = g0 * k)))
+union = union[order(union$g0), ]
+rownames(union) = NULL
+for (split in c(FALSE, TRUE)) {
+  dbreg:::dialect_create_temp_union(con, con, "u", selects, split = split)
+  expect_equal(DBI::dbGetQuery(con, "SELECT * FROM u ORDER BY g0"), union,
+               info = sprintf("temp union, split = %s", split))
+  DBI::dbExecute(con, "DROP TABLE u")
+}
 DBI::dbDisconnect(con, shutdown = TRUE)
 
 ## Models on each backend ----
@@ -172,6 +199,9 @@ dat$zc = sample(0:2, n, TRUE)
 dat$dc = as.integer(dat$zc + rbinom(n, 1, 0.5) > 1)
 # Large integer outcome: its cluster-by-cell sums pass 2^31
 dat$big = as.integer(3e8 + round(1e5 * dat$y))
+# Factor levels with a backslash and a quote, which string literals treat
+# differently across backends
+dat$lvl = sample(c("a", "b\\c", "d'e"), n, TRUE)
 # Group means of the regressors by fe1: the Mundlak reference (R side only)
 mundlak_dat = transform(dat, m_d1 = ave(d1, fe1), m_x1 = ave(x1, fe1))
 
@@ -211,6 +241,11 @@ cases = list(
   list(label = "demean 2 FE, weights",
        db = function(conn) dbreg(y ~ x1 + x2 | fe1 + grp, conn = conn, table = "dat", strategy = "demean", weights = "w"),
        ref = fx(y ~ x1 + x2 | fe1 + grp, vcov = "iid", weights = ~w), tol = tol_ap, solvers = TRUE),
+  # (the direct solver's crosstab of the largest FE reads its rows once per
+  # other FE: MySQL can't do that in one query)
+  list(label = "demean 3 FE",
+       db = function(conn) dbreg(y ~ x1 + x2 | fe1 + fe2 + grp, conn = conn, table = "dat", strategy = "demean", vcov = "hc1"),
+       ref = fx(y ~ x1 + x2 | fe1 + fe2 + grp, vcov = "hc1"), tol = tol_ap, solvers = TRUE),
   list(label = "compress with FE",
        db = function(conn) dbreg(y ~ d1 | fe2, conn = conn, table = "dat", strategy = "compress"),
        ref = fx(y ~ d1 | fe2, vcov = "iid")),
@@ -244,6 +279,12 @@ cases = list(
   list(label = "iv compress, clustered fallback, large integer outcome",
        db = function(conn) dbivreg(big ~ d2 | dc ~ zc, conn = conn, table = "dat", strategy = "compress", vcov = ~cl, drop_missings = FALSE),
        ref = fx(big ~ d2 | dc ~ zc, vcov = ~cl)),
+  list(label = "factor levels with a backslash and a quote",
+       db = function(conn) dbreg(y ~ x1 + lvl, conn = conn, table = "dat", strategy = "moments"),
+       ref = fx(y ~ x1 + lvl, vcov = "iid")),
+  list(label = "i() levels with a backslash and a quote",
+       db = function(conn) dbreg(y ~ i(lvl, x1), conn = conn, table = "dat", strategy = "moments"),
+       ref = fx(y ~ i(lvl, x1), vcov = "iid")),
   list(label = "iv moments",
        db = function(conn) dbivreg(y ~ x1 | d ~ z, conn = conn, table = "dat", strategy = "moments", vcov = "hc1"),
        ref = fx(y ~ x1 | d ~ z, vcov = "hc1")),
@@ -332,6 +373,37 @@ for (backend in backends_requested()) {
     expect_equal(as.numeric(fit[["nobs_orig"]]), as.numeric(nobs(ref)), info = paste(info, "(nobs)"))
   }
 
+  # NaN is missing, where a floating-point NaN is a value rather than a NULL
+  if (!is.null(dbreg:::dialect_is_nan(conn, "x1"))) {
+    try(DBI::dbExecute(conn, "DROP TABLE IF EXISTS dat_nan"), silent = TRUE)
+    DBI::dbExecute(conn, paste0(
+      "CREATE TABLE dat_nan AS SELECT fe1, x2, y, w, cl, CASE WHEN cl = 7 AND d2 = 1 THEN ",
+      dbreg:::dialect_cast_double(conn, "'NaN'"), " ELSE x1 END AS x1 FROM dat"
+    ))
+    dat_nan = transform(dat, x1 = ifelse(cl == 7 & d2 == 1, NaN, x1))
+    nan_cases = list(
+      list(label = "NaN regressor, moments",
+           db = function(conn) dbreg(y ~ x1 + x2, conn = conn, table = "dat_nan", strategy = "moments", vcov = "hc1"),
+           ref = suppressMessages(feols(y ~ x1 + x2, dat_nan, vcov = "hc1", notes = FALSE))),
+      list(label = "NaN regressor, demean with weights",
+           db = function(conn) dbreg(y ~ x1 + x2 | fe1, conn = conn, table = "dat_nan", strategy = "demean", weights = "w"),
+           ref = suppressMessages(feols(y ~ x1 + x2 | fe1, dat_nan, vcov = "iid", weights = ~w, fixef.rm = "none", notes = FALSE)))
+    )
+    for (case in nan_cases) {
+      info = paste0("[", backend, "] ", case[["label"]])
+      fit = tryCatch(suppressMessages(case[["db"]](conn)), error = function(e) e)
+      if (inherits(fit, "error")) {
+        expect_true(FALSE, info = paste0(info, ": ", conditionMessage(fit)))
+        next
+      }
+      ref = case[["ref"]]
+      expect_equal(unname(coef(fit)[names(coef(ref))]), unname(coef(ref)), tolerance = tol, info = paste(info, "(coef)"))
+      expect_equal(unname(sqrt(diag(as.matrix(vcov(fit))))[names(coef(ref))]), unname(as.vector(se(ref))), tolerance = tol, info = paste(info, "(se)"))
+      expect_equal(as.numeric(fit[["nobs_orig"]]), as.numeric(nobs(ref)), info = paste(info, "(nobs)"))
+    }
+    try(DBI::dbExecute(conn, "DROP TABLE IF EXISTS dat_nan"), silent = TRUE)
+  }
+
   # dbbinsreg: same bins and fits as on DuckDB
   if (backend != "duckdb") {
     duck = DBI::dbConnect(duckdb::duckdb())
@@ -354,6 +426,11 @@ for (backend in backends_requested()) {
     }
     DBI::dbDisconnect(duck)
   }
+
+  # The fixture's strings, which are literals where dbWriteTable() fails:
+  # stored as sent?
+  expect_equal(sort(DBI::dbGetQuery(conn, "SELECT DISTINCT lvl FROM dat")[[1]]), sort(unique(dat$lvl)),
+               info = paste0("[", backend, "] fixture strings"))
 
   leftover = grep("dbreg", DBI::dbListTables(conn), value = TRUE)
   expect_equal(length(leftover), 0L, info = paste0("[", backend, "] temp tables dropped: ", toString(leftover)))

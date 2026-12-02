@@ -10,15 +10,15 @@ cross_moments(moment_df, vars, y, intercept = TRUE)
 \item{moment_df}{One-row data frame of aggregated moments.}
 
 \item{vars}{Variable names, in the order passed to
-[build_weighted_moment_terms()].}
+\code{build_weighted_moment_terms()}.}
 
 \item{y}{Name for the outcome row/column.}
 
 \item{intercept}{Logical. Include the constant (requires the linear sums).}
 }
 \description{
-Reads the `sum_w*` columns produced by [build_weighted_moment_terms()] into
-one symmetric matrix over `c("(Intercept)"?, vars, y)`. Any (sub-)regression
-can then be solved by indexing, e.g. `S[x, x]` and `S[x, y]`.
+Reads the \verb{sum_w*} columns produced by \code{build_weighted_moment_terms()} into
+one symmetric matrix over \verb{c("(Intercept)"?, vars, y)}. Any (sub-)regression
+can then be solved by indexing, e.g. \code{S[x, x]} and \code{S[x, y]}.
 }
 \keyword{internal}

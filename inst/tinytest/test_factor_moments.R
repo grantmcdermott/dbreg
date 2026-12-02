@@ -125,4 +125,15 @@ dk$y = rnorm(nrow(dk))
 expect_equal(dbreg(y ~ g1 + g2, data = dk, compress_ratio = 1, compress_nmax = 1000)[["strategy"]], "compress", info = "compress_nmax met exactly")
 expect_equal(dbreg(y ~ g1 + g2, data = dk, compress_ratio = 1, compress_nmax = 999)[["strategy"]], "moments", info = "compress_nmax exceeded by one cell")
 
+# Clustered by cells with variables far from zero (centered, #97): the slopes'
+# standard errors don't depend on the shifts. (x2, not x1: an interaction
+# with a variable far from zero, e.g. (1e6 + x1):g, is near-collinear with g's
+# dummies and dropped, as the centering shifts plain numeric columns only)
+do = transform(d, y = y + 1e8, x2 = x2 + 1e6)
+for (wt in list(NULL, "w")) {
+  a = dbreg(y ~ x1 * g + x2, data = do, strategy = "moments", vcov = ~cl, weights = wt)
+  b = dbreg(y ~ x1 * g + x2, data = d, strategy = "moments", vcov = ~cl, weights = wt)
+  expect_equal(sqrt(diag(vcov(a)))[-1], sqrt(diag(vcov(b)))[-1], tolerance = 1e-7, info = paste("cluster, far from zero", !is.null(wt)))
+}
+
 options(op)
