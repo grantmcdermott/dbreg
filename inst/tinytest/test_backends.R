@@ -47,6 +47,22 @@ expect_equal(lit("spark", strings),
 expect_equal(lit("mysql", strings), c("'a'", "_utf8mb4 X'625C63'", "'d''e'", "_utf8mb4 X'5C'", "''"), info = "MySQL")
 expect_equal(lit("spark", "it's a\\b"), "CONCAT('it', CHAR(39), 's a', CHAR(92), 'b')")
 expect_equal(lit(fake("spark_connection"), "d'e"), "CONCAT('d', CHAR(39), 'e')", info = "from a connection")
+# SQL Server reads a plain literal in the database's code page, so non-ASCII
+# strings take the N prefix (ASCII ones don't, so VARCHAR columns aren't
+# converted on every row)
+expect_equal(lit("sqlserver", c("a", "Zo\u00eb", "d'e", "\u6771\u4eac")),
+             c("'a'", "N'Zo\u00eb'", "'d''e'", "N'\u6771\u4eac'"), info = "SQL Server")
+expect_equal(lit("duckdb", "Zo\u00eb"), "'Zo\u00eb'", info = "N prefix on SQL Server only")
+# Against a VARCHAR column, N'...' would bring in Unicode equality: converted
+# to VARCHAR in the column's collation instead
+vc = list(unicode = FALSE, collation = "SQL_Latin1_General_CP1_CI_AS")
+expect_equal(dbreg:::dialect_string_literal("sqlserver", c("a", "Zo\u00eb"), column = vc),
+             c("'a'", "CAST(N'Zo\u00eb' COLLATE SQL_Latin1_General_CP1_CI_AS AS VARCHAR(MAX))"),
+             info = "SQL Server, VARCHAR column")
+expect_equal(dbreg:::dialect_string_literal("sqlserver", "Zo\u00eb", column = list(unicode = TRUE, collation = "x")),
+             "N'Zo\u00eb'", info = "SQL Server, NVARCHAR column")
+expect_equal(dbreg:::dialect_string_literal("sqlserver", "Zo\u00eb", column = list(unicode = FALSE, collation = "x; DROP")),
+             "N'Zo\u00eb'", info = "SQL Server, collation names are checked")
 
 # odbc-style connections are still recognised by dbms.name
 setClass("FakeOdbcConnection", representation(dbms = "character"))
@@ -202,6 +218,11 @@ dat$big = as.integer(3e8 + round(1e5 * dat$y))
 # Factor levels with a backslash and a quote, which string literals treat
 # differently across backends
 dat$lvl = sample(c("a", "b\\c", "d'e"), n, TRUE)
+# Non-ASCII factor levels, which on SQL Server can fall outside the database's
+# code page. All lower case, so every backend sorts them as R does; and no
+# "zoe" next to "zoe" with an accent, which accent-insensitive collations
+# (the default on MySQL and MariaDB) read as one level.
+dat$ulvl = sample(c("a", "zo\u00eb", "\u6771\u4eac"), n, TRUE)
 # Group means of the regressors by fe1: the Mundlak reference (R side only)
 mundlak_dat = transform(dat, m_d1 = ave(d1, fe1), m_x1 = ave(x1, fe1))
 
@@ -285,6 +306,12 @@ cases = list(
   list(label = "i() levels with a backslash and a quote",
        db = function(conn) dbreg(y ~ i(lvl, x1), conn = conn, table = "dat", strategy = "moments"),
        ref = fx(y ~ i(lvl, x1), vcov = "iid")),
+  list(label = "non-ASCII factor levels",
+       db = function(conn) dbreg(y ~ x1 + ulvl, conn = conn, table = "dat", strategy = "moments"),
+       ref = fx(y ~ x1 + ulvl, vcov = "iid")),
+  list(label = "non-ASCII i() levels",
+       db = function(conn) dbreg(y ~ i(ulvl, x1), conn = conn, table = "dat", strategy = "moments"),
+       ref = fx(y ~ i(ulvl, x1), vcov = "iid")),
   list(label = "iv moments",
        db = function(conn) dbivreg(y ~ x1 | d ~ z, conn = conn, table = "dat", strategy = "moments", vcov = "hc1"),
        ref = fx(y ~ x1 | d ~ z, vcov = "hc1")),
@@ -441,8 +468,53 @@ for (backend in backends_requested()) {
 
   # The fixture's strings, which are literals where dbWriteTable() fails:
   # stored as sent?
-  expect_equal(sort(DBI::dbGetQuery(conn, "SELECT DISTINCT lvl FROM dat")[[1]]), sort(unique(dat$lvl)),
-               info = paste0("[", backend, "] fixture strings"))
+  for (v in c("lvl", "ulvl")) {
+    expect_equal(sort(DBI::dbGetQuery(conn, paste("SELECT DISTINCT", v, "FROM dat"))[[1]]), sort(unique(dat[[v]])),
+                 info = paste0("[", backend, "] fixture strings (", v, ")"))
+  }
+
+  # SQL Server VARCHAR columns. Under a legacy SQL collation, Unicode rules
+  # equate "strasse" with the same word spelled with a sharp s and the
+  # column's own rules don't; and a column whose collation differs from the
+  # database's stores characters outside the database's code page. Also on a
+  # temporary table, whose metadata is read the same way.
+  if (backend == "sqlserver") {
+    vdat = data.frame(
+      y = dat$y, x1 = dat$x1,
+      vlvl = sample(c("a", "strasse", "stra\u00dfe"), n, TRUE),
+      jlvl = sample(c("a", "b", "\u6771\u4eac"), n, TRUE)
+    )
+    # odbc sends strings in the database's code page, so they go through an
+    # NVARCHAR table and the server converts them to each column's own
+    for (tbl in c("dat_varchar", "dat_varchar_src")) try(DBI::dbRemoveTable(conn, tbl), silent = TRUE)
+    DBI::dbWriteTable(conn, "dat_varchar_src", vdat, field.types = c(vlvl = "NVARCHAR(20)", jlvl = "NVARCHAR(20)"))
+    DBI::dbExecute(conn, paste(
+      "CREATE TABLE dat_varchar (y FLOAT, x1 FLOAT,",
+      "vlvl VARCHAR(20) COLLATE SQL_Latin1_General_CP1_CI_AS, jlvl VARCHAR(20) COLLATE Japanese_CI_AS)"
+    ))
+    DBI::dbExecute(conn, "INSERT INTO dat_varchar SELECT y, x1, vlvl, jlvl FROM dat_varchar_src")
+    DBI::dbRemoveTable(conn, "dat_varchar_src")
+    for (v in c("vlvl", "jlvl")) {
+      expect_equal(sort(DBI::dbGetQuery(conn, paste("SELECT DISTINCT", v, "FROM dat_varchar"))[[1]]), sort(unique(vdat[[v]])),
+                   info = sprintf("[sqlserver] VARCHAR fixture strings (%s)", v))
+    }
+    DBI::dbExecute(conn, "SELECT * INTO #dat_varchar FROM dat_varchar")
+    for (tbl in c("dat_varchar", "#dat_varchar")) {
+      for (v in c("vlvl", "jlvl")) {
+        info = sprintf("[sqlserver] VARCHAR levels (%s, %s)", v, tbl)
+        fml = stats::as.formula(paste("y ~ x1 +", v))
+        fit = tryCatch(dbreg(fml, conn = conn, table = tbl, strategy = "moments"), error = function(e) e)
+        ref = suppressMessages(feols(fml, vdat, vcov = "iid"))
+        if (inherits(fit, "error")) {
+          expect_true(FALSE, info = paste0(info, ": ", conditionMessage(fit)))
+        } else {
+          expect_equal(unname(coef(fit)[names(coef(ref))]), unname(coef(ref)), tolerance = tol, info = paste(info, "(coef)"))
+        }
+      }
+    }
+    DBI::dbExecute(conn, "DROP TABLE #dat_varchar")
+    DBI::dbRemoveTable(conn, "dat_varchar")
+  }
 
   # dialect_sample(): syntax and row count on every backend
   info = paste0("[", backend, "] dialect_sample")

@@ -156,6 +156,8 @@ get_column_info = function(conn, table, vars, level_vars = character()) {
   backend = detect_backend(conn)
   schema_query = dialect_limit(backend, glue("SELECT {paste(vars, collapse = ', ')} {from_sql}"), 0)
   schema = dbGetQuery(conn, schema_query)
+  # SQL Server: type and collation of the string columns (NULL if unknown)
+  string_columns = dialect_string_columns(conn, glue("SELECT {paste(vars, collapse = ', ')} {from_sql}"), vars)
   
   types = list()
   levels = list()
@@ -174,7 +176,7 @@ get_column_info = function(conn, table, vars, level_vars = character()) {
     }
   }
   
-  list(types = types, levels = levels, classes = classes, backend = backend)
+  list(types = types, levels = levels, classes = classes, backend = backend, string_columns = string_columns)
 }
 
 #' Expand a single term into SQL expressions
@@ -226,7 +228,7 @@ expand_variable = function(var, col_info, expand, in_interaction, drop_ref = TRU
     lvls = lvls[-1]
   }
   list(
-    sql = paste0("CASE WHEN ", var, " = ", dialect_string_literal(col_info[["backend"]], lvls), " THEN 1.0 ELSE 0.0 END"),
+    sql = paste0("CASE WHEN ", var, " = ", dialect_string_literal(col_info[["backend"]], lvls, column = col_info[["string_columns"]][[var]]), " THEN 1.0 ELSE 0.0 END"),
     name = paste0(var, lvls),
     alias = la[["alias"]][match(lvls, la[["level"]])]
   )
@@ -346,7 +348,7 @@ expand_i_term = function(spec, col_info, k, keep_all_levels = FALSE) {
   } else if (is.numeric(lvls)) {
     lvl_chr
   } else {
-    dialect_string_literal(col_info[["backend"]], lvl_chr)
+    dialect_string_literal(col_info[["backend"]], lvl_chr, column = col_info[["string_columns"]][[f]])
   }
   cond = paste0(f, " = ", literal)
   if (is.null(var)) {
