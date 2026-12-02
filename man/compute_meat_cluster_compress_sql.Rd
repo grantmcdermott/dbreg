@@ -11,7 +11,8 @@ compute_meat_cluster_compress_sql(
   cell,
   Z,
   yhat,
-  y_cell = vector("list", length(yhat))
+  y_cell = vector("list", length(yhat)),
+  y_shift = 0
 )
 }
 \arguments{
@@ -29,6 +30,9 @@ OLS; the instruments for IV and its first stages).}
 model outcome (residuals are formed row by row), or a cell column (e.g. a
 first-stage outcome in compressed IV), whose residuals are constant
 within cells.}
+
+\item{y_shift}{Shift of the model outcome that its \code{yhat} fits (see
+\code{\link[=center_compressed_y]{center_compressed_y()}}).}
 }
 \value{
 List of meat matrices, one per fit.

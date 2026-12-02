@@ -67,6 +67,19 @@
 #' - `dbreg.fe_max_residual`: Largest relative residual accepted before
 #'   falling back to alternating projections. Default `1e-6`.
 #'
+#' @section Centering:
+#' Sums of squares cancel when a variable's variation is small next to its
+#' level (e.g. an outcome of `1e8` plus noise), which loses the residual sum
+#' of squares and makes regressors look collinear with the constant. In
+#' models with an intercept, [dbreg()] and [dbivreg()] shift such variables by
+#' their means and sum the moments in a second pass over the data. Estimates
+#' are reported for the original variables.
+#'
+#' - `dbreg.center_tol`: A variable is centered when its sum of squares about
+#'   its mean is less than this fraction of its sum of squares about zero.
+#'   Default `1e-6`, i.e. a mean more than 1000 standard deviations from
+#'   zero. `0` turns centering off.
+#'
 #' @section Alternating projections:
 #' Alternating projections (AP) recover exact fixed effects when the
 #' `"demean"` strategy can't demean analytically and the direct solver is not

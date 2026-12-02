@@ -4,7 +4,10 @@
 \alias{query_cluster_cells}
 \title{Cluster-by-cell sufficient statistics for compressed cluster meats}
 \usage{
-query_cluster_cells(inputs, from_statement, group_cols)
+query_cluster_cells(inputs, from_statement, group_cols, y_shift = 0)
+}
+\arguments{
+\item{y_shift}{Shift of the outcome (see \code{\link[=center_compressed_y]{center_compressed_y()}}).}
 }
 \description{
 Returns one row per (cluster, cell) with the summed weights \code{dbreg_sum_w_gc} (the
