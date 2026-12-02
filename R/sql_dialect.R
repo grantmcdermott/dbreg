@@ -227,15 +227,39 @@ dialect_cast_string = function(backend, x) {
 #' characters are written without them: on Spark as the concatenation of the
 #' other pieces and of `CHAR()` codes, on MySQL as a hexadecimal literal
 #' (which, unlike `CHAR()`, compares under the column's collation there).
+#'
+#' SQL Server reads a plain literal in the database's code page, so a
+#' character outside it became `?` or a near match (an accented letter as its
+#' base letter) and the comparison missed the row, or matched another level.
+#' Non-ASCII strings there are written for the column they are compared with
+#' (`column`): with the `N` prefix for a Unicode column (`NVARCHAR`, `NCHAR`),
+#' or when the column is unknown. For a `VARCHAR` column, `N'...'` would bring
+#' in Unicode rules, which under legacy `SQL_*` collations equate strings the
+#' column's own rules (and so `SELECT DISTINCT`) keep apart, such as `strasse`
+#' and the same word with a sharp s: there the `N` literal is converted to
+#' `VARCHAR` in the column's collation, whose code page (unlike the database's)
+#' holds every character the column can store.
 #' @inheritParams dialect_cast_double
 #' @param x Character vector (or values to convert to one).
+#' @param column The column `x` is compared with, as described by
+#'   [dialect_string_columns()]: a list with `unicode` (logical) and
+#'   `collation` (character), or `NULL` if unknown. Only SQL Server reads it.
 #' @return SQL expressions, one per element of `x`.
 #' @keywords internal
-dialect_string_literal = function(backend, x) {
+dialect_string_literal = function(backend, x, column = NULL) {
   backend = dialect_backend(backend)
   x = as.character(x)
   quoted = function(s) paste0("'", gsub("'", "''", s, fixed = TRUE), "'")
   out = quoted(x)
+  if (backend == "sqlserver") {
+    wide = grepl("[^\\x01-\\x7f]", enc2utf8(x), perl = TRUE)
+    out[wide] = paste0("N", out[wide])
+    collation = column[["collation"]]
+    if (isFALSE(column[["unicode"]]) && isTRUE(grepl("^[A-Za-z0-9_]+$", collation))) {
+      out[wide] = sprintf("CAST(%s COLLATE %s AS VARCHAR(8000))", out[wide], collation)
+    }
+    return(out)
+  }
   special = switch(backend, spark = "[\\\\']", mysql = "\\\\", NULL)
   if (is.null(special)) {
     return(out)
@@ -254,6 +278,43 @@ dialect_string_literal = function(backend, x) {
     if (length(parts) == 1L) parts else sprintf("CONCAT(%s)", paste(parts, collapse = ", "))
   }, character(1), USE.NAMES = FALSE)
   out
+}
+
+#' String columns of a query
+#'
+#' On SQL Server, the type and collation of each column of `query`, from
+#' `sp_describe_first_result_set`, which reads the query's metadata without
+#' running it. Used to write the literals a column is compared with
+#' ([dialect_string_literal()]).
+#' @param conn A DBI connection.
+#' @param query A `SELECT` statement.
+#' @param vars The names of its columns, in order: the metadata is matched to
+#'   them by position (two names can differ only in case, on a case-sensitive
+#'   database).
+#' @return A list named by `vars`, each a list with `unicode` (whether the
+#'   column is `NVARCHAR`, `NCHAR` or `NTEXT`) and `collation` (`NA` for a
+#'   column that isn't a string); `NULL` on other backends or when the
+#'   metadata can't be read.
+#' @keywords internal
+dialect_string_columns = function(conn, query, vars) {
+  if (detect_backend(conn) != "sqlserver") {
+    return(NULL)
+  }
+  desc = tryCatch(
+    DBI::dbGetQuery(conn, paste0("EXEC sp_describe_first_result_set @tsql = N'", gsub("'", "''", query, fixed = TRUE), "'")),
+    error = function(e) NULL
+  )
+  if (is.null(desc) || nrow(desc) != length(vars) || !all(c("system_type_name", "collation_name") %in% names(desc))) {
+    return(NULL)
+  }
+  if ("column_ordinal" %in% names(desc)) {
+    desc = desc[order(desc[["column_ordinal"]]), , drop = FALSE]
+  }
+  out = lapply(seq_along(vars), function(i) list(
+    unicode = grepl("^n(var)?char|^ntext", tolower(desc[["system_type_name"]][i])),
+    collation = as.character(desc[["collation_name"]][i])
+  ))
+  stats::setNames(out, vars)
 }
 
 #' NaN test

@@ -11,6 +11,15 @@ Bug fixes
   differently inside a string literal, so the level's dummy matched no row: it
   was dropped without a message and its rows were counted in the reference
   level, which changed the other estimates.
+- On SQL Server, factor and `i()` levels with non-ASCII characters are now
+  matched. They were written as plain literals, which SQL Server reads in the
+  database's code page: a character outside it (any CJK text in a Latin1
+  database, say) became `?`, and some became a near match (an accented letter
+  as its base letter). The level's dummy then matched no row, or the rows of
+  another level. Levels are now written for the column they are compared
+  with: `N'...'` for `NVARCHAR` columns, and converted in the column's own
+  collation for `VARCHAR` ones, whose comparison rules stay those of
+  `SELECT DISTINCT`. (#107)
 - `NaN` now counts as missing in `dbreg()`, `dbivreg()` and `dbbinsreg()` on
   DuckDB, Spark and Postgres, like `NA` and as in R. A floating-point `NaN` is a value
   there rather than a `NULL`, so it passed the missing-value filter and the
