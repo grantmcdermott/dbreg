@@ -357,17 +357,27 @@ factor_moments_sql = function(plan, inputs, weights_expr = sql_weight_expr(input
   u = unique(plan[["num_sql"]])
   ab = which(upper.tri(diag(length(u)), diag = TRUE), arr.ind = TRUE)
   sums = sprintf("dbreg_m%d_%d", ab[, 1], ab[, 2])
-  g = paste(plan[["group_vars"]], collapse = ", ")
   paste0(
-    "WITH base AS (\n  SELECT ", paste(c(plan[["group_vars"]], plan[["num_vars"]]), collapse = ", "), ", ",
-    if (is.null(weights_expr)) "1.0" else weights_expr, " AS dbreg_w ", inputs[["from_statement"]], "\n),\n",
-    "cells AS (\n  SELECT ", g, ", ", dialect_count(inputs[["conn"]], alias = "dbreg_n"), ",\n    ",
-    paste(sprintf("SUM(dbreg_w * %s * %s) AS %s", u[ab[, 1]], u[ab[, 2]], sums), collapse = ",\n    "),
-    "\n  FROM base\n  GROUP BY ", g, "\n),\n",
-    # The value of a column in a cell: its expression with the numeric variables set to 1
-    "design AS (\n  SELECT cells.*, ", paste(sprintf("1.0 AS %s", plan[["num_vars"]]), collapse = ", "), " FROM cells\n)\n",
+    factor_cells_cte(plan, inputs, weights_expr, sprintf("SUM(dbreg_w * %s * %s) AS %s", u[ab[, 1]], u[ab[, 2]], sums)),
     "SELECT ", paste(sprintf("%s AS dbreg_c%d", plan[["exprs"]], seq_along(plan[["exprs"]])), collapse = ", "),
     ", dbreg_n, ", paste(sums, collapse = ", "), "\nFROM design"
+  )
+}
+
+# The CTEs shared by the factor-cell queries: `base` (the cell variables, the
+# numeric variables and the weight `dbreg_w` of each row), `cells` (one row per
+# combination of `by` and the cell variables, with the count and `sums`) and
+# `design` (the cells, with the numeric variables set to 1, so that a
+# column's expression gives its value in the cell)
+factor_cells_cte = function(plan, inputs, weights_expr, sums, by = NULL) {
+  g = paste(unique(c(by, plan[["group_vars"]])), collapse = ", ")
+  paste0(
+    "WITH base AS (\n  SELECT ", paste(unique(c(by, plan[["group_vars"]], plan[["num_vars"]])), collapse = ", "), ", ",
+    if (is.null(weights_expr)) "1.0" else weights_expr, " AS dbreg_w ", inputs[["from_statement"]], "\n),\n",
+    "cells AS (\n  SELECT ", g, ", ", dialect_count(inputs[["conn"]], alias = "dbreg_n"), ",\n    ",
+    paste(sums, collapse = ",\n    "),
+    "\n  FROM base\n  GROUP BY ", g, "\n),\n",
+    "design AS (\n  SELECT cells.*, ", paste(sprintf("1.0 AS %s", plan[["num_vars"]]), collapse = ", "), " FROM cells\n)\n"
   )
 }
 
@@ -400,6 +410,44 @@ factor_cross_moments = function(plan, cells) {
 #' @rdname factor_moments_plan
 #' @param fit Result of [fit_ols()].
 factor_meat_hc1 = function(plan, fit, inputs) {
+  x = fit[["x"]]
+  we = factor_weighted_resid(plan, fit, inputs)
+  cells = db_query(inputs[["conn"]], factor_moments_sql(plan, inputs, paste(we, we, sep = " * ")))
+  factor_cross_moments(plan, cells)[x, x, drop = FALSE]
+}
+
+#' @rdname factor_moments_plan
+#' @details `factor_meat_cluster()` returns the cluster meat of a fit: the sums
+#'   of `w e` times each distinct numeric part, by cluster and cell, then each
+#'   cluster's scores (a column's value in the cell times its numeric part's
+#'   sum), summed over the cluster's cells in SQL. Only one row per cluster is
+#'   read, as in the row-wise score pass, but the rows are summed over a few
+#'   numeric parts rather than over every column. `NULL` (use the row-wise
+#'   pass) when the cluster variable is also a numeric variable of the design.
+factor_meat_cluster = function(plan, fit, inputs) {
+  env2env(inputs, environment(), c("conn", "cluster_var"))
+  if (cluster_var %in% plan[["num_vars"]]) {
+    return(NULL)
+  }
+  x = fit[["x"]]
+  u = unique(plan[["num_sql"]])
+  key = match(plan[["num_sql"]], u)
+  names(key) = plan[["cols"]]
+  sums = sprintf("SUM(dbreg_w * %s) AS dbreg_t%d", u, seq_along(u))
+  scores = sprintf("SUM((%s) * dbreg_t%d) AS dbreg_s%d", plan[["exprs"]][x], key[x], seq_along(x))
+  sql = paste0(
+    factor_cells_cte(plan, inputs, factor_weighted_resid(plan, fit, inputs), sums, by = cluster_var),
+    "SELECT ", paste(scores, collapse = ", "), "\nFROM design\nGROUP BY ", cluster_var
+  )
+  res = db_query(conn, sql)
+  meat = crossprod(as.matrix(res[sprintf("dbreg_s%d", seq_along(x))]))
+  dimnames(meat) = list(x, x)
+  attr(meat, "n_clusters") = nrow(res)
+  meat
+}
+
+# SQL of w e, the weighted residual of each row
+factor_weighted_resid = function(plan, fit, inputs) {
   env2env(inputs, environment(), c("conn", "yvar", "weights"))
   x = fit[["x"]]
   b = fit[["coef"]][, 1]
@@ -407,9 +455,7 @@ factor_meat_hc1 = function(plan, fit, inputs) {
   # (columns shifted by center_plan(), which the fit is on)
   exprs = if (is.null(plan[["shifted"]])) plan[["exprs"]] else plan[["shifted"]]
   xb = sql_linear_predictor(unname(exprs[slopes]), b[slopes], if ("(Intercept)" %in% x) b[["(Intercept)"]])
-  we = paste(c(sql_weight_expr(weights), dialect_cast_double(conn, sprintf("(%s - %s)", exprs[[yvar]], xb))), collapse = " * ")
-  cells = db_query(conn, factor_moments_sql(plan, inputs, paste(we, we, sep = " * ")))
-  factor_cross_moments(plan, cells)[x, x, drop = FALSE]
+  paste(c(sql_weight_expr(weights), dialect_cast_double(conn, sprintf("(%s - %s)", exprs[[yvar]], xb))), collapse = " * ")
 }
 
 #' @rdname factor_moments_plan

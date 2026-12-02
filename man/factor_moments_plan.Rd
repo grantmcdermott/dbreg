@@ -5,6 +5,7 @@
 \alias{factor_moments_sql}
 \alias{factor_cross_moments}
 \alias{factor_meat_hc1}
+\alias{factor_meat_cluster}
 \alias{center_plan}
 \title{Cross-moments by factor cells}
 \usage{
@@ -19,6 +20,8 @@ factor_moments_sql(
 factor_cross_moments(plan, cells)
 
 factor_meat_hc1(plan, fit, inputs)
+
+factor_meat_cluster(plan, fit, inputs)
 
 center_plan(plan, cells, center, conn)
 }
@@ -58,5 +61,14 @@ stays a cell value times a numeric part once shifted.
 intercept, the regressors and the outcome), \code{factor_moments_sql()} writes
 the query (one row per cell), \code{factor_cross_moments()} assembles the matrix
 from its result, and \code{factor_meat_hc1()} returns the HC1 meat of a fit.
+}
+\details{
+\code{factor_meat_cluster()} returns the cluster meat of a fit: the sums
+of \verb{w e} times each distinct numeric part, by cluster and cell, then each
+cluster's scores (a column's value in the cell times its numeric part's
+sum), summed over the cluster's cells in SQL. Only one row per cluster is
+read, as in the row-wise score pass, but the rows are summed over a few
+numeric parts rather than over every column. \code{NULL} (use the row-wise
+pass) when the cluster variable is also a numeric variable of the design.
 }
 \keyword{internal}
