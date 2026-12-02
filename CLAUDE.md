@@ -198,6 +198,8 @@ make backends-up / make backends-down                   # Start/stop the databas
 
 - **AP convergence floor**: On large datasets, AP stalls around ~1e-8 due to temp-table float rounding. Use `options(dbreg.ap_tol = 1e-7)` or recommend `strategy = "mundlak"`.
 - **Double-precision casts**: `FLOAT` is 4-byte on DuckDB, MySQL, Spark and Athena (`REAL`), which caps accuracy at ~1e-8. Cast via `dialect_cast_double()`, never `CAST(... AS FLOAT)`. Also cast integer columns before `AVG()` or division: integer division truncates on Postgres, SQL Server and SQLite.
+- **String literals**: never paste a data value between quotes. Spark and MySQL read backslash escapes inside a literal and Spark reads `''` as two literals, so a factor level with those characters matched no row. Use `dialect_string_literal()`.
+- **NaN is not NULL**: on DuckDB, Spark and Postgres a floating-point NaN passes `IS NOT NULL` and `> 0` and poisons every sum. `filter_estimation_sample()` drops it via `sql_not_nan()`; a new complete-case filter must do the same.
 - **fixest singleton removal**: When comparing dbreg results to fixest, use `fixef.rm = "none"` in `feols()` — otherwise fixest drops FE singletons and nobs won't match.
 - **Column names with dots**: DuckDB can struggle with column names like `Solar.R` in certain SQL contexts (WHERE clauses). Prefer clean column names in test data.
 - **`is_balanced` detection**: Balance check must verify both equal cell counts AND no missing cells (n_observed == n_fe1 × n_fe2).

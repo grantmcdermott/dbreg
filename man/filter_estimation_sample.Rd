@@ -8,11 +8,13 @@ filter_estimation_sample(
   from_statement,
   vars,
   weights = NULL,
-  drop_missings = TRUE
+  drop_missings = TRUE,
+  conn = NULL
 )
 }
 \description{
 Appends a WHERE clause dropping rows with missing \code{vars} (if
-\code{drop_missings}) and non-positive weights.
+\code{drop_missings}) and non-positive weights. NaN counts as missing, as in R:
+see \code{\link[=sql_not_nan]{sql_not_nan()}}.
 }
 \keyword{internal}
