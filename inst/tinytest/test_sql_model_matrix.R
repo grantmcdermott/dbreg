@@ -70,6 +70,25 @@ duckdb_register(con, "test_clash", data.frame(gb_c = 1:4, g = c("a", "b c", "a",
 mm_clash = sql_model_matrix(~ gb_c + g, con, "test_clash")
 expect_false(anyDuplicated(mm_clash$aliases) > 0, info = "factor aliases avoid variable names")
 
+## Level order follows R, not the database ----
+# DuckDB sorts strings byte-wise ("B" before "a"); the reference level must be
+# R's (factor()'s, as in fixest and lm()), or the intercept and every factor
+# coefficient differ. A factor keeps its own level order.
+
+if (requireNamespace("fixest", quietly = TRUE)) {
+  set.seed(1)
+  lv = c("a", "B", "b2", "Zoe")
+  dl = data.frame(f = sample(lv, 600, TRUE), x1 = rnorm(600))
+  dl$g = factor(sample(c("low", "mid", "high"), 600, TRUE), levels = c("low", "mid", "high"))
+  dl$y = dl$x1 + match(dl$f, lv) + as.integer(dl$g) + rnorm(600)
+  ref = fixest::feols(y ~ x1 + f + g, dl)
+  for (s in c("moments", "compress")) {
+    fit = dbreg(y ~ x1 + f + g, data = dl, strategy = s)
+    expect_equal(names(coef(fit)), names(coef(ref)), info = paste("level order:", s))
+    expect_equal(unname(coef(fit)), unname(coef(ref)), tolerance = 1e-8, info = paste("level order:", s))
+  }
+}
+
 ## Cleanup ----
 
 dbDisconnect(con)

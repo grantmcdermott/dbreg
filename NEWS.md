@@ -6,6 +6,13 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 Bug fixes
 
+- Factor and `i()` levels are now ordered as by `factor()` in R, so the
+  reference level matches `fixest` and `lm()`. They were ordered by the
+  database, whose sort order can differ: DuckDB sorts byte-wise, so with
+  levels `a` and `B`, `B` was taken as the reference, and the intercept and
+  factor coefficients of the `"moments"`, `"demean"` and `"mundlak"`
+  strategies differed from `fixest` (and from `"compress"`). Slopes were
+  unaffected.
 - Factor and `i()` levels that contain a backslash (MySQL, MariaDB, Spark) or
   a single quote (Spark) are now matched. These backends read such characters
   differently inside a string literal, so the level's dummy matched no row: it
