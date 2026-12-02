@@ -457,13 +457,16 @@ execute_compress_strategy = function(inputs) {
   group_cols = if (!is.null(fe_sql)) c(xvar_names, fe) else xvar_names
   group_cols_sql = paste(group_cols, collapse = ", ")
   # Outcome cast to double: SUM() of an integer column is an integer, and
-  # sum_wy / sum_w below would truncate on Postgres, SQL Server and SQLite
+  # dbreg_sum_wy / dbreg_sum_w below would truncate on Postgres, SQL Server
+  # and SQLite. Internal columns carry the dbreg_ prefix so they can't collide
+  # with the grouping (user) columns
   moment_terms = build_weighted_moment_terms(
     y_sql = dialect_cast_double(conn, yvar),
     weights_expr = weights_expr,
-    prefix_terms = dialect_count(conn, alias = "n"),
+    prefix_terms = dialect_count(conn, alias = "dbreg_n"),
     include_w_sq = TRUE,
-    count = dialect_count(conn)
+    count = dialect_count(conn),
+    prefix = "dbreg_"
   )
   
   query_string = paste0(
@@ -475,7 +478,7 @@ execute_compress_strategy = function(inputs) {
     from_statement,
     "\n    GROUP BY ",
     group_cols_sql,
-    "\n    )\n    SELECT\n    *,\n    sum_wy / sum_w AS mean_y,\n    sqrt(sum_w) AS wts,\n",
+    "\n    )\n    SELECT\n    *,\n    dbreg_sum_wy / dbreg_sum_w AS dbreg_mean_y,\n    sqrt(dbreg_sum_w) AS dbreg_wts,\n",
     # Cell ids, reproducible in later queries (see compute_meat_cluster_compress_sql())
     "    ROW_NUMBER() OVER (ORDER BY ", group_cols_sql, ") AS dbreg_cell\n    FROM cte"
   )
@@ -487,7 +490,7 @@ execute_compress_strategy = function(inputs) {
     message(if (!is.null(weights)) "[dbreg] Executing weighted compress strategy SQL\n" else "[dbreg] Executing compress strategy SQL\n")
   }
   compressed_dat = db_query(conn, query_string, keys = group_cols)
-  nobs_orig = sum(compressed_dat[["n"]])
+  nobs_orig = sum(compressed_dat[["dbreg_n"]])
   nobs_comp = nrow(compressed_dat)
   compression_ratio = nobs_comp / max(nobs_orig, 1)
 
@@ -521,8 +524,8 @@ execute_compress_strategy = function(inputs) {
   if (ncol(X) == 0) {
     stop("Design matrix has zero columns.")
   }
-  Y = compressed_dat[, "mean_y"]
-  wts = compressed_dat[["wts"]]
+  Y = compressed_dat[["dbreg_mean_y"]]
+  wts = compressed_dat[["dbreg_wts"]]
   Xw = X * wts
   Yw = Y * wts
   XtX = crossprod(Xw)
@@ -547,26 +550,26 @@ execute_compress_strategy = function(inputs) {
   rownames(betahat) = colnames(X)
   yhat = as.numeric(X %*% betahat)
 
-  sum_w = compressed_dat[["sum_w"]]
-  sum_wy = compressed_dat[["sum_wy"]]
-  sum_wy_sq = compressed_dat[["sum_wy_sq"]]
+  sum_w = compressed_dat[["dbreg_sum_w"]]
+  sum_wy = compressed_dat[["dbreg_sum_wy"]]
+  sum_wy_sq = compressed_dat[["dbreg_sum_wy_sq"]]
   rss_g = sum_wy_sq - 2 * yhat * sum_wy + sum_w * (yhat^2)
   rss_total = sum(rss_g)
   df_res = max(nobs_orig - ncol(X), 1)
 
   # Calculate TSS for R2
-  sum_wy_total = sum(compressed_dat[["sum_wy"]])
-  sum_wy_sq_total = sum(compressed_dat[["sum_wy_sq"]])
-  sum_w_total = sum(compressed_dat[["sum_w"]])
+  sum_wy_total = sum(compressed_dat[["dbreg_sum_wy"]])
+  sum_wy_sq_total = sum(compressed_dat[["dbreg_sum_wy_sq"]])
+  sum_w_total = sum(compressed_dat[["dbreg_sum_w"]])
   tss = sum_wy_sq_total - (sum_wy_total^2 / sum_w_total)
   
   # For clustered SEs, need to query cluster-by-cell stats
   meat = NULL
   n_params_cluster = ncol(X)  # K for CR1 correction
   if (vcov_type_req == "hc1" && !is.null(weights)) {
-    sum_w2 = compressed_dat[["sum_w2"]]
-    sum_w2y = compressed_dat[["sum_w2y"]]
-    sum_w2y_sq = compressed_dat[["sum_w2y_sq"]]
+    sum_w2 = compressed_dat[["dbreg_sum_w2"]]
+    sum_w2y = compressed_dat[["dbreg_sum_w2y"]]
+    sum_w2y_sq = compressed_dat[["dbreg_sum_w2y_sq"]]
     rss_g_w2 = sum_w2y_sq - 2 * yhat * sum_w2y + sum_w2 * (yhat^2)
     meat = crossprod(X, Diagonal(x = as.numeric(rss_g_w2)) %*% X)
   }

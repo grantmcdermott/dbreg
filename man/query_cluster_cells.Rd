@@ -7,7 +7,7 @@
 query_cluster_cells(inputs, from_statement, group_cols)
 }
 \description{
-Returns one row per (cluster, cell) with the summed weights \code{sum_w_gc} (the
-count if unweighted) and the weighted outcome sum \code{sum_wy_gc}.
+Returns one row per (cluster, cell) with the summed weights \code{dbreg_sum_w_gc} (the
+count if unweighted) and the weighted outcome sum \code{dbreg_sum_wy_gc}.
 }
 \keyword{internal}

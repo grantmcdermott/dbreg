@@ -16,6 +16,13 @@ Bug fixes
   there rather than a `NULL`, so it passed the missing-value filter and the
   fit stopped with "missing value where TRUE/FALSE needed". This includes
   `NaN` in a data frame passed as `data`.
+- `strategy = "compress"` (in `dbreg()` and `dbivreg()`) no longer gives
+  wrong estimates or standard errors when a regressor is named like one of
+  its internal columns (`n`, `sum_w`, `sum_wy`, `sum_wy_sq`, `mean_y`, `wts`,
+  ...). R read the regressor in place of the internal column, without any
+  error or warning. The internal columns now start with `dbreg_`, which user
+  columns can't, so the compressed data returned by `data_only = TRUE` has
+  columns `dbreg_n`, `dbreg_sum_w`, `dbreg_sum_wy`, etc. (#98)
 - On connections that return 64-bit integers (such as RPostgres and SQL Server
   via ODBC), `dbreg()` and `dbivreg()` now handle observation and cluster
   counts correctly when calculating standard errors, p-values, and confidence

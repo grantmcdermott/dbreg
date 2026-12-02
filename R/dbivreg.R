@@ -46,7 +46,8 @@
 #' @param sql_only Logical indicating whether to return only the underlying SQL
 #'   query.
 #' @param data_only Logical indicating whether to return only the aggregated
-#'   sufficient statistics.
+#'   sufficient statistics. With `strategy = "compress"`, these are the columns
+#'   starting with `dbreg_` (`dbreg_n`, `dbreg_sum_w`, `dbreg_sum_wy`, ...).
 #' @param drop_missings Logical indicating whether incomplete cases should be
 #'   dropped.
 #' @param verbose Logical indicating whether progress messages are printed.
@@ -451,9 +452,11 @@ execute_iv_compress_strategy = function(inputs) {
   moment_terms = build_weighted_moment_terms(
     y_sql = dialect_cast_double(conn, yvar),
     weights_expr = frame[["weights_expr"]],
-    prefix_terms = dialect_count(conn, alias = "n"),
+    prefix_terms = dialect_count(conn, alias = "dbreg_n"),
     include_w_sq = TRUE,
-    count = dialect_count(conn)
+    count = dialect_count(conn),
+    # Internal columns can't collide with the grouping (user) columns
+    prefix = "dbreg_"
   )
   compress_sql = paste0(
     frame[["cte_sql"]],
@@ -474,7 +477,7 @@ execute_iv_compress_strategy = function(inputs) {
     return(dat)
   }
 
-  n_total = sum(dat[["n"]])
+  n_total = sum(dat[["dbreg_n"]])
   compression_ratio = nrow(dat) / max(n_total, 1)
   if (verbose && compression_ratio > 0.8) {
     warning(paste0(
@@ -491,8 +494,8 @@ execute_iv_compress_strategy = function(inputs) {
     U = cbind("(Intercept)" = 1, U)
   }
   S = rbind(
-    cbind(crossprod(U, dat[["sum_w"]] * U), crossprod(U, dat[["sum_wy"]])),
-    c(crossprod(dat[["sum_wy"]], U), sum(dat[["sum_wy_sq"]]))
+    cbind(crossprod(U, dat[["dbreg_sum_w"]] * U), crossprod(U, dat[["dbreg_sum_wy"]])),
+    c(crossprod(dat[["dbreg_sum_wy"]], U), sum(dat[["dbreg_sum_wy_sq"]]))
   )
   dimnames(S) = list(c(colnames(U), yvar), c(colnames(U), yvar))
 
@@ -531,10 +534,10 @@ execute_iv_compress_strategy = function(inputs) {
       }
       # Sum of (squared) weights times y and y^2 per cell; a first-stage
       # outcome is itself a cell column
-      w = if (is.null(weights)) dat[["sum_w"]] else dat[["sum_w2"]]
+      w = if (is.null(weights)) dat[["dbreg_sum_w"]] else dat[["dbreg_sum_w2"]]
       if (y == yvar) {
-        wy = if (is.null(weights)) dat[["sum_wy"]] else dat[["sum_w2y"]]
-        wy_sq = if (is.null(weights)) dat[["sum_wy_sq"]] else dat[["sum_w2y_sq"]]
+        wy = if (is.null(weights)) dat[["dbreg_sum_wy"]] else dat[["dbreg_sum_w2y"]]
+        wy_sq = if (is.null(weights)) dat[["dbreg_sum_wy_sq"]] else dat[["dbreg_sum_w2y_sq"]]
       } else {
         wy = w * design[[y]]
         wy_sq = w * design[[y]]^2
