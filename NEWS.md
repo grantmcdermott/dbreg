@@ -11,6 +11,15 @@ Bug fixes
   differently inside a string literal, so the level's dummy matched no row: it
   was dropped without a message and its rows were counted in the reference
   level, which changed the other estimates.
+- On SQL Server, factor and `i()` levels with non-ASCII characters are now
+  matched. They were written as plain literals, which SQL Server reads in the
+  database's code page: a character outside it (any CJK text in a Latin1
+  database, say) became `?`, and some became a near match (an accented letter
+  as its base letter). The level's dummy then matched no row, or the rows of
+  another level. Levels are now written for the column they are compared
+  with: `N'...'` for `NVARCHAR` columns, and converted in the column's own
+  collation for `VARCHAR` ones, whose comparison rules stay those of
+  `SELECT DISTINCT`. (#107)
 - `NaN` now counts as missing in `dbreg()`, `dbivreg()` and `dbbinsreg()` on
   DuckDB, Spark and Postgres, like `NA` and as in R. A floating-point `NaN` is a value
   there rather than a `NULL`, so it passed the missing-value filter and the
@@ -110,6 +119,12 @@ New features
   `y ~ x1 + x2 + f` with a 50-level factor `f` went from 9 s to 0.4 s, and
   `y ~ x1 * f` from 49 s to 0.2 s. HC1 standard errors use the same
   aggregation. See `dbreg.factor_moments_max` in `?dbreg-options`. (#92)
+- Clustered standard errors with the `"moments"` strategy and factor
+  regressors use the same factor cells: the residual-weighted sums are grouped
+  by cluster and cell, and each cluster's scores are summed from its cells
+  rather than from every row and dummy. On 5e6 rows with 1,000 clusters,
+  `y ~ x1 * f` (a 50-level `f`) went from 1.5 s to 0.5 s; the gain is
+  smaller with fewer factor columns or many more clusters.
 - `strategy = "auto"` decides faster: without fixed effects, continuous
   regressors now go straight to `"moments"` without estimating the
   compression; on DuckDB the compression is estimated in one scan with an

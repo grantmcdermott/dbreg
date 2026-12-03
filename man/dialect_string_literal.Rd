@@ -4,12 +4,16 @@
 \alias{dialect_string_literal}
 \title{String literal}
 \usage{
-dialect_string_literal(backend, x)
+dialect_string_literal(backend, x, column = NULL)
 }
 \arguments{
 \item{backend}{Backend name from \code{\link[=detect_backend]{detect_backend()}}, or a connection.}
 
 \item{x}{Character vector (or values to convert to one).}
+
+\item{column}{The column \code{x} is compared with, as described by
+\code{\link[=dialect_string_columns]{dialect_string_columns()}}: a list with \code{unicode} (logical) and
+\code{collation} (character), or \code{NULL} if unknown. Only SQL Server reads it.}
 }
 \value{
 SQL expressions, one per element of \code{x}.
@@ -23,5 +27,18 @@ matched no row. Server settings change both rules, so strings with these
 characters are written without them: on Spark as the concatenation of the
 other pieces and of \code{CHAR()} codes, on MySQL as a hexadecimal literal
 (which, unlike \code{CHAR()}, compares under the column's collation there).
+}
+\details{
+SQL Server reads a plain literal in the database's code page, so a
+character outside it became \verb{?} or a near match (an accented letter as its
+base letter) and the comparison missed the row, or matched another level.
+Non-ASCII strings there are written for the column they are compared with
+(\code{column}): with the \code{N} prefix for a Unicode column (\code{NVARCHAR}, \code{NCHAR}),
+or when the column is unknown. For a \code{VARCHAR} column, \verb{N'...'} would bring
+in Unicode rules, which under legacy \verb{SQL_*} collations equate strings the
+column's own rules (and so \verb{SELECT DISTINCT}) keep apart, such as \code{strasse}
+and the same word with a sharp s: there the \code{N} literal is converted to
+\code{VARCHAR} in the column's collation, whose code page (unlike the database's)
+holds every character the column can store.
 }
 \keyword{internal}

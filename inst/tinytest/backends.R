@@ -99,8 +99,15 @@ backend_connect = function(name) {
 # INSERTs for drivers whose dbWriteTable fails or miswrites rows
 backend_write = function(conn, name, df) {
   try(DBI::dbRemoveTable(conn, name), silent = TRUE)
+  # odbc writes strings to SQL Server as VARCHAR, in the database's code page,
+  # which loses non-ASCII characters outside it: NVARCHAR keeps them
+  field_types = NULL
+  if (identical(dbreg:::detect_backend(conn), "sqlserver")) {
+    chr = names(df)[vapply(df, is.character, logical(1))]
+    field_types = stats::setNames(rep("NVARCHAR(255)", length(chr)), chr)
+  }
   ok = tryCatch({
-    DBI::dbWriteTable(conn, name, df)
+    DBI::dbWriteTable(conn, name, df, field.types = field_types)
     num = names(df)[vapply(df, is.numeric, logical(1))]
     stored = DBI::dbGetQuery(conn, paste0(
       "SELECT COUNT(*) AS n_rows, ", paste0("SUM(1.0 * ", num, ") AS ", num, collapse = ", "), " FROM ", name

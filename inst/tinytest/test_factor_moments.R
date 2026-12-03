@@ -37,19 +37,30 @@ options(dbreg.factor_moments_max = NULL)
 ## Against fixest ----
 
 for (fml in list(y ~ x1 + g, y ~ x1 * g + h, y ~ x2 + i(p, x1), y ~ x1 + i(p, tr, ref = 1))) {
-  for (v in c("iid", "hc1")) {
+  for (v in list("iid", "hc1", ~cl)) {
     m = dbreg(fml, data = d, strategy = "moments", vcov = v)
     fx = feols(fml, data = d, vcov = v)
-    expect_equal(unname(coef(m)), unname(coef(fx)), tolerance = tol, info = paste(deparse(fml), v, "coef"))
-    expect_equal(unname(sqrt(diag(vcov(m)))), unname(sqrt(diag(vcov(fx)))), tolerance = tol, info = paste(deparse(fml), v, "se"))
+    info = paste(deparse(fml), deparse(v))
+    expect_equal(unname(coef(m)), unname(coef(fx)), tolerance = tol, info = paste(info, "coef"))
+    expect_equal(unname(sqrt(diag(vcov(m)))), unname(sqrt(diag(vcov(fx)))), tolerance = tol, info = paste(info, "se"))
   }
 }
 
 # weighted
-m = dbreg(y ~ x1 * g, data = d, strategy = "moments", weights = "w", vcov = "hc1")
-fx = feols(y ~ x1 * g, data = d, weights = ~w, vcov = "hc1")
-expect_equal(unname(coef(m)), unname(coef(fx)), tolerance = tol)
-expect_equal(unname(sqrt(diag(vcov(m)))), unname(sqrt(diag(vcov(fx)))), tolerance = tol)
+for (v in list("hc1", ~cl)) {
+  m = dbreg(y ~ x1 * g, data = d, strategy = "moments", weights = "w", vcov = v)
+  fx = feols(y ~ x1 * g, data = d, weights = ~w, vcov = v)
+  expect_equal(unname(coef(m)), unname(coef(fx)), tolerance = tol)
+  expect_equal(unname(sqrt(diag(vcov(m)))), unname(sqrt(diag(vcov(fx)))), tolerance = tol, info = paste("weighted", deparse(v)))
+}
+
+# Clustered by cells: a cluster that is also a factor of the design, and one
+# that is a numeric regressor (the row-wise score pass is used then)
+for (cv in list(~g, ~x2)) {
+  m = dbreg(y ~ x2 + g + h, data = d, strategy = "moments", vcov = cv)
+  fx = feols(y ~ x2 + g + h, data = d, vcov = cv)
+  expect_equal(unname(sqrt(diag(vcov(m)))), unname(sqrt(diag(vcov(fx)))), tolerance = tol, info = paste("cluster", deparse(cv)))
+}
 
 #
 ## Against the row-wise path ----
@@ -113,5 +124,16 @@ dk = dk[rep(seq_len(nrow(dk)), 20), ]
 dk$y = rnorm(nrow(dk))
 expect_equal(dbreg(y ~ g1 + g2, data = dk, compress_ratio = 1, compress_nmax = 1000)[["strategy"]], "compress", info = "compress_nmax met exactly")
 expect_equal(dbreg(y ~ g1 + g2, data = dk, compress_ratio = 1, compress_nmax = 999)[["strategy"]], "moments", info = "compress_nmax exceeded by one cell")
+
+# Clustered by cells with variables far from zero (centered, #97): the slopes'
+# standard errors don't depend on the shifts. (x2, not x1: an interaction
+# with a variable far from zero, e.g. (1e6 + x1):g, is near-collinear with g's
+# dummies and dropped, as the centering shifts plain numeric columns only)
+do = transform(d, y = y + 1e8, x2 = x2 + 1e6)
+for (wt in list(NULL, "w")) {
+  a = dbreg(y ~ x1 * g + x2, data = do, strategy = "moments", vcov = ~cl, weights = wt)
+  b = dbreg(y ~ x1 * g + x2, data = d, strategy = "moments", vcov = ~cl, weights = wt)
+  expect_equal(sqrt(diag(vcov(a)))[-1], sqrt(diag(vcov(b)))[-1], tolerance = 1e-7, info = paste("cluster, far from zero", !is.null(wt)))
+}
 
 options(op)
