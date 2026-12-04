@@ -141,8 +141,9 @@ New features
   results they match. `predict()` returns the response or, with
   `type = "link"`, the linear predictor.
 - `dbreg()` gains an `offset` argument (a column name or one-sided formula,
-  as in `fixest`): it enters the linear predictor of GLMs, and linear models
-  regress the outcome less the offset.
+  as in `fixest`, which can apply `log()`, `exp()` or `sqrt()` to the column,
+  e.g. `~log(exposure)`): it enters the linear predictor of GLMs, and linear
+  models regress the outcome less the offset.
 - `dbbinsreg()` is much faster and lighter on memory for unconstrained
   binscatters (`smooth = 0`, the default). Bin assignment, bin geometry and
   the regression now all run in the database, and only aggregates return to

@@ -80,7 +80,9 @@ rows with zero weight are dropped. Weighted regressions support \code{"iid"},
 
 \item{offset}{A column whose values enter the linear predictor with a
 coefficient fixed at 1: a character string (column name) or a one-sided
-formula (e.g. \code{~log_exposure}), as in \code{fixest}. For linear models, the
+formula, as in \code{fixest}. The formula can apply \code{log()}, \code{exp()} or \code{sqrt()}
+to the column (e.g. \code{~log(exposure)}); store other transformations in a
+column first. For linear models, the
 outcome less the offset is regressed on the regressors; for generalized
 linear models, the offset enters the linear predictor (e.g. the log of
 exposure in a Poisson model). Predictions add it back from \code{newdata}.}

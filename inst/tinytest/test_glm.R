@@ -183,6 +183,66 @@ for (s in c("compress", "moments", "demean")) {
   expect_equal(predict(fit, newdata = dat), unname(predict(ref, newdata = dat)), tolerance = tol, info = paste("OLS offset", s, "(predict)"))
 }
 
+# Offsets as transformations of a column (#94 review): log(), exp(), sqrt()
+fit = dbreg(cnt_exp ~ x1 + x2, data = dat, family = poisson, offset = ~log(exposure))
+ref = glm(cnt_exp ~ x1 + x2, poisson, dat, offset = log(exposure), control = glm_tight)
+check_glm(fit, ref, "offset ~log(exposure)")
+expect_equal(predict(fit, newdata = dat), unname(fitted(ref)), tolerance = tol, info = "offset ~log(exposure): predict")
+expect_error(predict(fit, newdata = dat[, setdiff(names(dat), "exposure")]), "offset column", info = "predict without the offset column")
+check(cnt_exp ~ x1 + x2 | fe1 + fe2, poisson(), "offset ~log(exposure), 2 FE", list(offset = ~log(exposure)), list(offset = ~log(exposure)))
+dat$sexp = dat$lexp^2
+fit = dbreg(cnt_exp ~ x1 + x2, data = dat, family = poisson, offset = ~sqrt(sexp))
+ref = glm(cnt_exp ~ x1 + x2, poisson, dat, offset = sqrt(sexp), control = glm_tight)
+check_glm(fit, ref, "offset ~sqrt()")
+fit = dbreg(y_lin ~ x1 + x2 | fe1, data = dat, offset = ~exp(x2))
+ref = feols(y_lin ~ x1 + x2 | fe1, dat, offset = ~exp(x2), ssc = ssc_full)
+expect_equal(coef(fit), coef(ref), tolerance = tol, info = "OLS offset ~exp()")
+dat$exposure0 = dat$exposure
+dat$exposure0[5] = 0
+expect_error(dbreg(cnt_exp ~ x1, data = dat, family = poisson, offset = ~log(exposure0)), "undefined for 1 row", info = "log() offset of a zero")
+expect_error(dbreg(cnt_exp ~ x1, data = dat, family = poisson, offset = ~log(exposure + 1)), "log\\(\\), exp\\(\\) or sqrt\\(\\)", info = "other offset expressions are rejected")
+expect_error(dbreg(cnt_exp ~ x1, data = dat, family = poisson, offset = y ~ lexp), "one-sided", info = "two-sided offset formula")
+expect_error(dbreg(cnt_exp ~ x1, data = dat, family = poisson, offset = ~log(base = exposure)), "log\\(\\), exp\\(\\) or sqrt\\(\\)", info = "named offset argument is rejected")
+expect_silent(dbreg(y_lin ~ x1, data = dat, offset = ~log(exposure0), strategy = "moments", sql_only = TRUE))
+# An offset column that is also an FE key: predict() transforms it before the
+# FE become factors
+dat$e_fe = sample(1:5, n, TRUE)
+fit = dbreg(cnt_exp ~ x1 | e_fe, data = dat, family = poisson, offset = ~log(e_fe))
+ref = suppressMessages(feglm(cnt_exp ~ x1 | e_fe, dat, poisson, offset = ~log(e_fe)))
+expect_equal(predict(fit, newdata = dat), unname(predict(ref, newdata = dat)), tolerance = 1e-6, info = "offset of an FE column: predict")
+
+## Regressors far from zero (#97) ----
+# Without FE, IRLS shifts them by their means: raw moments would cancel.
+# Reference: glm() on the unshifted regressor (glm() itself struggles with the
+# shifted one), whose slopes and their standard errors are the same, and whose
+# intercept is shifted by 1e8 times the slope
+dat$x1_far = 1e8 + dat$x1
+# A single regressor (S[1, x] then loses its name)
+fit = dbreg(cnt ~ x1_far, data = dat, family = poisson)
+ref = glm(cnt ~ x1, poisson, dat, control = glm_tight)
+expect_equal(coef(fit)[["x1_far"]], coef(ref)[["x1"]], tolerance = tol, info = "single regressor far from zero (slope)")
+expect_equal(sqrt(vcov(fit)["x1_far", "x1_far"]), sqrt(adj(ref) * vcov(ref)["x1", "x1"]), tolerance = 1e-6, info = "single regressor far from zero (se)")
+for (case in list(list(fml = cnt ~ x1_far + x2 + f, fam = poisson(), vc = "iid"), list(fml = bin ~ x1_far + x2, fam = binomial(), vc = "hc1"))) {
+  info = paste("regressor far from zero,", case[["fam"]][["family"]])
+  fit = dbreg(case[["fml"]], data = dat, family = case[["fam"]], vcov = case[["vc"]])
+  ref = feglm(update(case[["fml"]], . ~ . - x1_far + x1), dat, case[["fam"]], vcov = if (case[["vc"]] == "hc1") "hetero" else "iid", ssc = ssc_full, glm.tol = 3e-13, glm.iter = 100)
+  b = coef(ref)
+  b[["(Intercept)"]] = b[["(Intercept)"]] - 1e8 * b[["x1"]]
+  names(b)[names(b) == "x1"] = "x1_far"
+  expect_equal(coef(fit), b[names(coef(fit))], tolerance = tol, info = paste(info, "(coef)"))
+  slopes = setdiff(names(coef(fit)), c("(Intercept)", "x1_far"))
+  expect_equal(sqrt(diag(vcov(fit)))[c("x1_far", slopes)], unname(se(ref)[c("x1", slopes)]), tolerance = 1e-6, check.attributes = FALSE, info = paste(info, "(se)"))
+  expect_equal(predict(fit, newdata = dat), unname(predict(ref, newdata = dat)), tolerance = 1e-6, info = paste(info, "(predict)"))
+}
+
+## Regressors absorbed by the FE ----
+# Constant within fe1, but not exactly zero once demeaned: dropped as feglm()
+dat$x_fe1 = dat$fe1 * pi / 7 + 1e3
+fit = dbreg(cnt ~ x1 + x2 + x_fe1 | fe1 + fe2, data = dat, family = poisson)
+expect_equal(fit[["collin.var"]], "x_fe1", info = "absorbed regressor is dropped")
+check(cnt ~ x1 + x2 + x_fe1 | fe1 + fe2, poisson(), "absorbed regressor")
+expect_error(dbreg(cnt ~ x_fe1 | fe1, data = dat, family = poisson), "All regressors are absorbed", info = "all regressors absorbed")
+
 ## Predictions ----
 fit = dbreg(cnt_exp ~ x1 + x2 + f, data = dat, family = poisson, offset = ~lexp)
 ref = glm(cnt_exp ~ x1 + x2 + f, poisson, dat, offset = lexp, control = glm_tight)

@@ -48,7 +48,9 @@
 #' Generalized Linear Models section below.
 #' @param offset A column whose values enter the linear predictor with a
 #' coefficient fixed at 1: a character string (column name) or a one-sided
-#' formula (e.g. `~log_exposure`), as in `fixest`. For linear models, the
+#' formula, as in `fixest`. The formula can apply `log()`, `exp()` or `sqrt()`
+#' to the column (e.g. `~log(exposure)`); store other transformations in a
+#' column first. For linear models, the
 #' outcome less the offset is regressed on the regressors; for generalized
 #' linear models, the offset enters the linear predictor (e.g. the log of
 #' exposure in a Poisson model). Predictions add it back from `newdata`.
@@ -403,11 +405,14 @@ dbreg = function(
   strategy = match.arg(strategy)
   if (strategy == "within") strategy = "demean"  # alias
   family = glm_family(family) # NULL for OLS
+  offset_fun = NULL
   if (inherits(offset, "formula")) {
-    offset = all.vars(offset)
+    parsed = parse_offset(offset)
+    offset = parsed[["var"]]
+    offset_fun = parsed[["fun"]]
   }
   if (!is.null(offset) && !(is.character(offset) && length(offset) == 1L)) {
-    stop("`offset` must be a single column name or a one-sided formula, e.g. ~log_exposure.", call. = FALSE)
+    stop("`offset` must be a single column name or a one-sided formula, e.g. ~log(exposure).", call. = FALSE)
   }
 
   # superseded args handled through ...
@@ -426,7 +431,7 @@ dbreg = function(
     environment(),
     inputs,
     c(
-      "fml", "conn", "table", "data", "path", "family", "weights", "offset", "vcov_type_req",
+      "fml", "conn", "table", "data", "path", "family", "weights", "offset", "offset_fun", "vcov_type_req",
       "cluster_var", "ssc", "strategy", "sql_only", "data_only", "compress_ratio",
       "compress_nmax", "drop_missings", "verbose"
     )
@@ -535,6 +540,12 @@ process_dbreg_inputs = function(inputs) {
     conn = conn
   )
   is_balanced = NULL
+  # The offset's column (for predict()), and its SQL: the column, or a
+  # transformation of it (see parse_offset())
+  offset_col = offset
+  if (!is.null(offset)) {
+    offset = offset_sql(inputs[["offset_fun"]], offset, conn, from_statement, check = !isTRUE(inputs[["sql_only"]]))
+  }
   # Linear models with an offset regress the outcome less the offset (GLMs add
   # it to the linear predictor: R/glm.R)
   if (!is.null(offset) && is.null(family)) {
@@ -549,10 +560,71 @@ process_dbreg_inputs = function(inputs) {
     c(
       "fml", "yvar", "xvars", "term_labels", "has_interactions", "intercept", "fe",
       "from_statement", "compress_ratio", "any_continuous", "is_balanced",
-      "weights", "offset", "cluster_var", "name_map", "source_map"
+      "weights", "offset", "offset_col", "cluster_var", "name_map", "source_map"
     )
   )
   invisible(inputs)
+}
+
+# Transformations of a column allowed in an offset formula
+offset_funs = c("log", "exp", "sqrt")
+
+#' Parse an offset formula
+#'
+#' A one-sided formula whose right-hand side is a column, or one of
+#' `offset_funs` applied to a column (e.g. `~log(exposure)`).
+#'
+#' @param offset One-sided formula.
+#' @return List: `var`, the column name, and `fun`, the transformation (`NULL`
+#'   if none).
+#' @keywords internal
+parse_offset = function(offset) {
+  rhs = offset[[length(offset)]]
+  if (length(offset) == 2L) {
+    if (is.name(rhs)) {
+      return(list(var = as.character(rhs), fun = NULL))
+    }
+    # (one positional argument: `log(base = x)` is not `log(x)`)
+    if (is.call(rhs) && length(rhs) == 2L && is.name(rhs[[1]]) && as.character(rhs[[1]]) %in% offset_funs &&
+      is.name(rhs[[2]]) && !nzchar(c(names(rhs), "", "")[2])) {
+      return(list(var = as.character(rhs[[2]]), fun = as.character(rhs[[1]])))
+    }
+  }
+  stop(
+    "`offset` must be a one-sided formula with a column, or log(), exp() or sqrt() of a column, e.g. ~log(exposure). ",
+    "Store other transformations in a column first.",
+    call. = FALSE
+  )
+}
+
+#' SQL of an offset
+#'
+#' Checks first that the column is in the domain of the transformation, so
+#' that backends agree (`LN(0)` is an error on some, `-Inf` or `NULL` on
+#' others).
+#'
+#' @param fun Transformation (one of `offset_funs`), or `NULL`.
+#' @param col Column (SQL-safe name).
+#' @param conn Database connection.
+#' @param from_statement FROM clause of the estimation sample.
+#' @param check Run the domain check (skipped for `sql_only`, which returns
+#'   the SQL without reading the data).
+#' @return SQL expression of the offset.
+#' @keywords internal
+offset_sql = function(fun, col, conn, from_statement, check = TRUE) {
+  if (is.null(fun)) {
+    return(col)
+  }
+  bad = switch(fun, log = paste(col, "<= 0"), sqrt = paste(col, "< 0"), NULL)
+  if (check && !is.null(bad)) {
+    sql = paste0("SELECT ", dialect_count(conn), " AS n FROM (SELECT * ", from_statement, ") AS dbreg_offset WHERE ", bad)
+    n_bad = as.numeric(db_query(conn, sql)[["n"]])
+    if (n_bad > 0) {
+      stop(sprintf("The offset %s() is undefined for %s row(s) of the estimation sample.", fun, format(n_bad)), call. = FALSE)
+    }
+  }
+  x = dialect_cast_double(conn, col)
+  switch(fun, log = dialect_ln(conn, x), exp = sprintf("EXP(%s)", x), sqrt = sprintf("SQRT(%s)", x))
 }
 
 #' Heuristic: does any regressor look continuous?
@@ -1225,7 +1297,8 @@ finalize_dbreg_result = function(result, inputs, chosen_strategy, class = "dbreg
   }
   result[["strategy"]] = chosen_strategy
   if (!is.null(inputs[["offset"]])) {
-    result[["offset"]] = restore_names(inputs[["offset"]], inputs[["name_map"]])
+    result[["offset"]] = restore_names(inputs[["offset_col"]], inputs[["name_map"]])
+    result[["offset_fun"]] = inputs[["offset_fun"]]
   }
   # i() columns (display names), for predict()
   result[["i_columns"]] = inputs[["i_columns"]]

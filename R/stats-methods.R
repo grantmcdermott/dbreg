@@ -179,6 +179,15 @@ predict.dbreg = function(
   }
   fml_mm = reformulate(terms_rhs, intercept = intercept)
   numeric_vars = c(all.vars(fml_mm), if (strategy == "demean") yvar)
+  # The offset, from newdata as given (before FE columns become factors)
+  off = 0
+  if (!is.null(object[["offset"]])) {
+    if (!object[["offset"]] %in% names(newdata)) {
+      stop(sprintf("newdata must contain the offset column `%s`.", object[["offset"]]), call. = FALSE)
+    }
+    off = newdata[[object[["offset"]]]]
+    if (!is.null(object[["offset_fun"]])) off = match.fun(object[["offset_fun"]])(off)
+  }
   newdata = prepare_model_data(newdata, numeric_vars, fe)
   # (sparse.model.matrix() can't handle backticked, non-syntactic names)
   mm = tryCatch(
@@ -208,7 +217,6 @@ predict.dbreg = function(
     )
   }
   mm = mm[, names(betas), drop = FALSE]
-  off = if (!is.null(object[["offset"]])) newdata[[object[["offset"]]]] else 0
 
   if (demean_ols) {
     # demean: sweep the FE out of the regressors (and recover the outcome's

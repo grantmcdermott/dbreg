@@ -339,7 +339,10 @@ if ("family" %in% names(formals(dbreg))) {
          ref = suppressMessages(fepois(cnt ~ x1, data = dat, vcov = "iid"))),
     list(label = "poisson 1 FE",
          db = function(conn) dbreg(cnt ~ x1 | fe2, conn = conn, table = "dat", family = poisson, vcov = ~cl),
-         ref = suppressMessages(fepois(cnt ~ x1 | fe2, data = dat, vcov = ~cl, fixef.rm = "none")), tol = tol_ap)
+         ref = suppressMessages(fepois(cnt ~ x1 | fe2, data = dat, vcov = ~cl, fixef.rm = "none")), tol = tol_ap),
+    list(label = "poisson, offset ~log()",
+         db = function(conn) dbreg(cnt ~ x1 + x2, conn = conn, table = "dat", family = poisson, offset = ~log(w)),
+         ref = suppressMessages(fepois(cnt ~ x1 + x2, data = dat, offset = ~log(w), vcov = "iid")))
   ))
 }
 

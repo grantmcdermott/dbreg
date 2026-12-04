@@ -279,6 +279,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   dev_old = deviance_of(list(eta = "1e-05", joins = character(0)))
   fe_order = NULL
   dropped = character(0)
+  x_center = NULL
   converged = FALSE
   halvings = 0L
   for (iter in seq_len(max_iter)) {
@@ -290,7 +291,45 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     moments_sql = frame_moments_sql(frame, "dbreg_z", x_names, conn)
     moments_df = db_query(conn, moments_sql)
     S = cross_moments(moments_df, x_names, "dbreg_z", intercept = frame[["intercept"]])
-    fit = fit_ols(S, "dbreg_z", vars, drop_collinear = TRUE)
+    absorbed = character(0)
+    if (iter == 1 && length(fe)) {
+      # Regressors absorbed by the FE, demeaned to noise (judged on the working
+      # weights, those of S)
+      absorbed = absorbed_regressors(step, frame, x_sql, x_names, diag(S))
+      if (length(absorbed) && length(absorbed) == length(x_names)) {
+        stop("[dbreg] All regressors are absorbed by the fixed effects: ", paste(absorbed, collapse = ", "), ".", call. = FALSE)
+      }
+      if (verbose && length(absorbed)) {
+        message(sprintf("[dbreg] %d variable(s) absorbed by the fixed effects: %s", length(absorbed), paste(absorbed, collapse = ", ")))
+      }
+    }
+    if (iter == 1 && !length(fe) && isTRUE(frame[["intercept"]]) && length(x_names)) {
+      # Regressors far from zero are shifted by their means once, for all
+      # iterations (their raw moments cancel, #97): the intercept of the
+      # shifted fit absorbs the shifts, so eta is unchanged, and
+      # uncenter_fit() maps it back at the end
+      ss_raw = diag(S)[x_names]
+      # (named: S[1, x] drops the name of a single regressor)
+      x_center = moment_centers(S[1, 1], setNames(S[1, x_names], x_names), ss_raw)
+      if (length(x_center)) {
+        if (verbose) {
+          message(sprintf("[dbreg] Centering %d variable(s) far from zero: %s", length(x_center), paste(names(x_center), collapse = ", ")))
+        }
+        k = match(names(x_center), x_names)
+        x_sql[k] = sql_shift(x_sql[k], x_center, conn)
+        frame[["cleanup"]]()
+        frame = build_base_frame(step, x_sql, x_names)
+        moments_sql = frame_moments_sql(frame, "dbreg_z", x_names, conn)
+        moments_df = db_query(conn, moments_sql)
+        S = cross_moments(moments_df, x_names, "dbreg_z", intercept = frame[["intercept"]])
+        # (constants, centered to noise, are dropped as collinear)
+        xc = names(x_center)
+        const = xc[is_centered_constant(diag(S)[xc], ss_raw[xc])]
+        S[const, ] = 0
+        S[, const] = 0
+      }
+    }
+    fit = fit_ols(S, "dbreg_z", setdiff(vars, absorbed), drop_collinear = TRUE)
     b = setNames(numeric(length(vars)), vars)
     b[fit[["x"]]] = fit[["coef"]][, 1]
     new = list(b = b[x_names], c = if ("(Intercept)" %in% vars) b[["(Intercept)"]] else 0, tables = character(0))
@@ -303,10 +342,11 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
       a_sql = sql_linear_predictor(sprintf("g%d", seq_along(fv[["mu"]]) - 1), c(1, -new[["b"]]))
       new[["tables"]] = vapply(fv[["tables"]], function(tb) new_table(paste0("SELECT dbreg_key, ", a_sql, " AS dbreg_a FROM ", tb)), character(1), USE.NAMES = FALSE)
     }
-    if (iter == 1 && length(fit[["dropped"]])) {
-      # Collinear regressors are dropped once: with exact collinearity,
-      # rounding could drop a different one of a set at each iteration
-      dropped = fit[["dropped"]]
+    if (iter == 1 && length(c(absorbed, fit[["dropped"]]))) {
+      # Absorbed and collinear regressors are dropped once: with exact
+      # collinearity, rounding could drop a different one of a set at each
+      # iteration
+      dropped = c(absorbed, fit[["dropped"]])
       keep = !x_names %in% dropped
       x_sql = x_sql[keep]
       x_names = x_names[keep]
@@ -385,14 +425,17 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     n_params = n_params,
     meat = fit_meat(fit, frame, "dbreg_z", step)
   )
+  # (the intercept of regressors shifted by x_center, mapped back)
+  est = uncenter_fit(fit[["coef"]], vcov_mat, x_center, "dbreg_z")
+  vcov_mat = est[["vcov"]]
 
   list(
-    coeftable = gen_coeftable(fit[["coef"]], vcov_mat, if (fixed_dispersion) Inf else df_res),
+    coeftable = gen_coeftable(est[["coef"]], vcov_mat, if (fixed_dispersion) Inf else df_res),
     vcov = vcov_mat,
     fml = fml,
     yvar = yvar,
     xvars = standardize_coef_names(if (length(fe)) fit[["x"]] else xvars),
-    collin.var = standardize_coef_names(c(dropped, fit[["dropped"]])),
+    collin.var = standardize_coef_names(unique(c(dropped, fit[["dropped"]]))),
     fe = fe,
     weights = weights,
     query_string = moments_sql,
