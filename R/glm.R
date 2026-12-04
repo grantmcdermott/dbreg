@@ -234,9 +234,46 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     tabs[["live"]] = c(tabs[["live"]], tb)
     tb
   }
+  # (a detached state's upload, see state_table(), goes with it, after it)
+  tabs[["uploads"]] = character(0)
   drop_tables = function(tb) {
+    up = tabs[["uploads"]]
+    tb = unique(c(tb, unname(up[intersect(tb, names(up))])))
     for (x in tb) dialect_drop_table(backend, conn, x)
     tabs[["live"]] = setdiff(tabs[["live"]], tb)
+    tabs[["uploads"]] = up[setdiff(names(up), tb)]
+  }
+  # The FE values of a state (columns dbreg_key, dbreg_a) for FE `f`. Where
+  # temporary objects keep their lineage (dialect_temp_keeps_lineage()), each
+  # state would carry the plans of every iteration before it, which read one
+  # another along several paths: the values are read into R and written back,
+  # joined to a table of the levels of `f` made once, so that the plan of a
+  # state is that of these two tables only.
+  detach = dialect_temp_keeps_lineage(conn)
+  state_table = function(sql, f) {
+    tb = new_table(sql)
+    if (!detach) {
+      return(tb)
+    }
+    if (is.null(tabs[["levels"]][[f]])) {
+      tabs[["levels"]][[f]] = new_table(paste0(
+        "SELECT ", f, " AS dbreg_key, ROW_NUMBER() OVER (ORDER BY ", f, ") AS idx FROM (SELECT * ", from_statement, ") t GROUP BY ", f
+      ))
+    }
+    lt = tabs[["levels"]][[f]]
+    # (a NULL value, left out, stays NULL: a level missing from the table
+    # reads as NULL in the LEFT JOINs of glm_eta() and halfway())
+    v = dbGetQuery(conn, paste0(
+      "SELECT l.idx, s.dbreg_a FROM ", tb, " s JOIN ", lt, " l ON s.dbreg_key = l.dbreg_key WHERE s.dbreg_a IS NOT NULL"
+    ))
+    drop_tables(tb)
+    tabs[["n"]] = tabs[["n"]] + 1L
+    up = dialect_temp_name(backend, sprintf("dbreg_glm_%s_%d", seed, tabs[["n"]]))
+    tabs[["live"]] = c(tabs[["live"]], up)
+    dialect_write_temp_table(backend, conn, up, data.frame(idx = as.numeric(v[["idx"]]), dbreg_a = as.numeric(v[["dbreg_a"]])))
+    out = new_table(paste0("SELECT l.dbreg_key, u.dbreg_a FROM ", lt, " l JOIN ", up, " u ON l.idx = u.idx"))
+    tabs[["uploads"]][[out]] = up
+    out
   }
   frame = prev = NULL
   on.exit({
@@ -259,14 +296,14 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   # The state halfway between two states (step halving)
   halfway = function(old, new) {
     out = list(b = (old[["b"]] + new[["b"]]) / 2, c = (old[["c"]] + new[["c"]]) / 2)
-    out[["tables"]] = vapply(seq_along(new[["tables"]]), function(k) new_table(if (length(old[["tables"]])) {
+    out[["tables"]] = vapply(seq_along(new[["tables"]]), function(k) state_table(if (length(old[["tables"]])) {
       paste0(
         "SELECT n.dbreg_key, (n.dbreg_a + COALESCE(o.dbreg_a, 0)) / 2 AS dbreg_a FROM ", new[["tables"]][k],
         " n LEFT JOIN ", old[["tables"]][k], " o ON n.dbreg_key = o.dbreg_key"
       )
     } else {
       paste0("SELECT dbreg_key, dbreg_a / 2 AS dbreg_a FROM ", new[["tables"]][k])
-    }), character(1))
+    }, fe_order[k]), character(1))
     drop_tables(new[["tables"]])
     out
   }
@@ -340,7 +377,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
       fe_order = fv[["fe"]]
       new[["c"]] = fv[["mu"]][1] - sum(new[["b"]] * fv[["mu"]][-1])
       a_sql = sql_linear_predictor(sprintf("g%d", seq_along(fv[["mu"]]) - 1), c(1, -new[["b"]]))
-      new[["tables"]] = vapply(fv[["tables"]], function(tb) new_table(paste0("SELECT dbreg_key, ", a_sql, " AS dbreg_a FROM ", tb)), character(1), USE.NAMES = FALSE)
+      new[["tables"]] = vapply(seq_along(fv[["tables"]]), function(k) state_table(paste0("SELECT dbreg_key, ", a_sql, " AS dbreg_a FROM ", fv[["tables"]][k]), fe_order[k]), character(1))
     }
     if (iter == 1 && length(c(absorbed, fit[["dropped"]]))) {
       # Absorbed and collinear regressors are dropped once: with exact
