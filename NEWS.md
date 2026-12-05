@@ -6,6 +6,11 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 Bug fixes
 
+- On DuckDB, HC1 and clustered standard errors no longer fail with "Overflow
+  in multiplication of DECIMAL(18)" when a regressor is an integer column and
+  its coefficient times its values reaches 1000 (e.g. `y ~ year`). The score
+  pass wrote coefficients as decimal literals, which DuckDB multiplies with
+  integer columns in fixed-point arithmetic; they are now double literals.
 - Factor and `i()` levels that contain a backslash (MySQL, MariaDB, Spark) or
   a single quote (Spark) are now matched. These backends read such characters
   differently inside a string literal, so the level's dummy matched no row: it
