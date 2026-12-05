@@ -85,6 +85,38 @@ absorbed_regressors = function(inputs, frame, x_sql, x_names, ss) {
   x_names[which(ss[x_names] <= noise)]
 }
 
+#' Options of the direct FE solver
+#'
+#' Reads and checks `dbreg.ap_solver` and `dbreg.fe_max_crosstab` (see
+#' [dbreg-options]), for [build_demean_frame()] and the GLMs (R/glm.R).
+#'
+#' @param conn Database connection.
+#' @param tag Prefix for messages, e.g. `"dbreg"`.
+#' @return List: `solver` (`"auto"`, `"moments"` or `"iterative"`), `backend`,
+#'   `max_collect` (the crosstab rows the solver may read into R: capped under
+#'   `"auto"` off DuckDB, where they travel over the network) and `tested`
+#'   (whether the solver is tested on the backend).
+#' @keywords internal
+fe_solver_options = function(conn, tag = "dbreg") {
+  solver = getOption("dbreg.ap_solver", "auto")
+  if (!(is.character(solver) && length(solver) == 1L && solver %in% c("auto", "moments", "iterative"))) {
+    stop(sprintf("[%s] dbreg.ap_solver must be \"auto\", \"moments\" or \"iterative\".", tag), call. = FALSE)
+  }
+  backend = detect_backend(conn)
+  # Remote backends send the FE crosstabs over the network into R: under
+  # "auto", cap their rows (narrow rows, and AP is the dearer fallback, hence
+  # a higher default than compress_nmax; an explicit "moments" is not capped,
+  # as an explicit "compress" isn't)
+  max_collect = Inf
+  if (solver == "auto" && backend != "duckdb") {
+    max_collect = getOption("dbreg.fe_max_crosstab", 1e7)
+    if (!(is.numeric(max_collect) && length(max_collect) == 1L && !is.na(max_collect) && max_collect > 0)) {
+      stop(sprintf("[%s] dbreg.fe_max_crosstab must be a positive number.", tag), call. = FALSE)
+    }
+  }
+  list(solver = solver, backend = backend, max_collect = max_collect, tested = backend %in% fe_solver_tested_backends)
+}
+
 #' Demeaned (within) estimation frame
 #'
 #' Sweeps out the fixed effects from the outcome and regressors, producing
@@ -126,27 +158,15 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
   # Direct solver first (R/fe_solver.R; see `dbreg.ap_solver` in
   # [dbreg-options]). AP remains the fallback.
   if (use_ap) {
-    solver = getOption("dbreg.ap_solver", "auto")
-    if (!(is.character(solver) && length(solver) == 1L && solver %in% c("auto", "moments", "iterative"))) {
-      stop(sprintf("[%s] dbreg.ap_solver must be \"auto\", \"moments\" or \"iterative\".", tag), call. = FALSE)
-    }
-    backend = detect_backend(conn)
+    opts = fe_solver_options(conn, tag)
+    solver = opts[["solver"]]
+    backend = opts[["backend"]]
+    max_collect = opts[["max_collect"]]
     if (solver != "iterative") {
-      # Remote backends send the FE crosstabs over the network into R: under
-      # "auto", cap their rows (narrow rows, and AP is the dearer fallback,
-      # hence a higher default than compress_nmax; an explicit "moments" is
-      # not capped, as an explicit "compress" isn't)
-      max_collect = Inf
-      if (solver == "auto" && backend != "duckdb") {
-        max_collect = getOption("dbreg.fe_max_crosstab", 1e7)
-        if (!(is.numeric(max_collect) && length(max_collect) == 1L && !is.na(max_collect) && max_collect > 0)) {
-          stop(sprintf("[%s] dbreg.fe_max_crosstab must be a positive number.", tag), call. = FALSE)
-        }
-      }
       # A failed solve, the cap or memory falls back to AP. Other errors are
       # bugs on the tested backends; elsewhere they are more likely SQL
       # dialect gaps, so "auto" falls back with a warning asking for a report
-      tested = backend %in% fe_solver_tested_backends
+      tested = opts[["tested"]]
       fallback = function(e) {
         if (solver == "moments") stop(e)
         message(sprintf("[%s] Direct FE solver not used (%s); using alternating projections", tag, conditionMessage(e)))

@@ -295,8 +295,9 @@ iteration's linear predictor \eqn{\eta}:
 \deqn{\mu = g^{-1}(\eta), \quad w = \mu'^2 / V(\mu), \quad z = \eta + (y - \mu) / \mu'}
 with \eqn{\mu' = d\mu / d\eta}.
 The cross-products \eqn{X'WX} and \eqn{X'Wz} are aggregated in the
-database (demeaned of the FE, if any), so each iteration is one pass over
-the data. As in \code{fixest::feglm()}, iterations stop when the deviance
+database (demeaned of the FE, if any, by the direct FE solver: GLMs have
+no alternating-projections fallback; see \code{dbreg.ap_solver} in
+\link{dbreg-options}), so each iteration is one pass over the data. As in \code{fixest::feglm()}, iterations stop when the deviance
 changes by less than \code{dbreg.glm_tol} (relative), and a step that raises the
 deviance (or makes it non-finite) is halved until it doesn't; see
 \link{dbreg-options}. Standard errors (\code{"iid"}, \code{"hc1"} or clustered) are those

@@ -419,6 +419,22 @@ for (backend in backends_requested()) {
     expect_equal(as.numeric(fit[["nobs_orig"]]), as.numeric(nobs(ref)), info = paste(info, "(nobs)"))
   }
 
+  # GLMs with FE stop at the crosstab cap off DuckDB (no AP fallback), and
+  # linear models fall back to AP there
+  if (backend != "duckdb" && "family" %in% names(formals(dbreg))) {
+    op = options(dbreg.fe_max_crosstab = 5, dbreg.ap_solver = "auto")
+    fit = tryCatch(suppressMessages(dbreg(cnt ~ x1 | fe1 + fe2, conn = conn, table = "dat", family = poisson)), error = function(e) e)
+    expect_true(inherits(fit, "error") && grepl("fe_max_crosstab", conditionMessage(fit)) && !grepl("mundlak", conditionMessage(fit)),
+                info = paste0("[", backend, "] GLM at the crosstab cap: an error"))
+    # "moments" lifts the cap
+    options(dbreg.ap_solver = "moments")
+    fit = tryCatch(suppressMessages(dbreg(cnt ~ x1 | fe1 + fe2, conn = conn, table = "dat", family = poisson)), error = function(e) e)
+    ref = suppressMessages(fepois(cnt ~ x1 | fe1 + fe2, data = dat, fixef.rm = "none"))
+    expect_true(!inherits(fit, "error") && isTRUE(all.equal(unname(coef(fit)), unname(coef(ref)), tolerance = tol_ap)),
+                info = paste0("[", backend, "] GLM with dbreg.ap_solver = \"moments\": no cap", if (inherits(fit, "error")) paste(":", conditionMessage(fit))))
+    options(op)
+  }
+
   # NaN is missing, where a floating-point NaN is a value rather than a NULL
   if (!is.null(dbreg:::dialect_is_nan(conn, "x1"))) {
     nan_table = dbreg:::dialect_temp_name(conn, "dat_nan")

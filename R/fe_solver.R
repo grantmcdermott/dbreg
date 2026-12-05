@@ -152,8 +152,10 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   collect_cap = function(n) {
     if (n > max_collect) {
       fe_unsolved(sprintf(
-        "the FE crosstabs have at least %s rows to read into R, above dbreg.fe_max_crosstab = %s; raise it with options(dbreg.fe_max_crosstab = ...), or consider strategy = \"mundlak\"",
-        format(n, big.mark = ",", scientific = FALSE), format(max_collect, big.mark = ",", scientific = FALSE)
+        "the FE crosstabs have at least %s rows to read into R, above dbreg.fe_max_crosstab = %s; raise it with options(dbreg.fe_max_crosstab = ...)%s",
+        format(n, big.mark = ",", scientific = FALSE), format(max_collect, big.mark = ",", scientific = FALSE),
+        # (GLMs have no Mundlak strategy)
+        if (is.null(inputs[["family"]])) ", or consider strategy = \"mundlak\"" else ""
       ))
     }
   }

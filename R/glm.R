@@ -212,6 +212,37 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   register_factor_display(inputs, sql_design[["factor_levels"]], sql_design[["level_aliases"]], sql_design[["i_columns"]])
   vars = c(if (!length(fe) && intercept) "(Intercept)", x_names)
 
+  # FE are demeaned by the direct solver, which leaves the FE values the
+  # iterations carry (see the header). Alternating projections leave only the
+  # demeaned rows, so where a linear model would fall back to them, a GLM
+  # stops instead. With one FE, the solve is exact (its means) and there is
+  # no crosstab, as in the analytic demeaning of a linear model: the solver
+  # options don't apply.
+  backend = detect_backend(conn)
+  fe_opts = list(solver = "moments", backend = backend, max_collect = Inf, tested = backend %in% fe_solver_tested_backends)
+  if (length(fe) > 1) {
+    fe_opts = fe_solver_options(conn)
+    if (fe_opts[["solver"]] == "iterative") {
+      stop(
+        "[dbreg] GLMs with more than one FE need the direct FE solver, but options(dbreg.ap_solver = \"iterative\") asks for alternating projections. ",
+        "Set dbreg.ap_solver to \"auto\" or \"moments\".",
+        call. = FALSE
+      )
+    }
+  }
+  fe_frame = function(step) {
+    glm_stop = function(e) {
+      stop("[dbreg] The direct FE solver, which GLMs with FE need (they have no alternating-projections fallback), failed: ", e, call. = FALSE)
+    }
+    tryCatch(
+      build_fe_solver_frame(step, x_sql, x_names, max_collect = fe_opts[["max_collect"]]),
+      dbreg_fe_unsolved = function(e) glm_stop(conditionMessage(e)),
+      error = function(e) {
+        glm_stop(if (fe_opts[["tested"]]) conditionMessage(e) else fe_solver_report(conn, fe_opts[["backend"]], e))
+      }
+    )
+  }
+
   range_y = db_query(conn, glue("SELECT MIN({yvar}) AS lo, MAX({yvar}) AS hi {from_statement}"))
   if (range_y[["lo"]] < 0 || (fsql[["binomial"]] && range_y[["hi"]] > 1)) {
     stop(
@@ -222,7 +253,6 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
 
   # Temporary tables (dropped levels, FE values of the states), dropped once
   # nothing reads them
-  backend = detect_backend(conn)
   tabs = new.env()
   tabs[["live"]] = character(0)
   tabs[["n"]] = 0L
@@ -322,7 +352,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   for (iter in seq_len(max_iter)) {
     step[["from_statement"]] = working_from(lp)
     prev = frame
-    frame = if (length(fe)) build_fe_solver_frame(step, x_sql, x_names) else build_base_frame(step, x_sql, x_names)
+    frame = if (length(fe)) fe_frame(step) else build_base_frame(step, x_sql, x_names)
     # (the previous state's tables are read by the new frame's base table only)
     if (!is.null(prev)) prev[["cleanup"]]()
     moments_sql = frame_moments_sql(frame, "dbreg_z", x_names, conn)

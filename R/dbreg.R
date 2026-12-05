@@ -242,8 +242,9 @@
 #' \deqn{\mu = g^{-1}(\eta), \quad w = \mu'^2 / V(\mu), \quad z = \eta + (y - \mu) / \mu'}
 #' with \eqn{\mu' = d\mu / d\eta}.
 #' The cross-products \eqn{X'WX} and \eqn{X'Wz} are aggregated in the
-#' database (demeaned of the FE, if any), so each iteration is one pass over
-#' the data. As in `fixest::feglm()`, iterations stop when the deviance
+#' database (demeaned of the FE, if any, by the direct FE solver: GLMs have
+#' no alternating-projections fallback; see `dbreg.ap_solver` in
+#' [dbreg-options]), so each iteration is one pass over the data. As in `fixest::feglm()`, iterations stop when the deviance
 #' changes by less than `dbreg.glm_tol` (relative), and a step that raises the
 #' deviance (or makes it non-finite) is halved until it doesn't; see
 #' [dbreg-options]. Standard errors (`"iid"`, `"hc1"` or clustered) are those
