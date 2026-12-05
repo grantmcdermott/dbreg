@@ -52,18 +52,15 @@ solver is typically 50-100x faster and alternating projections may not
 converge at all. Since the potential loss is small and the potential gain
 is large, the direct solver is the default.
 \itemize{
-\item \code{dbreg.ap_solver}: for linear models, \code{"auto"} (default) uses the
-direct solver on every backend, and alternating projections when it
-fails. It is tested on DuckDB and Spark; on other backends, an error in
-the direct solver (e.g. an unsupported SQL feature) falls back to
-alternating projections with a warning asking you to report it.
-\code{"moments"} uses the direct solver without the cap below (an error if it
-fails). \code{"iterative"} always uses alternating projections. GLMs with two
-or more FE need the direct solver, which leaves the FE values their
-iterations carry: where a linear model would fall back to alternating
-projections, they stop with an error, and \code{"iterative"} is an error. GLMs
-with one FE, whose solve is exact (the FE means), ignore this option and
-the cap below, as linear models with one FE do.
+\item \code{dbreg.ap_solver}: \code{"auto"} (default) uses the direct solver on every
+backend, and alternating projections when it fails. It is tested on
+DuckDB and Spark; on other backends, an error in the direct solver
+(e.g. an unsupported SQL feature) falls back to alternating projections
+with a warning asking you to report it. \code{"moments"} uses the direct
+solver without the cap below (an error if it fails). \code{"iterative"}
+always uses alternating projections. GLMs with FE always use the direct
+solver: where a linear model would fall back, they stop with an error,
+and \code{"iterative"} is an error with two or more FE.
 The reduced system is solved by Jacobi-preconditioned conjugate
 gradients, applied without forming it until the work spent reaches the
 cost of forming it (at most twice the cost of the better choice), with a

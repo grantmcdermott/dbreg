@@ -5,7 +5,6 @@
 \alias{dialect_folds_case}
 \alias{dialect_reopens_temp_table}
 \alias{dialect_ap_method}
-\alias{dialect_temp_keeps_lineage}
 \alias{dialect_spark_temp_tables}
 \title{Backend capabilities}
 \usage{
@@ -14,8 +13,6 @@ dialect_folds_case(backend)
 dialect_reopens_temp_table(backend)
 
 dialect_ap_method(backend)
-
-dialect_temp_keeps_lineage(conn)
 
 dialect_spark_temp_tables(conn)
 }
@@ -45,14 +42,6 @@ open-source Spark and Databricks clusters are the reverse (see
 them, so this asks the server (\code{current_version()}, which only Databricks
 has, with a \code{dbsql_version} only on warehouses) and keeps the answer for
 the connection.
-\item \code{dialect_temp_keeps_lineage()}: whether a temporary object keeps the
-plan of the objects it was built from (cached temporary views on
-open-source Spark and Databricks clusters). A chain of objects each built
-from the last then has a plan that grows with the chain, and when one
-reads the previous one along several paths (as the iterations of a GLM
-do), it grows exponentially, until the server runs out of memory. Small
-results can be detached by reading them into R and writing them back
-(\code{\link[=dialect_write_temp_table]{dialect_write_temp_table()}}).
 }
 }
 \keyword{internal}

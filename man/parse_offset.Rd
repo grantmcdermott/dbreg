@@ -2,19 +2,19 @@
 % Please edit documentation in R/dbreg.R
 \name{parse_offset}
 \alias{parse_offset}
-\title{Parse an offset formula}
+\title{Parse the offset argument}
 \usage{
 parse_offset(offset)
 }
 \arguments{
-\item{offset}{One-sided formula.}
+\item{offset}{\code{NULL}, a column name or a one-sided formula.}
 }
 \value{
 List: \code{var}, the column name, and \code{fun}, the transformation (\code{NULL}
 if none).
 }
 \description{
-A one-sided formula whose right-hand side is a column, or one of
-\code{offset_funs} applied to a column (e.g. \code{~log(exposure)}).
+A column name, or a one-sided formula whose right-hand side is a column or
+one of \code{offset_funs} applied to a column (e.g. \code{~log(exposure)}).
 }
 \keyword{internal}

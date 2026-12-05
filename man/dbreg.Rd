@@ -137,25 +137,17 @@ console? Defaults to \code{FALSE}. This can be overridden for a single call
 by supplying \code{verbose = TRUE}, or set globally via
 \code{options(dbreg.verbose = TRUE)}.}
 
-\item{family}{A description of the error distribution and link function,
-as for \code{\link[stats:glm]{stats::glm()}}: a family object, function or name. The default
-\code{"gaussian"} (identity link) is a linear model. Generalized linear models
-support \code{binomial} and \code{quasibinomial} (logit, probit or cloglog link), and
-\code{poisson} and \code{quasipoisson} (log link). They are fit by iteratively
-reweighted least squares, each iteration a pass over the data in SQL, with the \code{"moments"}
-strategy without FE and \code{"demean"} with FE (whose levels are solved
-directly; see \link{dbreg-options}). FE levels whose outcome is all 0 (or, for
-binomial, all 1) are dropped first, as in \code{fixest::feglm()}. See the
-Generalized Linear Models section below.}
+\item{family}{Error distribution and link, as for \code{\link[stats:glm]{stats::glm()}}: a family
+object, function or name. The default \code{"gaussian"} fits a linear model.
+Also supported: \code{binomial} and \code{quasibinomial} (logit, probit or cloglog
+link), and \code{poisson} and \code{quasipoisson} (log link). See the Generalized
+Linear Models section below.}
 
-\item{offset}{A column whose values enter the linear predictor with a
-coefficient fixed at 1: a character string (column name) or a one-sided
-formula, as in \code{fixest}. The formula can apply \code{log()}, \code{exp()} or \code{sqrt()}
-to the column (e.g. \code{~log(exposure)}); store other transformations in a
-column first. For linear models, the
-outcome less the offset is regressed on the regressors; for generalized
-linear models, the offset enters the linear predictor (e.g. the log of
-exposure in a Poisson model). Predictions add it back from \code{newdata}.}
+\item{offset}{Column whose values enter the linear predictor with a
+coefficient fixed at 1: a column name, or a one-sided formula of the
+column or of \code{log()}, \code{exp()} or \code{sqrt()} of it (e.g. \code{~log(exposure)}).
+For linear models, the outcome less the offset is regressed on the
+regressors. \code{predict()} adds it back from \code{newdata}.}
 
 \item{...}{Additional arguments. Currently ignored, except to handle
 superseded arguments for backwards compatibility.}
@@ -288,26 +280,27 @@ strategy decision criteria.}
 
 
 With a \code{family} other than \code{"gaussian"}, \code{dbreg} fits a generalized linear
-model by iteratively reweighted least squares (IRLS). Each iteration is a
-weighted least squares fit of the working response \eqn{z} on X with
-working weights \eqn{w}, both computed in SQL from the previous
-iteration's linear predictor \eqn{\eta}:
+model by iteratively reweighted least squares (IRLS), as
+\code{fixest::feglm()} does. Each iteration is a weighted least squares fit of
+the working response \eqn{z} on X with working weights \eqn{w}, both
+computed in SQL from the previous iteration's linear predictor \eqn{\eta}:
 \deqn{\mu = g^{-1}(\eta), \quad w = \mu'^2 / V(\mu), \quad z = \eta + (y - \mu) / \mu'}
-with \eqn{\mu' = d\mu / d\eta}.
-The cross-products \eqn{X'WX} and \eqn{X'Wz} are aggregated in the
-database (demeaned of the FE, if any, by the direct FE solver: GLMs have
-no alternating-projections fallback; see \code{dbreg.ap_solver} in
-\link{dbreg-options}), so each iteration is one pass over the data. As in \code{fixest::feglm()}, iterations stop when the deviance
-changes by less than \code{dbreg.glm_tol} (relative), and a step that raises the
-deviance (or makes it non-finite) is halved until it doesn't; see
-\link{dbreg-options}. Standard errors (\code{"iid"}, \code{"hc1"} or clustered) are those
-of the last weighted least squares fit, which are those of
+with \eqn{\mu' = d\mu / d\eta}. Each iteration is thus one pass over the
+data, with the \code{"moments"} strategy without FE and \code{"demean"} with FE
+(demeaned by the direct FE solver; see \code{dbreg.ap_solver} in
+\link{dbreg-options}). FE levels whose outcome is all 0 (or, for binomial, all
+\enumerate{
+\item are dropped first. Iterations stop when the deviance changes by less
+than \code{dbreg.glm_tol} (relative), and a step that raises the deviance is
+halved.
+}
+
+Standard errors (\code{"iid"}, \code{"hc1"} or clustered) are those of
 \code{fixest::feglm()}: the iid ones carry its small sample correction
 \eqn{(n - 1) / (n - K)}, with K the coefficients and FE levels, and are
-scaled by the estimated dispersion for the quasi families. An \code{offset}
-enters the linear predictor. The deviance is reported, and \code{predict()}
+scaled by the estimated dispersion for the quasi families. \code{predict()}
 returns the response (default) or the linear predictor (\code{type = "link"}),
-with the estimated FE values of each row's levels.
+including the estimated FE values of each row's levels.
 }
 
 \examples{

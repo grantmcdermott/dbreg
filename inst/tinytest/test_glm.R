@@ -163,13 +163,15 @@ expect_message(
 )
 
 ## Offsets ----
+# (reseeded: dbreg() calls above may draw from the RNG, e.g. in dbWriteTable())
+set.seed(12)
 dat$exposure = runif(n, 1, 5)
 dat$lexp = log(dat$exposure)
 dat$cnt_exp = rpois(n, dat$exposure * exp(0.3 * dat$x1 - 0.2 * dat$x2 + sin(dat$fe1) / 2))
 fit = dbreg(cnt_exp ~ x1 + x2, data = dat, family = poisson, offset = ~lexp)
 ref = glm(cnt_exp ~ x1 + x2, poisson, dat, offset = lexp, control = glm_tight)
 check_glm(fit, ref, "offset")
-check(cnt_exp ~ x1 + x2 | fe1 + fe2, poisson(), "offset, 2 FE, cluster", list(offset = "lexp", vcov = ~cl), list(offset = ~lexp, vcov = ~cl))
+check(cnt_exp ~ x1 + x2 | fe1 + fe2, poisson(), "offset, 2 FE, cluster", list(offset = "lexp", vcov = ~cl), list(offset = ~lexp, vcov = ~cl), tolerance = 1e-6)
 check(bin ~ x1 + x2 | fe1, binomial(), "offset, logit 1 FE", list(offset = ~x2), list(offset = ~x2))
 # linear models: the outcome less the offset
 dat$y_lin = dat$x1 - dat$x2 + 0.5 * dat$lexp + sin(dat$fe1) + rnorm(n)

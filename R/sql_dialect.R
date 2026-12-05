@@ -105,14 +105,6 @@ dialect_backend = function(backend) {
 #'   them, so this asks the server (`current_version()`, which only Databricks
 #'   has, with a `dbsql_version` only on warehouses) and keeps the answer for
 #'   the connection.
-#' - `dialect_temp_keeps_lineage()`: whether a temporary object keeps the
-#'   plan of the objects it was built from (cached temporary views on
-#'   open-source Spark and Databricks clusters). A chain of objects each built
-#'   from the last then has a plan that grows with the chain, and when one
-#'   reads the previous one along several paths (as the iterations of a GLM
-#'   do), it grows exponentially, until the server runs out of memory. Small
-#'   results can be detached by reading them into R and writing them back
-#'   ([dialect_write_temp_table()]).
 #' @param backend Backend name from [detect_backend()], or a connection.
 #' @param conn Database connection.
 #' @name dialect-capabilities
@@ -132,11 +124,6 @@ dialect_reopens_temp_table = function(backend) {
 #' @rdname dialect-capabilities
 dialect_ap_method = function(backend) {
   if (dialect_backend(backend) == "spark") "window" else "join"
-}
-
-#' @rdname dialect-capabilities
-dialect_temp_keeps_lineage = function(conn) {
-  dialect_backend(conn) == "spark" && !dialect_spark_temp_tables(conn)
 }
 
 #' @rdname dialect-capabilities
