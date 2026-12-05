@@ -44,6 +44,13 @@ estimated value of each row's FE levels; rows with a level not seen in
 estimation are \code{NA}. Intervals are not supported.
 }
 
+\section{Offsets}{
+
+Predictions with an offset need its column in \code{newdata}. The cells that
+\code{"compress"} models store don't hold it, so these models predict from
+\code{newdata} only, not from their stored cells (\code{newdata = NULL} is an error).
+}
+
 \section{Predicting on "demean" strategy objects}{
 
 

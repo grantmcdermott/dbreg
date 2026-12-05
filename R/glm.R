@@ -473,8 +473,21 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     }
     if (converged) break
   }
+  # The coefficients of the accepted state: those of the last fit, unless its
+  # step was halved (never at convergence), where the state lies between the
+  # fit and the state before it. The deviance and the FE values (predict())
+  # are those of the state, so the coefficients must be too; the standard
+  # errors are still those of the last fit.
+  coef_state = fit[["coef"]]
+  if (h) {
+    acc = setNames(c(old[["c"]], old[["b"]]), c("(Intercept)", x_names))
+    coef_state[, 1] = acc[rownames(coef_state)]
+  }
   if (!converged) {
-    warning(sprintf("[dbreg] IRLS did not converge in %d iterations (see `dbreg.glm_max_iter`).", max_iter), call. = FALSE)
+    warning(sprintf(
+      "[dbreg] IRLS did not converge in %d iterations (see `dbreg.glm_max_iter`).%s", max_iter,
+      if (h) " The coefficients are those of the last, halved, step, and their standard errors are approximate." else ""
+    ), call. = FALSE)
   }
 
   # The FE values of the fit, for predict(): eta = x'b + constant + values,
@@ -516,7 +529,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     meat = fit_meat(fit, frame, "dbreg_z", step)
   )
   # (the intercept of regressors shifted by x_center, mapped back)
-  est = uncenter_fit(fit[["coef"]], vcov_mat, x_center, "dbreg_z")
+  est = uncenter_fit(coef_state, vcov_mat, x_center, "dbreg_z")
   vcov_mat = est[["vcov"]]
 
   list(

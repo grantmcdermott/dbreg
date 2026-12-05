@@ -75,6 +75,11 @@ coef.dbreg = function(object, fe = FALSE, ...) {
 #' Predictions add the offset (from `newdata`) and, with fixed effects, the
 #' estimated value of each row's FE levels; rows with a level not seen in
 #' estimation are `NA`. Intervals are not supported.
+#'
+#' @section Offsets:
+#' Predictions with an offset need its column in `newdata`. The cells that
+#' `"compress"` models store don't hold it, so these models predict from
+#' `newdata` only, not from their stored cells (`newdata = NULL` is an error).
 #' 
 #' @section Predicting on "demean" strategy objects:
 #' 

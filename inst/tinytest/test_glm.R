@@ -287,6 +287,19 @@ expect_equal(
 op = options(dbreg.glm_max_iter = 1)
 expect_warning(dbreg(cnt ~ x1, data = dat, family = poisson), "did not converge", info = "non-convergence warning")
 options(op)
+# Stopped after a halved step: the coefficients are those of the accepted
+# (halved) state, as the deviance and the FE values are, so the deviance of
+# predict() is the one reported (#94 review)
+dev_of = function(fit, d) {
+  mu = predict(fit, newdata = d)
+  sum(2 * (ifelse(d$cnt > 0, d$cnt * log(d$cnt / mu), 0) - (d$cnt - mu)))
+}
+op = options(dbreg.glm_max_iter = 1)
+expect_warning(fit <- dbreg(cnt ~ x1 | fe1 + fe2, data = dh, family = poisson), "halved", info = "non-convergence after a halved step")
+expect_equal(dev_of(fit, dh), fit[["deviance"]], tolerance = 1e-10, info = "halved, not converged: coefficients match the deviance (FE)")
+fit = suppressWarnings(dbreg(cnt ~ x1, data = dh, family = poisson))
+expect_equal(dev_of(fit, dh), fit[["deviance"]], tolerance = 1e-10, info = "halved, not converged: coefficients match the deviance (no FE)")
+options(op)
 
 ## Errors ----
 expect_error(dbreg(cnt ~ x1, data = dat, family = Gamma), "Supported families", info = "unsupported family")
