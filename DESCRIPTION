@@ -65,6 +65,7 @@ Imports:
   utils
 Suggests:
   binsreg,
+  bit64,
   data.table,
   here,
   fixest (>= 0.13.0),

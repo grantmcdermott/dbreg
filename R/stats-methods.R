@@ -179,6 +179,11 @@ predict.dbreg = function(
   }
   fml_mm = reformulate(terms_rhs, intercept = intercept)
   numeric_vars = c(all.vars(fml_mm), if (strategy == "demean") yvar)
+  # GLMs match each row's FE levels to the stored FE values by key, from
+  # newdata as given (factor labels of numbers can differ, e.g. "1e+05")
+  fe_keys = if (!is.null(object[["fe_values"]])) {
+    lapply(seq_along(fe), function(k) fe_level_key(newdata[[fe[k]]], numeric = isTRUE(attr(object[["fe_values"]][["values"]][[k]], "numeric"))))
+  }
   # The offset, from newdata as given (before FE columns become factors)
   off = 0
   if (!is.null(object[["offset"]])) {
@@ -258,7 +263,7 @@ predict.dbreg = function(
       fit = fit + fv[["constant"]]
       for (k in seq_along(fe)) {
         v = fv[["values"]][[k]]
-        fit = fit + v[["value"]][match(as.character(newdata[[fe[k]]]), v[["level"]])]
+        fit = fit + v[["value"]][match(fe_keys[[k]], v[["level"]])]
       }
     }
     if (type == "response") fit = family[["linkinv"]](fit)

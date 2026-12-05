@@ -228,6 +228,17 @@ dat$ulvl = sample(c("a", "zo\u00eb", "\u6771\u4eac"), n, TRUE)
 set.seed(7)
 dat$xh = rt(n, 2)
 dat$cnth = rpois(n, exp(pmin(1.2 * dat$xh + rnorm(30)[dat$fe1], 8)))
+# Overflowing first step (see the backend loop), and its fit on DuckDB in
+# memory, the reference for every backend
+set.seed(2)
+dat_ov = data.frame(x = runif(1500), w = 1)
+dat_ov$y = rpois(1500, exp(5 * dat_ov$x))
+dat_ov = rbind(dat_ov, data.frame(x = 200, w = 0.01, y = 0))
+if ("family" %in% names(formals(dbreg))) {
+  op = options(dbreg.glm_max_iter = 5)
+  coef_ov = suppressWarnings(coef(dbreg(y ~ x, data = dat_ov, family = poisson, weights = "w")))
+  options(op)
+}
 # Group means of the regressors by fe1: the Mundlak reference (R side only)
 mundlak_dat = transform(dat, m_d1 = ave(d1, fe1), m_x1 = ave(x1, fe1))
 
@@ -433,6 +444,23 @@ for (backend in backends_requested()) {
     expect_true(!inherits(fit, "error") && isTRUE(all.equal(unname(coef(fit)), unname(coef(ref)), tolerance = tol_ap)),
                 info = paste0("[", backend, "] GLM with dbreg.ap_solver = \"moments\": no cap", if (inherits(fit, "error")) paste(":", conditionMessage(fit))))
     options(op)
+  }
+
+  # A first step that overshoots (a high-leverage row of tiny weight): eta
+  # passes exp()'s range, an error on Postgres and SQL Server, where DuckDB
+  # gives Inf and halves the step. Every backend follows DuckDB's path.
+  if ("family" %in% names(formals(dbreg))) {
+    fin_ov = tryCatch(backend_fixture(backend, conn, "dat_ov", dat_ov), error = function(e) e)
+    if (inherits(fin_ov, "error")) {
+      expect_true(FALSE, info = paste0("[", backend, "] write overflow fixture: ", conditionMessage(fin_ov)))
+    } else {
+      op = options(dbreg.glm_max_iter = 5)
+      fit = suppressWarnings(tryCatch(dbreg(y ~ x, conn = conn, table = "dat_ov", family = poisson, weights = "w"), error = function(e) e))
+      options(op)
+      expect_true(!inherits(fit, "error") && isTRUE(all.equal(coef(fit), coef_ov, tolerance = 1e-8)),
+                  info = paste0("[", backend, "] poisson, overflowing step: DuckDB's path", if (inherits(fit, "error")) paste(":", conditionMessage(fit))))
+      fin_ov()
+    }
   }
 
   # NaN is missing, where a floating-point NaN is a value rather than a NULL

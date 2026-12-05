@@ -297,6 +297,45 @@ expect_error(dbreg(cnt ~ x1 | fe1, data = dat, family = poisson, strategy = "mun
 expect_error(dbreg(cnt ~ x1, data = dat, family = poisson, sql_only = TRUE), "sql_only", info = "sql_only")
 expect_error(dbreg(cnt ~ x1, data = dat, family = poisson, offset = c("x1", "x2")), "offset", info = "offset")
 
+## Signature ----
+# family and offset come after the arguments of earlier versions, so that
+# positional calls keep their meaning (#94 review)
+expect_identical(
+  head(names(formals(dbreg)), 16),
+  c("fml", "conn", "table", "data", "path", "weights", "vcov", "strategy", "compress_ratio",
+    "compress_nmax", "cluster", "ssc", "sql_only", "data_only", "drop_missings", "verbose"),
+  info = "arguments of earlier versions keep their positions"
+)
+
+## FE levels in predict(): BIGINT keys (#94 review) ----
+# A driver that returns BIGINT as integer64 stores the levels as "100000";
+# newdata with doubles, whose factor labels are "1e+05", must still match
+if (requireNamespace("bit64", quietly = TRUE)) {
+  con64 = DBI::dbConnect(duckdb::duckdb(bigint = "integer64"))
+  d64 = data.frame(x1 = dat$x1, cnt = dat$cnt, g = dat$fe2 * 100000)
+  DBI::dbWriteTable(con64, "d64", d64)
+  DBI::dbExecute(con64, "CREATE TABLE d64b AS SELECT x1, cnt, CAST(g AS BIGINT) AS g FROM d64")
+  fit = dbreg(cnt ~ x1 | g, conn = con64, table = "d64b", family = poisson)
+  ref = suppressMessages(feglm(cnt ~ x1 | g, d64, poisson, glm.tol = 3e-13, fixef.rm = "perfect_fit"))
+  expect_equal(predict(fit, newdata = d64), unname(predict(ref, newdata = d64)), tolerance = 1e-6, info = "predict with BIGINT FE keys, double newdata")
+  d64i = d64
+  d64i$g = bit64::as.integer64(d64i$g)
+  expect_equal(predict(fit, newdata = d64i), predict(fit, newdata = d64), info = "predict with integer64 newdata")
+  d64f = d64
+  d64f$g = factor(d64f$g) # labels "1e+05", ...
+  expect_equal(predict(fit, newdata = d64f), predict(fit, newdata = d64), info = "predict with a factor of the numbers")
+  DBI::dbDisconnect(con64)
+}
+
+# Keys are lossless: nearby doubles stay apart, integers match integer64
+key = dbreg:::fe_level_key
+expect_true(key(1) != key(1 + 1e-15), info = "nearby doubles keep distinct keys")
+if (requireNamespace("bit64", quietly = TRUE)) {
+  expect_identical(key(c(100000, -3)), key(bit64::as.integer64(c(100000, -3))), info = "integral doubles key as integer64")
+}
+expect_identical(key(factor(c(1e5, 0.1)), numeric = TRUE), key(c(1e5, 0.1)), info = "factor of numbers keyed as numbers")
+expect_identical(key(c("a", "1e+05")), c("a", "1e+05"), info = "strings keyed as they are")
+
 ## FE solver options (GLMs have no alternating-projections fallback) ----
 op = options(dbreg.ap_solver = "iterative")
 expect_error(dbreg(cnt ~ x1 | fe1 + fe2, data = dat, family = poisson), "need the direct FE solver", info = "iterative with 2 FE")

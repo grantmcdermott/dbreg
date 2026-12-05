@@ -10,9 +10,7 @@ dbreg(
   table = NULL,
   data = NULL,
   path = NULL,
-  family = "gaussian",
   weights = NULL,
-  offset = NULL,
   vcov = c("iid", "hc1"),
   strategy = c("auto", "compress", "moments", "demean", "within", "mundlak"),
   compress_ratio = NULL,
@@ -23,6 +21,8 @@ dbreg(
   data_only = FALSE,
   drop_missings = TRUE,
   verbose = getOption("dbreg.verbose", FALSE),
+  family = "gaussian",
+  offset = NULL,
   ...
 )
 }
@@ -62,30 +62,10 @@ note the use of single quotes.
 Ignored if either \code{table} or \code{data} is provided.
 }}
 
-\item{family}{A description of the error distribution and link function,
-as for \code{\link[stats:glm]{stats::glm()}}: a family object, function or name. The default
-\code{"gaussian"} (identity link) is a linear model. Generalized linear models
-support \code{binomial} and \code{quasibinomial} (logit, probit or cloglog link), and
-\code{poisson} and \code{quasipoisson} (log link). They are fit by iteratively
-reweighted least squares, each iteration a pass over the data in SQL, with the \code{"moments"}
-strategy without FE and \code{"demean"} with FE (whose levels are solved
-directly; see \link{dbreg-options}). FE levels whose outcome is all 0 (or, for
-binomial, all 1) are dropped first, as in \code{fixest::feglm()}. See the
-Generalized Linear Models section below.}
-
 \item{weights}{Character string specifying the column name to use as weights,
 or NULL (default) for unweighted regression. Weights must be non-negative;
 rows with zero weight are dropped. Weighted regressions support \code{"iid"},
 \code{"hc1"}, and clustered SEs, and are compatible with all strategies.}
-
-\item{offset}{A column whose values enter the linear predictor with a
-coefficient fixed at 1: a character string (column name) or a one-sided
-formula, as in \code{fixest}. The formula can apply \code{log()}, \code{exp()} or \code{sqrt()}
-to the column (e.g. \code{~log(exposure)}); store other transformations in a
-column first. For linear models, the
-outcome less the offset is regressed on the regressors; for generalized
-linear models, the offset enters the linear predictor (e.g. the log of
-exposure in a Poisson model). Predictions add it back from \code{newdata}.}
 
 \item{vcov}{Character string or formula denoting the desired type of variance-
 covariance correction / standard errors. Options are \code{"iid"} (default),
@@ -156,6 +136,26 @@ to skip some internal checks. (Even then, it probably isn't worth it.)}
 console? Defaults to \code{FALSE}. This can be overridden for a single call
 by supplying \code{verbose = TRUE}, or set globally via
 \code{options(dbreg.verbose = TRUE)}.}
+
+\item{family}{A description of the error distribution and link function,
+as for \code{\link[stats:glm]{stats::glm()}}: a family object, function or name. The default
+\code{"gaussian"} (identity link) is a linear model. Generalized linear models
+support \code{binomial} and \code{quasibinomial} (logit, probit or cloglog link), and
+\code{poisson} and \code{quasipoisson} (log link). They are fit by iteratively
+reweighted least squares, each iteration a pass over the data in SQL, with the \code{"moments"}
+strategy without FE and \code{"demean"} with FE (whose levels are solved
+directly; see \link{dbreg-options}). FE levels whose outcome is all 0 (or, for
+binomial, all 1) are dropped first, as in \code{fixest::feglm()}. See the
+Generalized Linear Models section below.}
+
+\item{offset}{A column whose values enter the linear predictor with a
+coefficient fixed at 1: a character string (column name) or a one-sided
+formula, as in \code{fixest}. The formula can apply \code{log()}, \code{exp()} or \code{sqrt()}
+to the column (e.g. \code{~log(exposure)}); store other transformations in a
+column first. For linear models, the
+outcome less the offset is regressed on the regressors; for generalized
+linear models, the offset enters the linear predictor (e.g. the log of
+exposure in a Poisson model). Predictions add it back from \code{newdata}.}
 
 \item{...}{Additional arguments. Currently ignored, except to handle
 superseded arguments for backwards compatibility.}

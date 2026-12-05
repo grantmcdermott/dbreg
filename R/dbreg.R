@@ -382,9 +382,7 @@ dbreg = function(
   table = NULL,
   data = NULL,
   path = NULL,
-  family = "gaussian",
   weights = NULL,
-  offset = NULL,
   vcov = c("iid", "hc1"),
   strategy = c("auto", "compress", "moments", "demean", "within", "mundlak"),
   compress_ratio = NULL,
@@ -395,6 +393,9 @@ dbreg = function(
   data_only = FALSE,
   drop_missings = TRUE,
   verbose = getOption("dbreg.verbose", FALSE),
+  # (after the arguments of earlier versions, which positional calls keep)
+  family = "gaussian",
+  offset = NULL,
   ...
 ) {
 

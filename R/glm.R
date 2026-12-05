@@ -92,7 +92,17 @@ glm_family_sql = function(family, backend) {
     ),
     # (mu floored at epsilon as by glm(): otherwise mu'^2 / V(mu) = mu' * mu' / mu
     # blows up where exp() underflows)
-    log = list(bounds = NULL, mu = floor_eps("EXP({eta})"), mu_eta = "{mu}", start = ln("{y} + 0.1"))
+    # (eta bounded so that EXP() stays finite: Postgres and SQL Server raise
+    # an error on float overflow and underflow, where DuckDB gives Inf or 0.
+    # The bound, exp(+-700), is just inside the range of a double. Below it,
+    # mu is at its floor anyway; above it, the deviance is taken as
+    # non-finite (`overflow`), as an overflow makes it on DuckDB, so that step
+    # halving goes on. The working weight is mu itself (mu'^2 / V(mu) with
+    # mu' = V(mu) = mu), not a square that would overflow first.)
+    log = list(
+      bounds = c(-1, 1) * (log(.Machine[["double.xmax"]]) - 10), overflow = TRUE,
+      mu = floor_eps("EXP({eta})"), mu_eta = "{mu}", weight = "{mu}", start = ln("{y} + 0.1")
+    )
   )
   ylogy = paste0("CASE WHEN {y} > 0 THEN {y} * ", ln("{y} / {mu}"), " ELSE 0 END")
   binomial = family[["family"]] %in% c("binomial", "quasibinomial")
@@ -134,7 +144,7 @@ glm_working_from = function(from_statement, fsql, lp, y, pw, offset = NULL) {
   etac = if (is.null(b)) "dbreg_eta" else sprintf("CASE WHEN dbreg_eta < %1$.17g THEN %1$.17g WHEN dbreg_eta > %2$.17g THEN %2$.17g ELSE dbreg_eta END", b[1], b[2])
   paste0(
     "FROM (SELECT *, dbreg_eta", if (!is.null(offset)) paste0(" - ", offset), " + (", y, " - dbreg_mu) / dbreg_mueta AS dbreg_z, ",
-    pw, " * dbreg_mueta * dbreg_mueta / (", glm_fill(fsql[["var"]], mu = "dbreg_mu"), ") AS dbreg_w\n",
+    pw, " * ", if (is.null(fsql[["weight"]])) paste0("dbreg_mueta * dbreg_mueta / (", glm_fill(fsql[["var"]], mu = "dbreg_mu"), ")") else glm_fill(fsql[["weight"]], mu = "dbreg_mu"), " AS dbreg_w\n",
     "  FROM (SELECT *, ", glm_fill(fsql[["mu_eta"]], eta = "dbreg_etac", mu = "dbreg_mu"), " AS dbreg_mueta\n",
     "  FROM (SELECT *, ", glm_fill(fsql[["mu"]], eta = "dbreg_etac"), " AS dbreg_mu\n",
     "  FROM (SELECT *, ", etac, " AS dbreg_etac\n",
@@ -321,7 +331,18 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   step[["weights"]] = "dbreg_w"
   working_from = function(lp) glm_working_from(from_statement, fsql, lp, yvar, pw, offset)
   deviance_of = function(lp) {
-    db_query(conn, paste0("SELECT SUM(", pw, " * (", glm_fill(fsql[["dev"]], y = yvar, mu = "dbreg_mu"), ")) AS dev ", working_from(lp)))[["dev"]]
+    dev = paste0(pw, " * (", glm_fill(fsql[["dev"]], y = yvar, mu = "dbreg_mu"), ")")
+    if (!isTRUE(fsql[["overflow"]])) {
+      return(db_query(conn, paste0("SELECT SUM(", dev, ") AS dev ", working_from(lp)))[["dev"]])
+    }
+    # (rows past the bound are left out of the sum, which they could
+    # overflow, and only flagged)
+    over = sprintf("dbreg_eta > %.17g", fsql[["bounds"]][2])
+    out = db_query(conn, paste0(
+      "SELECT SUM(CASE WHEN ", over, " THEN 0 ELSE ", dev, " END) AS dev, MAX(CASE WHEN ", over, " THEN 1 ELSE 0 END) AS dbreg_over ",
+      working_from(lp)
+    ))
+    if (as.numeric(out[["dbreg_over"]]) > 0) Inf else out[["dev"]]
   }
   # The state halfway between two states (step halving)
   halfway = function(old, new) {
@@ -462,7 +483,9 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   if (length(fe)) {
     vals = lapply(old[["tables"]], function(tb) {
       v = dbGetQuery(conn, paste0("SELECT dbreg_key AS level, dbreg_a AS value FROM ", tb))
-      v[["level"]] = as.character(v[["level"]])
+      # (and whether the levels are numbers, which keys newdata alike)
+      attr(v, "numeric") = is.numeric(v[["level"]]) || inherits(v[["level"]], "integer64")
+      v[["level"]] = fe_level_key(v[["level"]])
       v
     })
     fe_values = list(constant = old[["c"]], values = vals[match(fe, fe_order)])
