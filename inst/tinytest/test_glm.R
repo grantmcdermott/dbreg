@@ -372,4 +372,55 @@ op = options(dbreg.fe_max_crosstab = 50)
 expect_equal(dbreg:::fe_solver_options(fake_sqlite)[["max_collect"]], 50, info = "cap option")
 options(op)
 
+## confint(): z for binomial and Poisson, t for the quasi families ----
+fit = dbreg(bin ~ x1 + x2, data = dat, family = binomial)
+ref = glm(bin ~ x1 + x2, binomial, dat, control = glm_tight)
+expect_equal(confint(fit), sqrt(adj(ref)) * (confint.default(ref) - coef(ref)) + coef(ref),
+             tolerance = tol, check.attributes = FALSE, info = "confint: normal quantiles")
+expect_equal(tidy(fit, conf.int = TRUE)[["conf.low"]], unname(confint(fit)[, 1]), info = "tidy() conf.int follows confint()")
+fit = dbreg(bin ~ x1 + x2, data = dat, family = quasibinomial)
+se = fit[["coeftable"]][, "std.error"]
+expect_equal(unname(confint(fit)[, 2] - coef(fit)), unname(qt(0.975, fit[["df_residual"]]) * se),
+             info = "confint: t quantiles for quasi families")
+
+## Perfect fit: dropped rows counted and printed ----
+fit = dbreg(cnt ~ x1 + x2 | fe1, data = dat, family = poisson)
+expect_equal(fit[["n_perfect_fit"]], sum(dat$fe1 %in% 1:3), info = "perfect-fit rows counted")
+expect_equal(fit[["nobs_orig"]] + fit[["n_perfect_fit"]], n, info = "perfect-fit rows and nobs add up")
+expect_stdout(print(fit), "observations were removed because of perfect fit", info = "perfect-fit rows printed")
+expect_message(dbreg(cnt ~ x1 + x2 | fe1, data = dat, family = poisson, verbose = TRUE), "removed because of perfect fit",
+               info = "perfect-fit rows: verbose message")
+fit = dbreg(bin ~ x1 + x2 | fe2, data = dat, family = binomial)
+expect_equal(fit[["n_perfect_fit"]], sum(dat$fe2 %in% 1:2), info = "perfect-fit rows counted (binomial, all 0 or all 1)")
+fit = dbreg(cnt ~ x1 + x2 | fe2, data = dat, family = poisson)
+expect_equal(fit[["n_perfect_fit"]], 0, info = "no perfect fit, nothing counted")
+expect_false(grepl("perfect fit", paste(capture.output(print(fit)), collapse = "\n")), info = "no perfect fit, nothing printed")
+
+## Fitted values at the bounds: a separation warning, as in glm() ----
+# (an integer regressor: the large coefficients of separation once overflowed
+# DuckDB's DECIMAL arithmetic in the linear predictor)
+sep = data.frame(x = 1:20, y = rep(0:1, each = 10), d = rep(c(0, 1), each = 10))
+expect_warning(dbreg(y ~ x, data = sep, family = binomial), "probabilities numerically 0 or 1", info = "separation: logit")
+expect_warning(dbreg(y ~ x, data = sep, family = binomial("probit")), "probabilities numerically 0 or 1", info = "separation: probit")
+expect_warning(dbreg(y ~ x, data = sep, family = binomial("cloglog")), "probabilities numerically 0 or 1", info = "separation: cloglog")
+set.seed(3)
+sep$cnt = ifelse(sep$d == 1, 0, rpois(20, 3))
+# (glm() stops while the rates are still about 1e-10; at this test's tight
+# tolerance, IRLS goes on until they reach the bound)
+op = options(dbreg.glm_max_iter = 100)
+expect_warning(dbreg(cnt ~ d, data = sep, family = poisson), "rates numerically 0", info = "separation: poisson")
+options(op)
+# (no false alarm: no warning on a well-behaved fit, with or without FE)
+expect_silent(dbreg(bin ~ x1 + x2, data = dat, family = binomial))
+expect_silent(dbreg(cnt ~ x1 + x2 | fe1 + fe2, data = dat, family = poisson))
+
+## Integer regressors (DECIMAL literals on DuckDB) ----
+set.seed(8)
+yr = data.frame(year = sample(1990:2020, 500, TRUE))
+yr$cnt = rpois(500, exp(0.05 * (yr$year - 2000)))
+fit = dbreg(cnt ~ year, data = yr, family = poisson, vcov = "hc1")
+expect_equal(coef(fit), coef(glm(cnt ~ year, poisson, yr, control = glm_tight)), tolerance = tol, info = "integer regressor: poisson")
+expect_equal(vcov(fit), vcov(dbreg(cnt ~ year, data = transform(yr, year = as.numeric(year)), family = poisson, vcov = "hc1")),
+             tolerance = 1e-8, info = "integer regressor: poisson hc1 as double")
+
 options(dbreg.glm_tol = NULL)

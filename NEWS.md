@@ -144,7 +144,9 @@ New features
   clustered standard errors. Convergence, step halving and the small sample
   correction of iid standard errors are those of `fixest::feglm()`, whose
   results they match. `predict()` returns the response or, with
-  `type = "link"`, the linear predictor.
+  `type = "link"`, the linear predictor. FE levels with perfect fit are
+  dropped, and `print()` reports their rows; fitted values numerically 0
+  or 1 give a warning, as in `glm()`, but separation is not removed.
 - `dbreg()` gains an `offset` argument (a column name or one-sided formula,
   as in `fixest`, which can apply `log()`, `exp()` or `sqrt()` to the column,
   e.g. `~log(exposure)`): it enters the linear predictor of GLMs, and linear

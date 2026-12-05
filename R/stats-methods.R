@@ -348,7 +348,9 @@ confint.dbreg = function(object, parm, level = 0.95, fe = FALSE, ...) {
   
   cf = ct[, "estimate"]
   ses = ct[, "std.error"]
-  df = object[["df_residual"]]
+  # (normal quantiles for binomial and Poisson GLMs, whose coefficient table
+  # reports z statistics)
+  df = if (glm_fixed_dispersion(object[["family"]])) Inf else object[["df_residual"]]
   
   a = (1 - level) / 2
   t_crit = qt(1 - a, df)

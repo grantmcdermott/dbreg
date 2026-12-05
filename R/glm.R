@@ -58,6 +58,12 @@ glm_family = function(family) {
   family
 }
 
+# Whether the dispersion is fixed at 1 (binomial and Poisson, not the quasi
+# families): their statistics are z, not t, and use the normal distribution
+glm_fixed_dispersion = function(family) {
+  !is.null(family) && !startsWith(family[["family"]], "quasi")
+}
+
 # SQL of a family, as glue templates: mu (inverse link of {eta}), mu_eta
 # (dmu/deta, of {eta} and {mu}), start (eta at glm()'s starting values, of {y}
 # and the prior weights {w}), var (variance function of {mu}), dev (unit
@@ -267,6 +273,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   # GLMs have no alternating-projections fallback. With one FE, the solve is
   # exact (the FE means) and there is no crosstab: the options don't apply.
   level_tables = character(0)
+  n_perfect_fit = 0
   if (length(fe)) {
     fe_opts = list(max_collect = Inf)
     if (length(fe) > 1) {
@@ -279,7 +286,17 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
         )
       }
     }
+    sample_all = from_statement
     from_statement = glm_drop_perfect_fit(conn, fe, yvar, from_statement, binomial, tmp[["create"]])
+    if (!identical(from_statement, sample_all)) {
+      # The rows dropped (reported by print()): counted only when some were
+      count_rows = function(from) as.numeric(db_query(conn, paste("SELECT", dialect_count(conn, alias = "n"), from))[["n"]])
+      n_perfect_fit = count_rows(sample_all) - count_rows(from_statement)
+      if (verbose) {
+        message(sprintf("[dbreg] %s observation(s) removed because of perfect fit (FE levels whose outcome is all 0%s)",
+                        format(n_perfect_fit, big.mark = ","), if (binomial) " or all 1" else ""))
+      }
+    }
     # The levels of each FE (dbreg_key, idx), which index the values in `a`
     level_tables = vapply(fe, function(f) tmp[["create"]](glue(
       "SELECT {f} AS dbreg_key, ROW_NUMBER() OVER (ORDER BY {f}) AS idx FROM (SELECT * {from_statement}) t GROUP BY {f}"
@@ -357,15 +374,33 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
       a = Map(function(o, n) (o + n) / 2, a_old, new[["a"]])
     )
   }
+  # Fitted values numerically at the bounds of mu, as glm() checks them
+  # (within 10 epsilon of 0, or of 1 for binomial; eta at the link's bounds
+  # gives glm()'s mu of epsilon): a sign of separation
+  eps10 = 10 * .Machine[["double.eps"]]
+  at_bound = if (binomial) {
+    sprintf(
+      "dbreg_mu < %1$.17g OR dbreg_mu > 1 - %1$.17g OR dbreg_eta <= %2$.17g OR dbreg_eta >= %3$.17g",
+      eps10, fsql[["bounds"]][1], fsql[["bounds"]][2]
+    )
+  } else {
+    sprintf("dbreg_mu < %.17g", eps10)
+  }
+  # The deviance of a linear predictor, with attribute `at_bound` (whether
+  # any fitted value is at the bounds)
   deviance_of = function(lp) {
     # (with `overflow`, rows past the bound are flagged rather than summed)
     over = if (isTRUE(fsql[["overflow"]])) sprintf("dbreg_eta > %.17g", fsql[["bounds"]][2]) else "1 = 0"
     dev = glm_fill(fsql[["dev"]], y = yvar, mu = "dbreg_mu")
     out = db_query(conn, paste0(
       "SELECT SUM(CASE WHEN ", over, " THEN 0 ELSE ", pw, " * (", dev, ") END) AS dev, ",
-      "MAX(CASE WHEN ", over, " THEN 1 ELSE 0 END) AS dbreg_over ", working_from(lp)
+      "MAX(CASE WHEN ", over, " THEN 1 ELSE 0 END) AS dbreg_over, ",
+      "MAX(CASE WHEN ", at_bound, " THEN 1 ELSE 0 END) AS dbreg_at_bound ", working_from(lp)
     ))
-    if (out[["dbreg_over"]] > 0) Inf else out[["dev"]]
+    structure(
+      if (out[["dbreg_over"]] > 0) Inf else as.numeric(out[["dev"]]),
+      at_bound = isTRUE(out[["dbreg_at_bound"]] > 0)
+    )
   }
 
   # The first step starts from glm()'s starting values; as in feglm(), the
@@ -482,6 +517,14 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
       if (h) " The coefficients are those of the last, halved, step, and their standard errors are approximate." else ""
     ), call. = FALSE)
   }
+  # (`dev` is the deviance of the accepted state, as glm() checks its mu)
+  if (isTRUE(attr(dev, "at_bound"))) {
+    warning(sprintf(
+      "[dbreg] Fitted %s numerically %s occurred: the outcome may be separated by the regressors or fixed effects, which dbreg does not detect or remove.",
+      if (binomial) "probabilities" else "rates", if (binomial) "0 or 1" else "0"
+    ), call. = FALSE)
+  }
+  dev = as.numeric(dev)
   # The coefficients, deviance and FE values are those of the accepted state
   # (the last fit's, unless its step was halved); the standard errors are
   # those of the last fit
@@ -510,7 +553,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   if (vcov_type_req == "cluster" && ssc == "nested") {
     n_params = n_params - nested_fe_df(inputs, from_statement)
   }
-  fixed_dispersion = !startsWith(family[["family"]], "quasi")
+  fixed_dispersion = glm_fixed_dispersion(family)
   # iid, as fixest: the dispersion (1, or the Pearson statistic over df_res,
   # i.e. the last step's RSS over it) times (n - 1) / (n - K)
   dispersion = if (fixed_dispersion) 1 else fit[["rss"]] / df_res
@@ -545,6 +588,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     deviance = dev,
     iterations = iter,
     step_halvings = halvings,
+    n_perfect_fit = n_perfect_fit,
     fe_values = fe_values
   )
 }
