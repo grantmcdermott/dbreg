@@ -6,6 +6,11 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 Bug fixes
 
+- On DuckDB, HC1 and clustered standard errors no longer fail with "Overflow
+  in multiplication of DECIMAL(18)" when a regressor is an integer column and
+  its coefficient times its values reaches 1000 (e.g. `y ~ year`). The score
+  pass wrote coefficients as decimal literals, which DuckDB multiplies with
+  integer columns in fixed-point arithmetic; they are now double literals.
 - Factor and `i()` levels that contain a backslash (MySQL, MariaDB, Spark) or
   a single quote (Spark) are now matched. These backends read such characters
   differently inside a string literal, so the level's dummy matched no row: it
@@ -131,6 +136,21 @@ New features
   approximate distinct count; and the distinct fixed-effect groups are only
   counted for `verbose` output. On 2e7 rows, this cut the overhead of the
   decision from about 0.3 s to 0.07 s. (#92)
+- Generalized linear models: `dbreg(..., family = poisson)` (also
+  `quasipoisson`, and `binomial` and `quasibinomial` with logit, probit or
+  cloglog links). They are fit by iteratively reweighted least squares, each
+  iteration a weighted least squares pass in SQL, with any number of fixed
+  effects (solved directly at each iteration), weights, and iid, HC1 or
+  clustered standard errors. Convergence, step halving and the small sample
+  correction of iid standard errors are those of `fixest::feglm()`, whose
+  results they match. `predict()` returns the response or, with
+  `type = "link"`, the linear predictor. FE levels with perfect fit are
+  dropped, and `print()` reports their rows; fitted values numerically 0
+  or 1 give a warning, as in `glm()`, but separation is not removed.
+- `dbreg()` gains an `offset` argument (a column name or one-sided formula,
+  as in `fixest`, which can apply `log()`, `exp()` or `sqrt()` to the column,
+  e.g. `~log(exposure)`): it enters the linear predictor of GLMs, and linear
+  models regress the outcome less the offset.
 - `dbbinsreg()` is much faster and lighter on memory for unconstrained
   binscatters (`smooth = 0`, the default). Bin assignment, bin geometry and
   the regression now all run in the database, and only aggregates return to

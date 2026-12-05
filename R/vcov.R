@@ -64,9 +64,12 @@ compute_vcov = function(
 #' @param intercept Optional numeric intercept.
 #' @keywords internal
 sql_linear_predictor = function(x_sql, beta, intercept = NULL) {
+  # Coefficients as literals with an exponent, which SQL reads as doubles: a
+  # plain decimal literal is a DECIMAL on DuckDB, and DECIMAL(18) times an
+  # integer column overflows once the product reaches 10^3 (e.g. 3 * year)
   terms = c(
-    if (!is.null(intercept)) sprintf("%.17g", intercept),
-    if (length(x_sql)) sprintf("%.17g * %s", beta, x_sql)
+    if (!is.null(intercept)) sprintf("%.16e", intercept),
+    if (length(x_sql)) sprintf("%.16e * %s", beta, x_sql)
   )
   if (!length(terms)) {
     return("0")

@@ -47,14 +47,17 @@
 #'   (e.g. an unsupported SQL feature) falls back to alternating projections
 #'   with a warning asking you to report it. `"moments"` uses the direct
 #'   solver without the cap below (an error if it fails). `"iterative"`
-#'   always uses alternating projections.
+#'   always uses alternating projections. GLMs with FE always use the direct
+#'   solver: where a linear model would fall back, they stop with an error,
+#'   and `"iterative"` is an error with two or more FE.
 #'   The reduced system is solved by Jacobi-preconditioned conjugate
 #'   gradients, applied without forming it until the work spent reaches the
 #'   cost of forming it (at most twice the cost of the better choice), with a
 #'   sparse Cholesky preconditioner as a last resort.
 #' - `dbreg.fe_max_crosstab`: Largest number of crosstab rows that `"auto"`
 #'   reads into R from a backend other than DuckDB, where they travel over
-#'   the network; above it, `"auto"` falls back to alternating projections.
+#'   the network; above it, `"auto"` falls back to alternating projections
+#'   for linear models, and stops with an error for GLMs.
 #'   The crosstabs have one row per distinct pair of levels of the largest FE
 #'   and another FE (three numbers), so in a panel they can approach the
 #'   number of data rows times the number of other FE. Default `1e7`. This is
@@ -99,6 +102,16 @@
 #' - `dbreg.ap_batch_size`: Number of cycles per table write for
 #'   `"window"`. Convergence is checked after each batch, so up to
 #'   `dbreg.ap_batch_size - 1` extra cycles may run. Default `3`.
+#'
+#' @section Generalized linear models:
+#' Used by [dbreg()] with a `family` other than `"gaussian"`.
+#'
+#' - `dbreg.glm_tol`: Convergence tolerance of iteratively reweighted least
+#'   squares: the relative change of the deviance,
+#'   `|dev - dev_old| / (0.1 + |dev|)`, as in [stats::glm()] and
+#'   `fixest::feglm()`. Default `1e-8`.
+#' - `dbreg.glm_max_iter`: Maximum number of iterations, and of step halvings
+#'   within one. Default `25`.
 #'
 #' @examples
 #' # Set an option for a block of code, then restore the previous value

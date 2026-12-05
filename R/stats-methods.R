@@ -66,7 +66,20 @@ coef.dbreg = function(object, fe = FALSE, ...) {
 #'   additionally account for residual variance. See
 #'   \code{\link[stats]{predict.lm}} for details.
 #' @param level Confidence level for intervals. Default is 0.95.
+#' @param type For generalized linear models, `"response"` (default, as in
+#'   `fixest`) for predictions on the scale of the outcome, or `"link"` for the
+#'   linear predictor. Ignored for linear models.
 #' @param ... Additional arguments (currently unused).
+#'
+#' @section Generalized linear models:
+#' Predictions add the offset (from `newdata`) and, with fixed effects, the
+#' estimated value of each row's FE levels; rows with a level not seen in
+#' estimation are `NA`. Intervals are not supported.
+#'
+#' @section Offsets:
+#' Predictions with an offset need its column in `newdata`. The cells that
+#' `"compress"` models store don't hold it, so these models predict from
+#' `newdata` only, not from their stored cells (`newdata = NULL` is an error).
 #' 
 #' @section Predicting on "demean" strategy objects:
 #' 
@@ -96,10 +109,19 @@ predict.dbreg = function(
   newdata = NULL,
   interval = c("none", "confidence", "prediction"),
   level = 0.95,
+  type = c("response", "link"),
   ...
 ) {
   interval = match.arg(interval)
+  type = match.arg(type)
   strategy = object[["strategy"]] 
+  family = object[["family"]]
+  # (demeaned OLS rebuilds the FE contribution from newdata; GLMs store it)
+  demean_ols = strategy == "demean" && is.null(family)
+  if (!is.null(family) && interval != "none") {
+    message("Intervals are not supported for GLMs. Returning point predictions.")
+    interval = "none"
+  }
 
   # Demean strategy doesn't support intervals (FE uncertainty not available)
   if (strategy == "demean" && interval != "none") {
@@ -121,7 +143,7 @@ predict.dbreg = function(
 
   # Demean predictions recover the FE contribution via (double) demeaning,
   # which only covers one or two FE
-  if (strategy == "demean" && length(object[["fe"]]) > 2) {
+  if (demean_ols && length(object[["fe"]]) > 2) {
     stop(
       "predict() is not yet supported for demean models with more than two fixed effects.",
       call. = FALSE
@@ -162,6 +184,20 @@ predict.dbreg = function(
   }
   fml_mm = reformulate(terms_rhs, intercept = intercept)
   numeric_vars = c(all.vars(fml_mm), if (strategy == "demean") yvar)
+  # GLMs match each row's FE levels to the stored FE values by key, from
+  # newdata as given (factor labels of numbers can differ, e.g. "1e+05")
+  fe_keys = if (!is.null(object[["fe_values"]])) {
+    lapply(seq_along(fe), function(k) fe_level_key(newdata[[fe[k]]], numeric = isTRUE(attr(object[["fe_values"]][["values"]][[k]], "numeric"))))
+  }
+  # The offset, from newdata as given (before FE columns become factors)
+  off = 0
+  if (!is.null(object[["offset"]])) {
+    if (!object[["offset"]] %in% names(newdata)) {
+      stop(sprintf("newdata must contain the offset column `%s`.", object[["offset"]]), call. = FALSE)
+    }
+    off = newdata[[object[["offset"]]]]
+    if (!is.null(object[["offset_fun"]])) off = match.fun(object[["offset_fun"]])(off)
+  }
   newdata = prepare_model_data(newdata, numeric_vars, fe)
   # (sparse.model.matrix() can't handle backticked, non-syntactic names)
   mm = tryCatch(
@@ -192,7 +228,7 @@ predict.dbreg = function(
   }
   mm = mm[, names(betas), drop = FALSE]
 
-  if (strategy == "demean") {
+  if (demean_ols) {
     # demean: sweep the FE out of the regressors (and recover the outcome's
     # group means, if available, to return level predictions)
     has_y = yvar %in% names(newdata)
@@ -209,7 +245,8 @@ predict.dbreg = function(
       mm = matrix(mm, nrow = 1)
     }
     if (has_y) {
-      y_group_mean = newdata[[yvar]] - sweep_fe(newdata[[yvar]])
+      y = newdata[[yvar]] - off
+      y_group_mean = y - sweep_fe(y)
     } else {
       y_group_mean = 0
       message(sprintf(
@@ -220,9 +257,22 @@ predict.dbreg = function(
   }
 
   # Generate predictions
-  fit = as.vector(mm %*% betas)
-  if (strategy == "demean") {
+  fit = as.vector(mm %*% betas) + off
+  if (demean_ols) {
     fit = fit + y_group_mean
+  }
+  if (!is.null(family)) {
+    # GLM: the FE values of each row's levels, then the inverse link
+    fv = object[["fe_values"]]
+    if (!is.null(fv)) {
+      fit = fit + fv[["constant"]]
+      for (k in seq_along(fe)) {
+        v = fv[["values"]][[k]]
+        fit = fit + v[["value"]][match(fe_keys[[k]], v[["level"]])]
+      }
+    }
+    if (type == "response") fit = family[["linkinv"]](fit)
+    return(fit)
   }
  
   if (interval != "none") {
@@ -298,7 +348,9 @@ confint.dbreg = function(object, parm, level = 0.95, fe = FALSE, ...) {
   
   cf = ct[, "estimate"]
   ses = ct[, "std.error"]
-  df = object[["df_residual"]]
+  # (normal quantiles for binomial and Poisson GLMs, whose coefficient table
+  # reports z statistics)
+  df = if (glm_fixed_dispersion(object[["family"]])) Inf else object[["df_residual"]]
   
   a = (1 - level) / 2
   t_crit = qt(1 - a, df)

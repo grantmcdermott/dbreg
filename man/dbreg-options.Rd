@@ -58,14 +58,17 @@ DuckDB and Spark; on other backends, an error in the direct solver
 (e.g. an unsupported SQL feature) falls back to alternating projections
 with a warning asking you to report it. \code{"moments"} uses the direct
 solver without the cap below (an error if it fails). \code{"iterative"}
-always uses alternating projections.
+always uses alternating projections. GLMs with FE always use the direct
+solver: where a linear model would fall back, they stop with an error,
+and \code{"iterative"} is an error with two or more FE.
 The reduced system is solved by Jacobi-preconditioned conjugate
 gradients, applied without forming it until the work spent reaches the
 cost of forming it (at most twice the cost of the better choice), with a
 sparse Cholesky preconditioner as a last resort.
 \item \code{dbreg.fe_max_crosstab}: Largest number of crosstab rows that \code{"auto"}
 reads into R from a backend other than DuckDB, where they travel over
-the network; above it, \code{"auto"} falls back to alternating projections.
+the network; above it, \code{"auto"} falls back to alternating projections
+for linear models, and stops with an error for GLMs.
 The crosstabs have one row per distinct pair of levels of the largest FE
 and another FE (three numbers), so in a panel they can approach the
 number of data rows times the number of other FE. Default \code{1e7}. This is
@@ -116,6 +119,19 @@ table write is costly, and \code{"join"} elsewhere.
 \item \code{dbreg.ap_batch_size}: Number of cycles per table write for
 \code{"window"}. Convergence is checked after each batch, so up to
 \code{dbreg.ap_batch_size - 1} extra cycles may run. Default \code{3}.
+}
+}
+
+\section{Generalized linear models}{
+
+Used by \code{\link[=dbreg]{dbreg()}} with a \code{family} other than \code{"gaussian"}.
+\itemize{
+\item \code{dbreg.glm_tol}: Convergence tolerance of iteratively reweighted least
+squares: the relative change of the deviance,
+\verb{|dev - dev_old| / (0.1 + |dev|)}, as in \code{\link[stats:glm]{stats::glm()}} and
+\code{fixest::feglm()}. Default \code{1e-8}.
+\item \code{dbreg.glm_max_iter}: Maximum number of iterations, and of step halvings
+within one. Default \code{25}.
 }
 }
 

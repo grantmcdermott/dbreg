@@ -744,6 +744,39 @@ db_query = function(conn, sql, keys = character()) {
   integer64_to_double(res, setdiff(names(res), keys))
 }
 
+#' Keys of FE levels, for matching them in R
+#'
+#' The same level must give the same key whether it comes from the database
+#' (whose driver may return BIGINT as integer64 or as a double) or from
+#' `newdata`: `as.character()` gives `"1e+05"` for the double 100000 but
+#' `"100000"` for the integer64 one. Numbers are written losslessly, element
+#' by element: integers (below 2^53) in full, other doubles to 17 significant
+#' digits. With `numeric = TRUE` (levels stored from a numeric column),
+#' strings and factors are read as numbers first, so that a factor with
+#' labels such as `"1e+05"` matches too.
+#'
+#' @param x FE column: numbers (double, integer or integer64), strings,
+#'   factors, ...
+#' @param numeric Whether to key `x` as numbers (default: if it is numeric).
+#' @return Character vector.
+#' @keywords internal
+fe_level_key = function(x, numeric = is.numeric(x) || inherits(x, "integer64")) {
+  if (inherits(x, "integer64")) {
+    return(as.character(x))
+  }
+  if (!numeric) {
+    return(as.character(x))
+  }
+  if (!is.numeric(x)) {
+    x = suppressWarnings(as.numeric(as.character(x)))
+  }
+  whole = !is.na(x) & is.finite(x) & x == round(x) & abs(x) < 2^53
+  out = sprintf("%.17g", x)
+  out[whole] = sprintf("%.0f", x[whole])
+  out[is.na(x)] = NA_character_
+  out
+}
+
 # Build the R data used by model matrices and numeric calculations. Cell and
 # cluster matching can still use the exact columns in the query result.
 prepare_model_data = function(data, numeric_vars, fe = character()) {

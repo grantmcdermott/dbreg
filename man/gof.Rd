@@ -12,7 +12,7 @@ gof(object, ...)
 \item{...}{Additional arguments (currently unused)}
 }
 \value{
-Named vector with r2, adj_r2, and rmse
+Named vector with r2, adj_r2, and rmse (for GLMs, the deviance)
 }
 \description{
 Calculate goodness-of-fit metrics for dbreg objects

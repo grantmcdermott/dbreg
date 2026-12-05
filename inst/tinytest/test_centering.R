@@ -240,3 +240,29 @@ expect_equal(bins$points$fit - 1e8, bins0$points$fit, tolerance = 1e-6, info = "
 fit = dbreg(y0 ~ x1 + x2, data = dat, strategy = "moments")
 expect_false(grepl("- CAST", fit$query_string, fixed = TRUE), info = "ordinary data: moments are not re-centered")
 expect_equal(est(fit), coef(ref0), tolerance = tol, info = "ordinary data: coefficients")
+
+## ---- Integer regressors in the score pass -----------------------------------
+
+# Coefficients enter SQL as literals: on DuckDB a plain decimal literal times
+# an integer column is DECIMAL(18) arithmetic, which overflowed once the
+# product reached 1000 (here 3 * year), so HC1 and clustered standard errors
+# failed. Integer columns must give the doubles' results.
+set.seed(5)
+yr = data.frame(year = sample(1990:2020, 500, TRUE), g = sample.int(20, 500, TRUE))
+yr$y = 3 * yr$year + rnorm(500)
+yr_dbl = transform(yr, year = as.numeric(year))
+for (v in list("hc1", ~g)) {
+  label = if (is.character(v)) v else "cluster"
+  for (s in c("moments", "demean", "mundlak")) {
+    fml = if (s == "moments") y ~ year else y ~ year | g
+    fit = tryCatch(dbreg(fml, data = yr, strategy = s, vcov = v), error = function(e) e)
+    expect_false(inherits(fit, "error"), info = paste("integer regressor:", s, label))
+    if (!inherits(fit, "error")) {
+      expect_equal(vcov(fit), vcov(dbreg(fml, data = yr_dbl, strategy = s, vcov = v)), tolerance = 1e-8,
+                   info = paste("integer regressor matches double:", s, label))
+    }
+  }
+}
+ref = feols(y ~ year, yr, vcov = "hc1")
+expect_equal(se_of(dbreg(y ~ year, data = yr, vcov = "hc1")), se(ref), tolerance = 1e-6, check.attributes = FALSE,
+             info = "integer regressor: HC1 standard errors as fixest")

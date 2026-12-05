@@ -223,6 +223,22 @@ dat$lvl = sample(c("a", "b\\c", "d'e"), n, TRUE)
 # "zoe" next to "zoe" with an accent, which accent-insensitive collations
 # (the default on MySQL and MariaDB) read as one level.
 dat$ulvl = sample(c("a", "zo\u00eb", "\u6771\u4eac"), n, TRUE)
+# A heavy-tailed regressor: Poisson IRLS with 2 FE halves its steps (at
+# each of its first three iterations), whose FE values are new states too
+set.seed(7)
+dat$xh = rt(n, 2)
+dat$cnth = rpois(n, exp(pmin(1.2 * dat$xh + rnorm(30)[dat$fe1], 8)))
+# Overflowing first step (see the backend loop), and its fit on DuckDB in
+# memory, the reference for every backend
+set.seed(2)
+dat_ov = data.frame(x = runif(1500), w = 1)
+dat_ov$y = rpois(1500, exp(5 * dat_ov$x))
+dat_ov = rbind(dat_ov, data.frame(x = 200, w = 0.01, y = 0))
+if ("family" %in% names(formals(dbreg))) {
+  op = options(dbreg.glm_max_iter = 5)
+  coef_ov = suppressWarnings(coef(dbreg(y ~ x, data = dat_ov, family = poisson, weights = "w")))
+  options(op)
+}
 # Group means of the regressors by fe1: the Mundlak reference (R side only)
 mundlak_dat = transform(dat, m_d1 = ave(d1, fe1), m_x1 = ave(x1, fe1))
 
@@ -339,7 +355,13 @@ if ("family" %in% names(formals(dbreg))) {
          ref = suppressMessages(fepois(cnt ~ x1, data = dat, vcov = "iid"))),
     list(label = "poisson 1 FE",
          db = function(conn) dbreg(cnt ~ x1 | fe2, conn = conn, table = "dat", family = poisson, vcov = ~cl),
-         ref = suppressMessages(fepois(cnt ~ x1 | fe2, data = dat, vcov = ~cl, fixef.rm = "none")), tol = tol_ap)
+         ref = suppressMessages(fepois(cnt ~ x1 | fe2, data = dat, vcov = ~cl, fixef.rm = "none")), tol = tol_ap),
+    list(label = "poisson 2 FE, step halving",
+         db = function(conn) dbreg(cnth ~ xh | fe1 + fe2, conn = conn, table = "dat", family = poisson),
+         ref = suppressMessages(fepois(cnth ~ xh | fe1 + fe2, data = dat, vcov = "iid", fixef.rm = "none")), tol = tol_ap),
+    list(label = "poisson, offset ~log()",
+         db = function(conn) dbreg(cnt ~ x1 + x2, conn = conn, table = "dat", family = poisson, offset = ~log(w)),
+         ref = suppressMessages(fepois(cnt ~ x1 + x2, data = dat, offset = ~log(w), vcov = "iid")))
   ))
 }
 
@@ -376,6 +398,14 @@ for (backend in backends_requested()) {
     expect_identical(stored[["g1"]], up[["g1"]], info = paste0("[", backend, "] upload (g1)"))
   }
   dbreg:::dialect_drop_table(conn, conn, up_table)
+  # No rows (one FE: no levels left to solve), as an empty table
+  stored = tryCatch({
+    dbreg:::dialect_write_temp_table(conn, conn, up_table, up[0, ])
+    DBI::dbGetQuery(conn, paste("SELECT COUNT(*) AS n FROM", up_table))
+  }, error = function(e) e)
+  expect_true(!inherits(stored, "error") && as.numeric(stored[["n"]]) == 0,
+              info = paste0("[", backend, "] upload of no rows", if (inherits(stored, "error")) paste(":", conditionMessage(stored))))
+  dbreg:::dialect_drop_table(conn, conn, up_table)
 
   for (case in cases) {
     info = paste0("[", backend, "] ", case[["label"]])
@@ -398,6 +428,39 @@ for (backend in backends_requested()) {
     expect_equal(unname(coef(fit)[nm]), unname(b_ref[nm]), tolerance = ctol, info = paste(info, "(coef)"))
     expect_equal(unname(sqrt(diag(V)[nm])), unname(as.vector(se_ref[nm])), tolerance = ctol, info = paste(info, "(se)"))
     expect_equal(as.numeric(fit[["nobs_orig"]]), as.numeric(nobs(ref)), info = paste(info, "(nobs)"))
+  }
+
+  # GLMs with FE stop at the crosstab cap off DuckDB (no AP fallback), and
+  # linear models fall back to AP there
+  if (backend != "duckdb" && "family" %in% names(formals(dbreg))) {
+    op = options(dbreg.fe_max_crosstab = 5, dbreg.ap_solver = "auto")
+    fit = tryCatch(suppressMessages(dbreg(cnt ~ x1 | fe1 + fe2, conn = conn, table = "dat", family = poisson)), error = function(e) e)
+    expect_true(inherits(fit, "error") && grepl("fe_max_crosstab", conditionMessage(fit)) && !grepl("mundlak", conditionMessage(fit)),
+                info = paste0("[", backend, "] GLM at the crosstab cap: an error"))
+    # "moments" lifts the cap
+    options(dbreg.ap_solver = "moments")
+    fit = tryCatch(suppressMessages(dbreg(cnt ~ x1 | fe1 + fe2, conn = conn, table = "dat", family = poisson)), error = function(e) e)
+    ref = suppressMessages(fepois(cnt ~ x1 | fe1 + fe2, data = dat, fixef.rm = "none"))
+    expect_true(!inherits(fit, "error") && isTRUE(all.equal(unname(coef(fit)), unname(coef(ref)), tolerance = tol_ap)),
+                info = paste0("[", backend, "] GLM with dbreg.ap_solver = \"moments\": no cap", if (inherits(fit, "error")) paste(":", conditionMessage(fit))))
+    options(op)
+  }
+
+  # A first step that overshoots (a high-leverage row of tiny weight): eta
+  # passes exp()'s range, an error on Postgres and SQL Server, where DuckDB
+  # gives Inf and halves the step. Every backend follows DuckDB's path.
+  if ("family" %in% names(formals(dbreg))) {
+    fin_ov = tryCatch(backend_fixture(backend, conn, "dat_ov", dat_ov), error = function(e) e)
+    if (inherits(fin_ov, "error")) {
+      expect_true(FALSE, info = paste0("[", backend, "] write overflow fixture: ", conditionMessage(fin_ov)))
+    } else {
+      op = options(dbreg.glm_max_iter = 5)
+      fit = suppressWarnings(tryCatch(dbreg(y ~ x, conn = conn, table = "dat_ov", family = poisson, weights = "w"), error = function(e) e))
+      options(op)
+      expect_true(!inherits(fit, "error") && isTRUE(all.equal(coef(fit), coef_ov, tolerance = 1e-8)),
+                  info = paste0("[", backend, "] poisson, overflowing step: DuckDB's path", if (inherits(fit, "error")) paste(":", conditionMessage(fit))))
+      fin_ov()
+    }
   }
 
   # NaN is missing, where a floating-point NaN is a value rather than a NULL

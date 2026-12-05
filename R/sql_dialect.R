@@ -371,6 +371,21 @@ dialect_approx_count_distinct = function(backend, cols) {
   }
 }
 
+#' Natural logarithm
+#'
+#' `LN()` on most backends. SQL Server calls it `LOG()`. RSQLite's SQLite has
+#' no `LN()`, and its `LOG()` is natural while SQLite's built-in `log()` is
+#' base 10, so SQLite divides by `LOG(e)`: right in either case.
+#' @inheritParams dialect_cast_double
+#' @keywords internal
+dialect_ln = function(backend, x) {
+  switch(dialect_backend(backend),
+    sqlserver = sprintf("LOG(%s)", x),
+    sqlite = sprintf("(LOG(%s) / LOG(2.718281828459045))", x),
+    sprintf("LN(%s)", x)
+  )
+}
+
 #' Random number expression
 #' @param backend Backend name from [detect_backend()], or a connection.
 #' @return SQL expression for a random value (e.g. `"RANDOM()"`, `"NEWID()"`).
@@ -550,6 +565,14 @@ dialect_write_temp_table = function(backend, conn, name, data, max_bytes = 4 * 1
   }
   if (!all(vapply(data, function(x) is.numeric(x) && all(is.finite(x)), logical(1)))) {
     stop("Only finite numbers can be written as SQL literals.", call. = FALSE)
+  }
+  if (!nrow(data)) {
+    # An empty table with the columns' types (as JSON, `[[]]` would explode
+    # into one empty row, whose r[0] is out of bounds: one FE in a GLM)
+    cols = ifelse(vapply(data, is.integer, logical(1)), dialect_cast_int(backend, "NULL"), dialect_cast_double(backend, "NULL"))
+    return(invisible(dialect_create_temp_table(backend, conn, name, paste0(
+      "SELECT ", paste(cols, "AS", names(data), collapse = ", "), " FROM (SELECT 1 AS dbreg_one) t WHERE 1 = 0"
+    ))))
   }
   # One JSON array of rows per statement: a single string literal, which the
   # parser reads far faster than as many VALUES rows (and exactly: 17

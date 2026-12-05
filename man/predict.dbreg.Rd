@@ -9,6 +9,7 @@
   newdata = NULL,
   interval = c("none", "confidence", "prediction"),
   level = 0.95,
+  type = c("response", "link"),
   ...
 )
 }
@@ -27,11 +28,29 @@ additionally account for residual variance. See
 
 \item{level}{Confidence level for intervals. Default is 0.95.}
 
+\item{type}{For generalized linear models, \code{"response"} (default, as in
+\code{fixest}) for predictions on the scale of the outcome, or \code{"link"} for the
+linear predictor. Ignored for linear models.}
+
 \item{...}{Additional arguments (currently unused).}
 }
 \description{
 Predict method for dbreg objects
 }
+\section{Generalized linear models}{
+
+Predictions add the offset (from \code{newdata}) and, with fixed effects, the
+estimated value of each row's FE levels; rows with a level not seen in
+estimation are \code{NA}. Intervals are not supported.
+}
+
+\section{Offsets}{
+
+Predictions with an offset need its column in \code{newdata}. The cells that
+\code{"compress"} models store don't hold it, so these models predict from
+\code{newdata} only, not from their stored cells (\code{newdata = NULL} is an error).
+}
+
 \section{Predicting on "demean" strategy objects}{
 
 
