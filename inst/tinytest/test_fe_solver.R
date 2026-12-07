@@ -212,9 +212,9 @@ expect_error(
   "dbreg.fe_max_crosstab", class = "dbreg_fe_unsolved", info = "sparse crosstab one row above the cap"
 )
 
-# The uploaded FE values: one row per idx = 1, ..., m
-DBI::dbExecute(con, "CREATE TEMPORARY TABLE g_sent AS SELECT * FROM (VALUES (1), (2), (3), (4)) t(idx)")
-DBI::dbExecute(con, "CREATE TEMPORARY TABLE g_repeated AS SELECT * FROM (VALUES (1), (1), (3), (3)) t(idx)")
+# The uploaded FE values: one row per dbreg_idx = 1, ..., m
+DBI::dbExecute(con, "CREATE TEMPORARY TABLE g_sent AS SELECT * FROM (VALUES (1), (2), (3), (4)) t(dbreg_idx)")
+DBI::dbExecute(con, "CREATE TEMPORARY TABLE g_repeated AS SELECT * FROM (VALUES (1), (1), (3), (3)) t(dbreg_idx)")
 expect_true(dbreg:::fe_values_stored(con, "g_sent", 4), info = "stored as sent")
 expect_false(dbreg:::fe_values_stored(con, "g_repeated", 4), info = "repeated rows (the Databricks ODBC driver, batched inserts)")
 expect_false(dbreg:::fe_values_stored(con, "g_sent", 5), info = "missing rows")
@@ -252,7 +252,7 @@ swap("build_fe_solver_frame", old_frame)
 # A driver that stores other rows than the ones sent: caught before the rows
 # are joined to the data ("auto" falls back to AP, "moments" errors)
 old_write = swap("dialect_write_temp_table", function(backend, conn, name, data, ...) {
-  data[["idx"]][2L] = 1L
+  data[["dbreg_idx"]][2L] = 1L
   DBI::dbWriteTable(conn, name, data, temporary = TRUE)
 })
 expect_message(

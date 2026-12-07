@@ -10,8 +10,7 @@ build_fe_solver_frame(
   x_names,
   tag = "dbreg",
   max_collect = Inf,
-  base = NULL,
-  mu = NULL
+  base = NULL
 )
 }
 \arguments{
@@ -31,16 +30,15 @@ back to alternating projections).}
 step's linear predictor). It then needs \code{inputs[["fe_index"]]}, the
 \code{\link[=fe_index]{fe_index()}} of the level tables its level numbers refer to. By default
 both are built here from \code{from_statement}.}
-
-\item{mu}{Optional weighted means of Z over \code{base}, as
-\code{fe_solver_mu_terms()} sums them (GLMs sum them with the deviance).}
 }
 \value{
 The frame (see \code{R/frames.R}), whose \code{cleanup(keep)} drops the
 temporary tables it created but \code{keep}, and \code{fe_values}: \code{mu} (the means
 Z was centered at) and, for each FE in the order of \code{fe}, the \code{tables}
-holding its values (\code{idx}, then \code{g0}, \code{g1}, ... for the columns of Z, \code{g0}
-that of y) and the \code{offsets} added to its level number to give \code{idx};
+holding its values (\code{dbreg_idx}, then \code{dbreg_g0}, \code{dbreg_g1}, ... for the
+columns of Z, \code{dbreg_g0} that of y; names that can't clash with the
+columns of the data they are joined to) and the \code{offsets} added to its
+level number to give \code{dbreg_idx};
 \code{value_tables} lists these tables once each.
 }
 \description{

@@ -370,7 +370,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
 
   # The state of the iterations: eta = x'b + c + offset + the FE values, the
   # sum of `terms`. A term is FE k's value in a table of FE values (`table`,
-  # read at idx = level number + `offset`): the linear combination `coef` of
+  # read at dbreg_idx = level number + `offset`): the linear combination `coef` of
   # its columns `cols`. A direct solve leaves the FE values of each column of
   # Z (those of z less those of X times b, as Z was centered at `mu`), so the
   # state after a step reads them where the solve left them, without
@@ -379,7 +379,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   frame_state = function(frame, b) {
     fv = frame[["fe_values"]]
     terms = lapply(seq_along(fe), function(k) {
-      list(k = k, table = fv[["tables"]][k], offset = fv[["offsets"]][k], cols = sprintf("g%d", seq_along(fv[["mu"]]) - 1L), coef = c(1, -b))
+      list(k = k, table = fv[["tables"]][k], offset = fv[["offsets"]][k], cols = sprintf("dbreg_g%d", seq_along(fv[["mu"]]) - 1L), coef = c(1, -b))
     })
     list(b = b, c = fv[["mu"]][1] - sum(b * fv[["mu"]][-1]), terms = terms)
   }
@@ -390,7 +390,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     list(
       joins = vapply(seq_along(terms), function(i) {
         tm = terms[[i]]
-        sprintf("LEFT JOIN %s %s ON %s = %s.idx", tm[["table"]], alias[i], fe_level_idx(idx[tm[["k"]]], tm[["offset"]]), alias[i])
+        sprintf("LEFT JOIN %s %s ON %s = %s.dbreg_idx", tm[["table"]], alias[i], fe_level_idx(idx[tm[["k"]]], tm[["offset"]]), alias[i])
       }, character(1)),
       values = vapply(seq_along(terms), function(i) {
         sprintf("COALESCE(%s, 0)", sql_linear_predictor(paste0(alias[i], ".", terms[[i]][["cols"]]), terms[[i]][["coef"]]))
@@ -413,13 +413,13 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   }
   halfway = function(old, new) {
     terms = c(
-      lapply(old[["terms"]], function(tm) modifyList(tm, list(coef = tm[["coef"]] / 2))),
-      lapply(new[["terms"]], function(tm) modifyList(tm, list(coef = tm[["coef"]] / 2)))
+      lapply(old[["terms"]], function(tm) utils::modifyList(tm, list(coef = tm[["coef"]] / 2))),
+      lapply(new[["terms"]], function(tm) utils::modifyList(tm, list(coef = tm[["coef"]] / 2)))
     )
     # (terms of the same columns add up: repeated halvings join each table once)
     id = vapply(terms, function(tm) paste(tm[["k"]], tm[["table"]], tm[["offset"]], paste(tm[["cols"]], collapse = ",")), character(1))
     terms = lapply(split(terms, factor(id, unique(id))), function(same) {
-      modifyList(same[[1]], list(coef = Reduce(`+`, lapply(same, `[[`, "coef"))))
+      utils::modifyList(same[[1]], list(coef = Reduce(`+`, lapply(same, `[[`, "coef"))))
     })
     list(
       b = (old[["b"]] + new[["b"]]) / 2,
@@ -441,7 +441,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     state[["terms"]] = lapply(seq_along(fe), function(k) {
       ts = terms_sql(state[["terms"]][ks == k], rep("l.dbreg_idx", length(fe)))
       sql = paste0(
-        "SELECT l.dbreg_idx AS idx, ", paste(c(ts[["values"]], "0"), collapse = " + "), " AS dbreg_a FROM ",
+        "SELECT l.dbreg_idx, ", paste(c(ts[["values"]], "0"), collapse = " + "), " AS dbreg_a FROM ",
         key[k], " l ", paste(ts[["joins"]], collapse = " ")
       )
       tb = if (hold_rows) tmp[["create"]](sql) else tmp[["write"]](as.data.frame(lapply(dbGetQuery(conn, sql), as.numeric)))
@@ -462,10 +462,8 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
         "SELECT ", paste(c(fe_solver_base_select(step, x_sql, sprintf("dbreg_fes_i%d", seq_along(fe))), "dbreg_dev", "dbreg_over", "dbreg_at_bound"), collapse = ", "),
         " ", working_from(lp)
       ))
-      # (with the means the next solve centers Z at)
-      nv = length(x_names) + 1L
-      d = db_query(conn, paste0("SELECT ", paste(c(glm_deviance_terms, fe_solver_mu_terms(nv)), collapse = ", "), " FROM ", tb))
-      return(list(lp = lp, base = tb, dev = glm_deviance(d), mu = unname(vapply(d[sprintf("m%d", seq_len(nv) - 1L)], as.numeric, numeric(1)))))
+      dev = glm_deviance(db_query(conn, paste0("SELECT ", paste(glm_deviance_terms, collapse = ", "), " FROM ", tb)))
+      return(list(lp = lp, base = tb, dev = dev))
     }
     frame = no_fe_frame(lp)
     m = moments(frame)
@@ -512,7 +510,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
         frame = NULL
       }
       frame = tryCatch(
-        build_fe_solver_frame(step, x_sql, x_names, max_collect = fe_opts[["max_collect"]], base = pass[["base"]], mu = pass[["mu"]]),
+        build_fe_solver_frame(step, x_sql, x_names, max_collect = fe_opts[["max_collect"]], base = pass[["base"]]),
         error = fe_failed
       )
       frame_pass = pass

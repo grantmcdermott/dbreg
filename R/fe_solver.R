@@ -78,16 +78,16 @@
 #'   step's linear predictor). It then needs `inputs[["fe_index"]]`, the
 #'   [fe_index()] of the level tables its level numbers refer to. By default
 #'   both are built here from `from_statement`.
-#' @param mu Optional weighted means of Z over `base`, as
-#'   `fe_solver_mu_terms()` sums them (GLMs sum them with the deviance).
 #' @return The frame (see `R/frames.R`), whose `cleanup(keep)` drops the
 #'   temporary tables it created but `keep`, and `fe_values`: `mu` (the means
 #'   Z was centered at) and, for each FE in the order of `fe`, the `tables`
-#'   holding its values (`idx`, then `g0`, `g1`, ... for the columns of Z, `g0`
-#'   that of y) and the `offsets` added to its level number to give `idx`;
+#'   holding its values (`dbreg_idx`, then `dbreg_g0`, `dbreg_g1`, ... for the
+#'   columns of Z, `dbreg_g0` that of y; names that can't clash with the
+#'   columns of the data they are joined to) and the `offsets` added to its
+#'   level number to give `dbreg_idx`;
 #'   `value_tables` lists these tables once each.
 #' @keywords internal
-build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_collect = Inf, base = NULL, mu = NULL) {
+build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_collect = Inf, base = NULL) {
   env2env(
     inputs,
     environment(),
@@ -140,9 +140,10 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
 
   # Center Z at its weighted means, so that large constant offsets don't swamp
   # the residual scale of the solve (FE absorb constants: E is unchanged)
-  if (is.null(mu)) {
-    mu = as.numeric(q(paste0("SELECT ", paste(fe_solver_mu_terms(nv), collapse = ", "), " FROM ", base))[1, ])
-  }
+  mu = as.numeric(q(paste0(
+    "SELECT ", paste(sprintf("SUM(dbreg_fes_w * %s) / SUM(dbreg_fes_w) AS m%d", zc, j), collapse = ", "),
+    " FROM ", base, " WHERE dbreg_fes_w > 0"
+  ))[1, ])
   zcm = sprintf("(%s - %.17g)", zc, mu)
 
   # One FE (GLMs): its values are the weighted means of Z by level, a1 = D1^-1 s
@@ -150,7 +151,7 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     tables = tmp("v1")
     offsets = 0
     dialect_create_temp_table(backend, conn, tables, paste0(
-      "SELECT ", ic[1], " AS idx, ", paste(sprintf("SUM(dbreg_fes_w * %s) / SUM(dbreg_fes_w) AS g%d", zcm, j), collapse = ", "),
+      "SELECT ", ic[1], " AS dbreg_idx, ", paste(sprintf("SUM(dbreg_fes_w * %s) / SUM(dbreg_fes_w) AS dbreg_g%d", zcm, j), collapse = ", "),
       " FROM ", base, " WHERE dbreg_fes_w > 0 GROUP BY ", ic[1]
     ))
     if (verbose) {
@@ -306,15 +307,15 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
 
     # FE values: a2 uploaded, a1 = D1^-1 (s - N1 a2) in the database
     gt = tmp("g")
-    dialect_write_temp_table(backend, conn, gt, stats::setNames(data.frame(seq_len(m), sol[["x"]]), c("idx", sprintf("g%d", j))))
+    dialect_write_temp_table(backend, conn, gt, stats::setNames(data.frame(seq_len(m), sol[["x"]]), c("dbreg_idx", sprintf("dbreg_g%d", j))))
     if (!fe_values_stored(conn, gt, m)) {
       fe_unsolved("the database did not store the solved FE values as sent (a driver that miswrites rows)")
     }
     dialect_create_temp_table(backend, conn, vals, paste0(
-      "SELECT l.idx, ",
-      paste(sprintf("(l.s%d - COALESCE(t.c%d, 0)) / l.n AS g%d", j, j, j), collapse = ", "),
-      " FROM ", lv, " l LEFT JOIN (SELECT c.bi, ", paste(sprintf("SUM(c.n * g.g%d) AS c%d", j, j), collapse = ", "),
-      " FROM ", ct, " c JOIN ", gt, " g ON c.idx = g.idx GROUP BY c.bi) t ON l.idx = t.bi"
+      "SELECT l.idx AS dbreg_idx, ",
+      paste(sprintf("(l.s%d - COALESCE(t.c%d, 0)) / l.n AS dbreg_g%d", j, j, j), collapse = ", "),
+      " FROM ", lv, " l LEFT JOIN (SELECT c.bi, ", paste(sprintf("SUM(c.n * g.dbreg_g%d) AS c%d", j, j), collapse = ", "),
+      " FROM ", ct, " c JOIN ", gt, " g ON c.idx = g.dbreg_idx GROUP BY c.bi) t ON l.idx = t.bi"
     ))
 
     # (the level sums and the crosstab are read no more: dropped now rather
@@ -322,7 +323,7 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     for (tb in c(ct, lev)) dialect_drop_table(backend, conn, tb)
     created[["tables"]] = setdiff(created[["tables"]], c(ct, lev))
 
-    # The tables of the FE values, in the order of `fe`, read at idx = level
+    # The tables of the FE values, in the order of `fe`, read at dbreg_idx = level
     # number + offset. The other FE are read from gt, indexed over all of them;
     # where a query can't read a temp table twice, a table per FE when there are
     # several.
@@ -336,8 +337,8 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
       } else {
         tables[others[o]] = tmp(sprintf("v%d", others[o]))
         dialect_create_temp_table(backend, conn, tables[others[o]], paste0(
-          "SELECT idx - ", sprintf("%.0f", offset[o]), " AS idx, ", paste(sprintf("g%d", j), collapse = ", "), " FROM ", gt,
-          " WHERE idx > ", sprintf("%.0f", offset[o]), " AND idx <= ", sprintf("%.0f", offset[o] + G[others[o]])
+          "SELECT dbreg_idx - ", sprintf("%.0f", offset[o]), " AS dbreg_idx, ", paste(sprintf("dbreg_g%d", j), collapse = ", "), " FROM ", gt,
+          " WHERE dbreg_idx > ", sprintf("%.0f", offset[o]), " AND dbreg_idx <= ", sprintf("%.0f", offset[o] + G[others[o]])
         ))
       }
     }
@@ -348,9 +349,9 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   alias = sprintf("f%d", seq_along(fe))
   tilde = sprintf(
     "(b.%s - %.17g - %s) AS %s_tilde",
-    zc, mu, vapply(j, function(jj) paste(sprintf("COALESCE(%s.g%d, 0)", alias, jj), collapse = " - "), character(1)), vars
+    zc, mu, vapply(j, function(jj) paste(sprintf("COALESCE(%s.dbreg_g%d, 0)", alias, jj), collapse = " - "), character(1)), vars
   )
-  joins = sprintf("LEFT JOIN %s %s ON %s = %s.idx", tables, alias, fe_level_idx(paste0("b.", ic), offsets), alias)
+  joins = sprintf("LEFT JOIN %s %s ON %s = %s.dbreg_idx", tables, alias, fe_level_idx(paste0("b.", ic), offsets), alias)
   id_cols = unique(c(fe, cluster_var))
   id_cols = id_cols[!is.na(id_cols) & id_cols != ""]
   ok = TRUE
@@ -372,15 +373,6 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     ap_tol = 0, # (no AP: only rounding noise left, see absorbed_regressors())
     cleanup = cleanup,
     fe_values = list(mu = mu, tables = tables, offsets = offsets, value_tables = unique(tables))
-  )
-}
-
-# The weighted means of Z over the rows of positive weight of a direct
-# solve, as aggregates (m0 for y, then one per regressor; nv columns)
-fe_solver_mu_terms = function(nv) {
-  sprintf(
-    "SUM(CASE WHEN dbreg_fes_w > 0 THEN dbreg_fes_w * dbreg_fes_z%1$d END) / SUM(CASE WHEN dbreg_fes_w > 0 THEN dbreg_fes_w END) AS m%1$d",
-    seq_len(nv) - 1L
   )
 }
 
@@ -425,7 +417,8 @@ fe_index = function(conn, tables) {
 #' (`dbreg_fes_z0` for y, then one per regressor), the weights (`dbreg_fes_w`)
 #' and the level numbers of the FE (`dbreg_fes_i1`, ...).
 #'
-#' @inheritParams build_fe_solver_frame
+#' @param inputs Inputs environment.
+#' @param x_sql SQL expressions of the regressors.
 #' @param idx_sql SQL of the level number of each FE.
 #' @return SELECT list.
 #' @keywords internal
@@ -445,14 +438,14 @@ fe_solver_base_select = function(inputs, x_sql, idx_sql) {
   )
 }
 
-# Whether the uploaded FE values hold idx = 1, ..., m once each. Every later
-# join is on idx, so a driver that stores other rows than the ones sent (the
+# Whether the uploaded FE values hold dbreg_idx = 1, ..., m once each. Every
+# later join is on it, so a driver that stores other rows than the ones sent (the
 # Databricks ODBC driver has, in batched inserts, without an error) would
 # drop and duplicate observations silently.
 fe_values_stored = function(conn, table, m) {
   stored = dbGetQuery(conn, paste0(
-    "SELECT ", dialect_count(conn, alias = "n"), ", ", dialect_count(conn, "idx", distinct = TRUE, alias = "n_distinct"),
-    ", MIN(idx) AS lo, MAX(idx) AS hi FROM ", table
+    "SELECT ", dialect_count(conn, alias = "n"), ", ", dialect_count(conn, "dbreg_idx", distinct = TRUE, alias = "n_distinct"),
+    ", MIN(dbreg_idx) AS lo, MAX(dbreg_idx) AS hi FROM ", table
   ))
   stored = vapply(stored, as.numeric, numeric(1))
   isTRUE(all(stored == c(m, m, 1, m)))

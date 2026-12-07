@@ -94,6 +94,10 @@ expect_true(fit[["nobs_orig"]] < n, info = "perfect-fit levels dropped")
 check(cnt ~ x1 + x2 + f | fe1, poisson(), "poisson 1 FE hc1", list(vcov = "hc1"), list(vcov = "hetero"))
 check(cnt ~ x1 + x2 | fe1 + fe2, poisson(), "poisson 2 FE")
 check(cnt ~ x1 + x2 | fe1_chr + fe2, poisson(), "poisson 2 FE, character keys")
+# Regressors named like the columns of the internal FE tables
+dat_names = transform(dat, g0 = x1, g1 = x2, idx = x1 * x2)
+check(cnt ~ g0 + g1 + idx | fe1 + fe2, poisson(), "poisson 2 FE, regressors named g0, g1, idx", data = dat_names)
+check(cnt ~ g0 + idx | fe1, poisson(), "poisson 1 FE, regressors named g0, idx", data = dat_names)
 check(cnt ~ x1 + x2 | fe1 + fe2 + fe3, poisson(), "poisson 3 FE, weights, cluster",
       list(vcov = ~cl, weights = "w"), list(vcov = ~cl, weights = ~w))
 check(cnt ~ x1 + x2 | fe1 + fe2 + fe3, poisson(), "poisson 3 FE, cluster, nested ssc",

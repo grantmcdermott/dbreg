@@ -9,6 +9,8 @@ fe_solver_base_select(inputs, x_sql, idx_sql)
 \arguments{
 \item{inputs}{Inputs environment.}
 
+\item{x_sql}{SQL expressions of the regressors.}
+
 \item{idx_sql}{SQL of the level number of each FE.}
 }
 \value{
