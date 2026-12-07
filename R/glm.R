@@ -459,7 +459,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   evaluate = function(lp) {
     if (length(fe)) {
       tb = tmp[["create"]](paste0(
-        "SELECT ", paste(c(fe_solver_base_select(step, x_sql, x_names, sprintf("dbreg_fes_i%d", seq_along(fe))), "dbreg_dev", "dbreg_over", "dbreg_at_bound"), collapse = ", "),
+        "SELECT ", paste(c(fe_solver_base_select(step, x_sql, sprintf("dbreg_fes_i%d", seq_along(fe))), "dbreg_dev", "dbreg_over", "dbreg_at_bound"), collapse = ", "),
         " ", working_from(lp)
       ))
       # (with the means the next solve centers Z at)
@@ -502,18 +502,19 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   for (iter in seq_len(max_iter)) {
     step[["from_statement"]] = working_from(pass[["lp"]])
     if (length(fe)) {
-      prev = frame
+      # The previous frame (which didn't converge) goes before the next solve,
+      # rows first; its FE values stay while the state reads them
+      if (!is.null(frame)) {
+        keep = frame[["fe_values"]][["value_tables"]]
+        frame[["cleanup"]](keep)
+        live[["held"]] = c(live[["held"]], keep)
+        drop_pass(frame_pass)
+        frame = NULL
+      }
       frame = tryCatch(
         build_fe_solver_frame(step, x_sql, x_names, max_collect = fe_opts[["max_collect"]], base = pass[["base"]], mu = pass[["mu"]]),
         error = fe_failed
       )
-      # The previous frame's rows go; its FE values stay while the state reads them
-      if (!is.null(prev)) {
-        keep = prev[["fe_values"]][["value_tables"]]
-        prev[["cleanup"]](keep)
-        live[["held"]] = c(live[["held"]], keep)
-        drop_pass(frame_pass)
-      }
       frame_pass = pass
       m = moments(frame)
     } else {

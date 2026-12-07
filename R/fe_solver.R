@@ -130,7 +130,7 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     base = tmp("base")
     key = sprintf("dbreg_k%d", seq_along(fe))
     dialect_create_temp_table(backend, conn, base, paste0(
-      "SELECT ", paste(fe_solver_base_select(inputs, x_sql, x_names, sprintf("%s.dbreg_idx", key)), collapse = ", "),
+      "SELECT ", paste(fe_solver_base_select(inputs, x_sql, sprintf("%s.dbreg_idx", key)), collapse = ", "),
       " FROM (SELECT * ", from_statement, ") t ",
       paste(sprintf("LEFT JOIN %s %s ON t.%s = %s.dbreg_key", index[["tables"]], key, fe, key), collapse = " ")
     ))
@@ -188,27 +188,21 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
       }
     }
     collect_cap(G[big] * length(others))
-    # The level tables, read in one query: one row per level of FE k (0 for
-    # levels without weight, which have no row)
-    cols = c("n", "cnt", paste0("s", j))
-    levels = num(q(paste(
-      sprintf("SELECT %d AS dbreg_fe, idx, %s FROM %s", seq_along(fe), paste(cols, collapse = ", "), lev),
-      collapse = " UNION ALL "
-    )))
-    per_level = function(k) {
-      x = levels[levels[["dbreg_fe"]] == k, , drop = FALSE]
+    # Columns `cols` of the level table of FE k, one row per level (0 for
+    # levels without weight, which have no row). Only the weights of FE 1,
+    # often millions of levels, are read
+    per_level = function(k, cols) {
+      x = num(q(paste0("SELECT idx, ", paste(cols, collapse = ", "), " FROM ", lev[k])))
       out = matrix(0, G[k], length(cols), dimnames = list(NULL, cols))
       out[x[["idx"]], ] = as.matrix(x[cols])
       out
     }
-    oth = lapply(others, per_level)
+    oth = lapply(others, per_level, cols = c("n", "cnt", paste0("s", j)))
     d = as.numeric(unlist(lapply(oth, function(x) x[, "n"])))
     m = length(d)
     vals = tmp(sprintf("v%d", big))
     # (levels without weight have empty rows in N1, which the 1 leaves empty)
-    lev1 = per_level(big)
-    levels = NULL
-    n1 = lev1[, "n"]
+    n1 = per_level(big, "n")[, 1]
     n1[n1 == 0] = 1
     cnt = as.numeric(unlist(lapply(oth, function(x) x[, "cnt"])))
     B = do.call(rbind, lapply(oth, function(x) x[, paste0("s", j), drop = FALSE]))
@@ -257,9 +251,14 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
       O = O + Matrix::sparseMatrix(i = x[["i"]], j = x[["j"]], x = x[["n"]], dims = c(m, m))
     }
 
-    # N1' D1^-1 s (s of the levels without weight is 0)
-    P = as.matrix(Matrix::crossprod(N1, lev1[, paste0("s", j), drop = FALSE] / n1))
-    lev1 = NULL
+    # N1' D1^-1 s, in the database (0 for levels not in ct, without weight)
+    pq = num(q(paste0(
+      "SELECT c.idx, ", paste(sprintf("SUM(c.n * l.s%d / l.n) AS p%d", j, j), collapse = ", "),
+      " FROM ", ct, " c JOIN ", lv, " l ON c.bi = l.idx GROUP BY c.idx"
+    )))
+    P = matrix(0, m, nv)
+    P[pq[["idx"]], ] = as.matrix(pq[paste0("p", j)])
+    pq = NULL
 
     # The reduced system S = diag(d) + O + O' - N1' D1^-1 N1 and its solve.
     #
@@ -317,6 +316,11 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
       " FROM ", lv, " l LEFT JOIN (SELECT c.bi, ", paste(sprintf("SUM(c.n * g.g%d) AS c%d", j, j), collapse = ", "),
       " FROM ", ct, " c JOIN ", gt, " g ON c.idx = g.idx GROUP BY c.bi) t ON l.idx = t.bi"
     ))
+
+    # (the level sums and the crosstab are read no more: dropped now rather
+    # than with the frame, as the crosstab has about as many rows as the data)
+    for (tb in c(ct, lev)) dialect_drop_table(backend, conn, tb)
+    created[["tables"]] = setdiff(created[["tables"]], c(ct, lev))
 
     # The tables of the FE values, in the order of `fe`, read at idx = level
     # number + offset. The other FE are read from gt, indexed over all of them;
@@ -417,26 +421,24 @@ fe_index = function(conn, tables) {
 
 #' Columns of the rows of a direct FE solve
 #'
-#' The FE and cluster identifiers, the outcome and regressors (aliased), Z
-#' as double (`dbreg_fes_z0` for y, then one per regressor), the weights
-#' (`dbreg_fes_w`) and the level numbers of the FE (`dbreg_fes_i1`, ...).
+#' The FE and cluster identifiers, Z (the outcome and regressors) as double
+#' (`dbreg_fes_z0` for y, then one per regressor), the weights (`dbreg_fes_w`)
+#' and the level numbers of the FE (`dbreg_fes_i1`, ...).
 #'
 #' @inheritParams build_fe_solver_frame
 #' @param idx_sql SQL of the level number of each FE.
 #' @return SELECT list.
 #' @keywords internal
-fe_solver_base_select = function(inputs, x_sql, x_names, idx_sql) {
+fe_solver_base_select = function(inputs, x_sql, idx_sql) {
   env2env(inputs, environment(), c("conn", "fe", "yvar", "weights", "cluster_var"))
   id_cols = unique(c(fe, cluster_var))
   id_cols = id_cols[!is.na(id_cols) & id_cols != ""]
   weights_expr = sql_weight_expr(weights)
   if (is.null(weights_expr)) weights_expr = "1.0"
-  # (an FE or cluster identifier that is also a regressor is selected once,
-  # under the regressor's alias, which carries the same values)
+  # (the outcome and regressors only as doubles: the solve and the demeaned
+  # rows read nothing else)
   c(
-    setdiff(id_cols, c(yvar, x_names)),
-    sprintf("%s AS %s", yvar, yvar),
-    sprintf("%s AS %s", x_sql, x_names),
+    id_cols,
     sprintf("%s AS dbreg_fes_z%d", dialect_cast_double(conn, c(yvar, x_sql)), seq_along(c(yvar, x_sql)) - 1L),
     sprintf("%s AS dbreg_fes_w", dialect_cast_double(conn, weights_expr)),
     sprintf("%s AS dbreg_fes_i%d", idx_sql, seq_along(fe))

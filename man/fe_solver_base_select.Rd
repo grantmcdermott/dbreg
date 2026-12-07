@@ -4,12 +4,10 @@
 \alias{fe_solver_base_select}
 \title{Columns of the rows of a direct FE solve}
 \usage{
-fe_solver_base_select(inputs, x_sql, x_names, idx_sql)
+fe_solver_base_select(inputs, x_sql, idx_sql)
 }
 \arguments{
 \item{inputs}{Inputs environment.}
-
-\item{x_sql, x_names}{SQL expressions and column names for the regressors.}
 
 \item{idx_sql}{SQL of the level number of each FE.}
 }
@@ -17,8 +15,8 @@ fe_solver_base_select(inputs, x_sql, x_names, idx_sql)
 SELECT list.
 }
 \description{
-The FE and cluster identifiers, the outcome and regressors (aliased), Z
-as double (\code{dbreg_fes_z0} for y, then one per regressor), the weights
-(\code{dbreg_fes_w}) and the level numbers of the FE (\code{dbreg_fes_i1}, ...).
+The FE and cluster identifiers, Z (the outcome and regressors) as double
+(\code{dbreg_fes_z0} for y, then one per regressor), the weights (\code{dbreg_fes_w})
+and the level numbers of the FE (\code{dbreg_fes_i1}, ...).
 }
 \keyword{internal}
