@@ -233,7 +233,7 @@ dat$cnth = rpois(n, exp(pmin(1.2 * dat$xh + rnorm(30)[dat$fe1], 8)))
 set.seed(2)
 dat_ov = data.frame(x = runif(1500), w = 1)
 dat_ov$y = rpois(1500, exp(5 * dat_ov$x))
-dat_ov = rbind(dat_ov, data.frame(x = 200, w = 0.01, y = 0))
+dat_ov = rbind(dat_ov, data.frame(x = 400, w = 0.01, y = 0)) # (far enough that the moments of the step would overflow)
 if ("family" %in% names(formals(dbreg))) {
   op = options(dbreg.glm_max_iter = 5)
   coef_ov = suppressWarnings(coef(dbreg(y ~ x, data = dat_ov, family = poisson, weights = "w")))

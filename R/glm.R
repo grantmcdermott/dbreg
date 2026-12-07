@@ -166,8 +166,11 @@ glm_working_from = function(from_statement, fsql, lp, y, pw, offset = NULL) {
     paste(glm_fill(fsql[["mu"]], eta = "dbreg_etac"), "AS dbreg_mu"),
     paste(glm_fill(fsql[["mu_eta"]], eta = "dbreg_etac", mu = "dbreg_mu"), "AS dbreg_mueta"),
     paste0(
-      "dbreg_eta", if (!is.null(offset)) paste0(" - ", offset), " + (", y, " - dbreg_mu) / dbreg_mueta AS dbreg_z, ",
-      pw, " * ", w, " AS dbreg_w, ",
+      # (a row past the bound makes the deviance infinite, so the step is
+      # never taken: its working values are 0, not sums that would overflow
+      # on the backends that error on it, before the step is halved)
+      "CASE WHEN ", over, " THEN 0 ELSE dbreg_eta", if (!is.null(offset)) paste0(" - ", offset), " + (", y, " - dbreg_mu) / dbreg_mueta END AS dbreg_z, ",
+      "CASE WHEN ", over, " THEN 0 ELSE ", pw, " * ", w, " END AS dbreg_w, ",
       "CASE WHEN ", over, " THEN 0 ELSE ", pw, " * (", glm_fill(fsql[["dev"]], y = y, mu = "dbreg_mu"), ") END AS dbreg_dev, ",
       "CASE WHEN ", over, " THEN 1 ELSE 0 END AS dbreg_over, ",
       "CASE WHEN ", at_bound, " THEN 1 ELSE 0 END AS dbreg_at_bound"
