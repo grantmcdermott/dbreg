@@ -4,7 +4,14 @@
 \alias{build_fe_solver_frame}
 \title{Demeaned estimation frame from a direct FE solve}
 \usage{
-build_fe_solver_frame(inputs, x_sql, x_names, tag = "dbreg", max_collect = Inf)
+build_fe_solver_frame(
+  inputs,
+  x_sql,
+  x_names,
+  tag = "dbreg",
+  max_collect = Inf,
+  base = NULL
+)
 }
 \arguments{
 \item{inputs}{Inputs environment.}
@@ -17,11 +24,31 @@ build_fe_solver_frame(inputs, x_sql, x_names, tag = "dbreg", max_collect = Inf)
 \code{dbreg.fe_max_crosstab} option, on backends other than DuckDB); above
 it the solve is not attempted (\code{dbreg_fe_unsolved}, so \code{"auto"} falls
 back to alternating projections).}
+
+\item{base}{Optional table of the rows, with the columns of
+\code{\link[=fe_solver_base_select]{fe_solver_base_select()}}, that the caller owns (GLMs build it from each
+step's linear predictor). It then needs \code{inputs[["fe_index"]]}, the
+\code{\link[=fe_index]{fe_index()}} of the level tables its level numbers refer to. By default
+both are built here from \code{from_statement}.}
+}
+\value{
+The frame (see \code{R/frames.R}), whose \code{cleanup(keep)} drops the
+temporary tables it created but \code{keep}, and \code{fe_values}: \code{mu} (the means
+Z was centered at) and, for each FE in the order of \code{fe}, the \code{tables}
+holding its values (\code{idx}, then \code{g0}, \code{g1}, ... for the columns of Z, \code{g0}
+that of y) and the \code{offsets} added to its level number to give \code{idx};
+\code{value_tables} lists these tables once each.
 }
 \description{
 Same contract as the alternating projections branch of
 \code{\link[=build_demean_frame]{build_demean_frame()}}: a \code{demeaned} CTE with the FE and cluster
 identifiers, \code{dbreg_fes_w} and \verb{<var>_tilde} columns, read from temporary tables
 that \code{cleanup()} drops.
+}
+\details{
+The levels of each FE are numbered once, in a table (\code{dbreg_key},
+\code{dbreg_idx}) per FE (see \code{\link[=fe_key_sql]{fe_key_sql()}}), and each row carries its level
+numbers (\code{dbreg_fes_i1}, ...), so the sums and crosstabs below group by
+integers without joins.
 }
 \keyword{internal}

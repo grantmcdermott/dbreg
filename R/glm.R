@@ -10,13 +10,14 @@
 # w as the weights: the frames (frames.R), fit_ols() and the score pass are
 # reused as they are.
 #
-# The state of the iterations, list(b, c, a), gives eta = x'b + c + offset +
-# a[[k]][level of FE k]. With FE, `a` holds the FE values of eta, read into R
-# at each step from those the direct solver (build_fe_solver_frame()) leaves
-# for every column (those of z less those of X times b), one numeric vector
-# per FE indexed by its levels; each eta uploads them. eta is linear in the
-# state, so step halving averages two states. The iterations, convergence on
-# the deviance and step halving follow fixest::feglm().
+# The state of the iterations, list(b, c, terms), gives eta = x'b + c +
+# offset + the FE values of the rows, which stay in the database: the terms
+# read them from the tables the direct solver (build_fe_solver_frame()) leaves
+# for every column (those of z less those of X times b), by the level numbers
+# of the rows. eta is linear in the state, so step halving averages two
+# states. Each candidate state's rows are written once, with their deviance,
+# to the table the next direct solve starts from. The iterations, convergence
+# on the deviance and step halving follow fixest::feglm().
 #
 # Variance: the last step's bread is (X'WX)^-1 (the expected information, as
 # glm() and feglm()), and its scores w (z - x'b) x = w_prior (y - mu) mu' / V(mu) x
@@ -133,9 +134,12 @@ sql_pnorm = function(x) {
 glm_fill = function(template, ...) as.character(glue::glue_data(list(...), template))
 
 # Source of an IRLS step: the rows of `from_statement` with the linear
-# predictor `lp` (list(eta, joins)), then one layer per derived column: eta
+# predictor `lp` (list(eta, joins, select): `select` are more columns of the
+# joins, the level numbers of the FE), then one layer per derived column: eta
 # bounded, mu, mu', and the working response dbreg_z (less the offset, which
-# the regression doesn't fit) and weights dbreg_w (`pw`: prior weights)
+# the regression doesn't fit) and weights dbreg_w (`pw`: prior weights), with
+# the deviance of the row (dbreg_dev, and the flags dbreg_over and
+# dbreg_at_bound, see glm_deviance())
 glm_working_from = function(from_statement, fsql, lp, y, pw, offset = NULL) {
   b = fsql[["bounds"]]
   w = if (is.null(fsql[["weight"]])) {
@@ -143,23 +147,51 @@ glm_working_from = function(from_statement, fsql, lp, y, pw, offset = NULL) {
   } else {
     glm_fill(fsql[["weight"]], mu = "dbreg_mu")
   }
+  # (with `overflow`, rows past the bound are flagged rather than summed)
+  over = if (isTRUE(fsql[["overflow"]])) sprintf("dbreg_eta > %.17g", b[2]) else "1 = 0"
+  # Fitted values numerically at the bounds of mu, as glm() checks them
+  # (within 10 epsilon of 0, or of 1 for binomial; eta at the link's bounds
+  # gives glm()'s mu of epsilon): a sign of separation
+  eps10 = 10 * .Machine[["double.eps"]]
+  at_bound = if (fsql[["binomial"]]) {
+    sprintf(
+      "dbreg_mu < %1$.17g OR dbreg_mu > 1 - %1$.17g OR dbreg_eta <= %2$.17g OR dbreg_eta >= %3$.17g",
+      eps10, b[1], b[2]
+    )
+  } else {
+    sprintf("dbreg_mu < %.17g", eps10)
+  }
   layers = c(
     sprintf("CASE WHEN dbreg_eta < %1$.17g THEN %1$.17g WHEN dbreg_eta > %2$.17g THEN %2$.17g ELSE dbreg_eta END AS dbreg_etac", b[1], b[2]),
     paste(glm_fill(fsql[["mu"]], eta = "dbreg_etac"), "AS dbreg_mu"),
     paste(glm_fill(fsql[["mu_eta"]], eta = "dbreg_etac", mu = "dbreg_mu"), "AS dbreg_mueta"),
     paste0(
       "dbreg_eta", if (!is.null(offset)) paste0(" - ", offset), " + (", y, " - dbreg_mu) / dbreg_mueta AS dbreg_z, ",
-      pw, " * ", w, " AS dbreg_w"
+      pw, " * ", w, " AS dbreg_w, ",
+      "CASE WHEN ", over, " THEN 0 ELSE ", pw, " * (", glm_fill(fsql[["dev"]], y = y, mu = "dbreg_mu"), ") END AS dbreg_dev, ",
+      "CASE WHEN ", over, " THEN 1 ELSE 0 END AS dbreg_over, ",
+      "CASE WHEN ", at_bound, " THEN 1 ELSE 0 END AS dbreg_at_bound"
     )
   )
   from = paste0(
-    "FROM (SELECT t.*, ", lp[["eta"]], " AS dbreg_eta FROM (SELECT * ", from_statement, ") t",
+    "FROM (SELECT t.*, ", paste(c(lp[["select"]], ""), collapse = ", "), lp[["eta"]], " AS dbreg_eta FROM (SELECT * ", from_statement, ") t",
     paste0(" ", lp[["joins"]], collapse = ""), ") s0"
   )
   for (i in seq_along(layers)) {
     from = sprintf("FROM (SELECT *, %s\n  %s) s%d", layers[i], from, i)
   }
   from
+}
+
+# The deviance of the rows of a working source (glm_working_from()), as
+# aggregates, and read from their result: infinite when a row overflowed, with
+# attribute `at_bound` (whether any fitted value is at the bounds)
+glm_deviance_terms = c("SUM(dbreg_dev) AS dbreg_dev", "MAX(dbreg_over) AS dbreg_over", "MAX(dbreg_at_bound) AS dbreg_at_bound")
+glm_deviance = function(df) {
+  structure(
+    if (df[["dbreg_over"]] > 0) Inf else as.numeric(df[["dbreg_dev"]]),
+    at_bound = isTRUE(df[["dbreg_at_bound"]] > 0)
+  )
 }
 
 # Temporary tables of a GLM fit: create() from SQL, write() from a data
@@ -264,16 +296,25 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
 
   tmp = glm_temp_tables(conn)
   frame = NULL
+  # FE values of earlier frames and of halved states, dropped once nothing
+  # reads them (see release())
+  live = new.env()
+  live[["held"]] = character(0)
   on.exit({
     if (!is.null(frame)) frame[["cleanup"]]()
+    tmp[["drop"]](live[["held"]])
     tmp[["drop_all"]]()
   }, add = TRUE)
 
   # FE need the direct solver, which leaves the FE values the state carries:
   # GLMs have no alternating-projections fallback. With one FE, the solve is
   # exact (the FE means) and there is no crosstab: the options don't apply.
-  level_tables = character(0)
   n_perfect_fit = 0
+  fe_failed = function(e) {
+    backend = detect_backend(conn)
+    msg = if (inherits(e, "dbreg_fe_unsolved") || backend %in% fe_solver_tested_backends) conditionMessage(e) else fe_solver_report(conn, backend, e)
+    stop("[dbreg] The direct FE solver, which GLMs with FE need, failed: ", msg, call. = FALSE)
+  }
   if (length(fe)) {
     fe_opts = list(max_collect = Inf)
     if (length(fe) > 1) {
@@ -297,11 +338,6 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
                         format(n_perfect_fit, big.mark = ","), if (binomial) " or all 1" else ""))
       }
     }
-    # The levels of each FE (dbreg_key, idx), which index the values in `a`
-    level_tables = vapply(fe, function(f) tmp[["create"]](glue(
-      "SELECT {f} AS dbreg_key, ROW_NUMBER() OVER (ORDER BY {f}) AS idx FROM (SELECT * {from_statement}) t GROUP BY {f}"
-    )), character(1))
-    n_levels = vapply(level_tables, function(tb) db_query(conn, paste0("SELECT COUNT(*) AS n FROM ", tb))[["n"]], numeric(1))
   }
 
   # Each step is a linear model on the working columns
@@ -310,119 +346,178 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   step[["yvar"]] = "dbreg_z"
   step[["weights"]] = "dbreg_w"
   working_from = function(lp) glm_working_from(from_statement, fsql, lp, yvar, pw, offset)
-  build_frame = function() {
-    if (!length(fe)) {
-      return(build_base_frame(step, x_sql, x_names))
-    }
-    tryCatch(
-      build_fe_solver_frame(step, x_sql, x_names, max_collect = fe_opts[["max_collect"]]),
-      error = function(e) {
-        backend = detect_backend(conn)
-        msg = if (inherits(e, "dbreg_fe_unsolved") || backend %in% fe_solver_tested_backends) conditionMessage(e) else fe_solver_report(conn, backend, e)
-        stop("[dbreg] The direct FE solver, which GLMs with FE need, failed: ", msg, call. = FALSE)
-      }
-    )
-  }
   moments = function(frame) {
     sql = frame_moments_sql(frame, "dbreg_z", x_names, conn)
     df = db_query(conn, sql)
     list(S = cross_moments(df, x_names, "dbreg_z", intercept = frame[["intercept"]]), df = df, sql = sql)
   }
 
-  # The linear predictor of a state: SQL and joins, with the FE values
-  # uploaded to tables (dropped by tmp[["drop"]](lp[["tables"]]))
-  state_eta = function(state) {
-    k = seq_along(state[["a"]])
-    tables = vapply(k, function(i) {
-      tmp[["write"]](data.frame(idx = seq_along(state[["a"]][[i]]), dbreg_a = state[["a"]][[i]]))
-    }, character(1))
+  # The levels of each FE, numbered once (fe_key_sql()); every working source
+  # joins them to carry the level numbers of its rows, by which the FE values
+  # are read
+  key_joins = idx_select = level_idx = character(0)
+  if (length(fe)) {
+    k = seq_along(fe)
+    step[["fe_index"]] = tryCatch(
+      fe_index(conn, vapply(fe, function(f) tmp[["create"]](fe_key_sql(f, from_statement)), character(1))),
+      error = fe_failed
+    )
+    key = step[["fe_index"]][["tables"]]
+    key_joins = sprintf("LEFT JOIN %1$s dbreg_l%2$d ON t.%3$s = dbreg_l%2$d.dbreg_key", key, k, fe)
+    level_idx = sprintf("dbreg_l%d.dbreg_idx", k)
+    idx_select = sprintf("%s AS dbreg_fes_i%d", level_idx, k)
+  }
+
+  # The state of the iterations: eta = x'b + c + offset + the FE values, the
+  # sum of `terms`. A term is FE k's value in a table of FE values (`table`,
+  # read at idx = level number + `offset`): the linear combination `coef` of
+  # its columns `cols`. A direct solve leaves the FE values of each column of
+  # Z (those of z less those of X times b, as Z was centered at `mu`), so the
+  # state after a step reads them where the solve left them, without
+  # copies. eta is linear in the state, so step halving averages the terms of
+  # two states; a halved state, once accepted, is written to a table per FE.
+  frame_state = function(frame, b) {
+    fv = frame[["fe_values"]]
+    terms = lapply(seq_along(fe), function(k) {
+      list(k = k, table = fv[["tables"]][k], offset = fv[["offsets"]][k], cols = sprintf("g%d", seq_along(fv[["mu"]]) - 1L), coef = c(1, -b))
+    })
+    list(b = b, c = fv[["mu"]][1] - sum(b * fv[["mu"]][-1]), terms = terms)
+  }
+  # The SQL of the terms over the level numbers `idx` (one per FE): their
+  # joins and values (0 for a level without one)
+  terms_sql = function(terms, idx) {
+    alias = sprintf("dbreg_a%d", seq_along(terms))
     list(
-      eta = sql_linear_predictor(
-        c(x_sql, sprintf("COALESCE(a%d.dbreg_a, 0)", k), offset),
-        c(state[["b"]], rep(1, length(k) + length(offset))), state[["c"]]
-      ),
-      joins = sprintf(
-        "LEFT JOIN %1$s l%2$d ON t.%3$s = l%2$d.dbreg_key LEFT JOIN %4$s a%2$d ON l%2$d.idx = a%2$d.idx",
-        level_tables[k], k, fe[k], tables
-      ),
-      tables = tables
+      joins = vapply(seq_along(terms), function(i) {
+        tm = terms[[i]]
+        sprintf("LEFT JOIN %s %s ON %s = %s.idx", tm[["table"]], alias[i], fe_level_idx(idx[tm[["k"]]], tm[["offset"]]), alias[i])
+      }, character(1)),
+      values = vapply(seq_along(terms), function(i) {
+        sprintf("COALESCE(%s, 0)", sql_linear_predictor(paste0(alias[i], ".", terms[[i]][["cols"]]), terms[[i]][["coef"]]))
+      }, character(1))
     )
   }
-  # The state after a step with FE: the FE values of eta are those of z less
-  # those of X times b (Z was centered at `mu` before the solve), computed in
-  # SQL so that only one value per level is read into R
-  fe_state = function(frame, b) {
-    fv = frame[["fe_values"]]
-    a_sql = sql_linear_predictor(sprintf("v.g%d", seq_along(fv[["mu"]]) - 1L), c(1, -b))
-    a = lapply(seq_along(fe), function(k) {
-      v = db_query(conn, paste0(
-        "SELECT l.idx, ", a_sql, " AS a FROM ", level_tables[k], " l JOIN ",
-        fv[["tables"]][match(fe[k], fv[["fe"]])], " v ON l.dbreg_key = v.dbreg_key"
-      ))
-      out = numeric(n_levels[k])
-      out[v[["idx"]]] = v[["a"]]
-      out[is.na(out)] = 0
-      out
-    })
-    list(b = b, c = fv[["mu"]][1] - sum(b * fv[["mu"]][-1]), a = a)
+  state_tables = function(state) unique(vapply(state[["terms"]], `[[`, character(1), "table"))
+  # The linear predictor of a state
+  state_eta = function(state) {
+    ts = terms_sql(state[["terms"]], level_idx)
+    list(
+      eta = sql_linear_predictor(
+        c(x_sql, ts[["values"]], offset),
+        c(state[["b"]], rep(1, length(ts[["values"]]) + length(offset))), state[["c"]]
+      ),
+      joins = c(key_joins, ts[["joins"]]),
+      select = idx_select,
+      tables = state_tables(state)
+    )
   }
   halfway = function(old, new) {
-    a_old = if (length(old[["a"]])) old[["a"]] else lapply(new[["a"]], function(x) 0)
+    terms = c(
+      lapply(old[["terms"]], function(tm) modifyList(tm, list(coef = tm[["coef"]] / 2))),
+      lapply(new[["terms"]], function(tm) modifyList(tm, list(coef = tm[["coef"]] / 2)))
+    )
+    # (terms of the same columns add up: repeated halvings join each table once)
+    id = vapply(terms, function(tm) paste(tm[["k"]], tm[["table"]], tm[["offset"]], paste(tm[["cols"]], collapse = ",")), character(1))
+    terms = lapply(split(terms, factor(id, unique(id))), function(same) {
+      modifyList(same[[1]], list(coef = Reduce(`+`, lapply(same, `[[`, "coef"))))
+    })
     list(
       b = (old[["b"]] + new[["b"]]) / 2,
       c = (old[["c"]] + new[["c"]]) / 2,
-      a = Map(function(o, n) (o + n) / 2, a_old, new[["a"]])
+      terms = unname(terms)
     )
   }
-  # Fitted values numerically at the bounds of mu, as glm() checks them
-  # (within 10 epsilon of 0, or of 1 for binomial; eta at the link's bounds
-  # gives glm()'s mu of epsilon): a sign of separation
-  eps10 = 10 * .Machine[["double.eps"]]
-  at_bound = if (binomial) {
-    sprintf(
-      "dbreg_mu < %1$.17g OR dbreg_mu > 1 - %1$.17g OR dbreg_eta <= %2$.17g OR dbreg_eta >= %3$.17g",
-      eps10, fsql[["bounds"]][1], fsql[["bounds"]][2]
-    )
-  } else {
-    sprintf("dbreg_mu < %.17g", eps10)
+  # A state with one term per FE: an accepted halved state is written to a
+  # table per FE (held), so that the terms don't pile up over the iterations.
+  # Where temporary tables don't hold rows (dialect_temp_tables_hold_rows()),
+  # every state is, from R, before its rows are evaluated, so that the tables
+  # of one iteration aren't built on those of the last.
+  hold_rows = dialect_temp_tables_hold_rows(conn)
+  materialize = function(state) {
+    ks = vapply(state[["terms"]], `[[`, numeric(1), "k")
+    if (!length(ks) || (hold_rows && !anyDuplicated(ks))) {
+      return(state)
+    }
+    state[["terms"]] = lapply(seq_along(fe), function(k) {
+      ts = terms_sql(state[["terms"]][ks == k], rep("l.dbreg_idx", length(fe)))
+      sql = paste0(
+        "SELECT l.dbreg_idx AS idx, ", paste(c(ts[["values"]], "0"), collapse = " + "), " AS dbreg_a FROM ",
+        key[k], " l ", paste(ts[["joins"]], collapse = " ")
+      )
+      tb = if (hold_rows) tmp[["create"]](sql) else tmp[["write"]](as.data.frame(lapply(dbGetQuery(conn, sql), as.numeric)))
+      live[["held"]] = c(live[["held"]], tb)
+      list(k = k, table = tb, offset = 0, cols = "dbreg_a", coef = 1)
+    })
+    state
   }
-  # The deviance of a linear predictor, with attribute `at_bound` (whether
-  # any fitted value is at the bounds)
-  deviance_of = function(lp) {
-    # (with `overflow`, rows past the bound are flagged rather than summed)
-    over = if (isTRUE(fsql[["overflow"]])) sprintf("dbreg_eta > %.17g", fsql[["bounds"]][2]) else "1 = 0"
-    dev = glm_fill(fsql[["dev"]], y = yvar, mu = "dbreg_mu")
-    out = db_query(conn, paste0(
-      "SELECT SUM(CASE WHEN ", over, " THEN 0 ELSE ", pw, " * (", dev, ") END) AS dev, ",
-      "MAX(CASE WHEN ", over, " THEN 1 ELSE 0 END) AS dbreg_over, ",
-      "MAX(CASE WHEN ", at_bound, " THEN 1 ELSE 0 END) AS dbreg_at_bound ", working_from(lp)
-    ))
-    structure(
-      if (out[["dbreg_over"]] > 0) Inf else as.numeric(out[["dev"]]),
-      at_bound = isTRUE(out[["dbreg_at_bound"]] > 0)
-    )
+
+  # A pass over the rows at a linear predictor `lp`: their working columns
+  # and their deviance (see glm_deviance()). With FE, the rows go to a table
+  # with the columns of a direct solve (fe_solver_base_select()), from which
+  # the next frame solves if the step is accepted; without, the moments of
+  # the next step are summed with the deviance, in one query.
+  evaluate = function(lp) {
+    if (length(fe)) {
+      tb = tmp[["create"]](paste0(
+        "SELECT ", paste(c(fe_solver_base_select(step, x_sql, x_names, sprintf("dbreg_fes_i%d", seq_along(fe))), "dbreg_dev", "dbreg_over", "dbreg_at_bound"), collapse = ", "),
+        " ", working_from(lp)
+      ))
+      dev = glm_deviance(db_query(conn, paste0("SELECT ", paste(glm_deviance_terms, collapse = ", "), " FROM ", tb)))
+      return(list(lp = lp, base = tb, dev = dev))
+    }
+    frame = no_fe_frame(lp)
+    m = moments(frame)
+    list(lp = lp, frame = frame, m = m, dev = glm_deviance(m[["df"]]))
+  }
+  no_fe_frame = function(lp) {
+    step[["from_statement"]] = working_from(lp)
+    dev_cols = c("dbreg_dev", "dbreg_over", "dbreg_at_bound")
+    frame = build_base_frame(step, c(x_sql, dev_cols), c(x_names, dev_cols))
+    frame[["prefix_terms"]] = c(frame[["prefix_terms"]], glm_deviance_terms)
+    frame
+  }
+  drop_pass = function(pass) if (!is.null(pass[["base"]])) tmp[["drop"]](pass[["base"]])
+  # Drops the held FE values that neither `state` nor the linear predictor
+  # of a live pass reads (a table built from a source is read while it lives:
+  # Spark's cached views)
+  release = function(state, ...) {
+    used = c(state_tables(state), unlist(lapply(list(...), function(p) p[["lp"]][["tables"]])))
+    tmp[["drop"]](setdiff(live[["held"]], used))
+    live[["held"]] = intersect(live[["held"]], used)
   }
 
   # The first step starts from glm()'s starting values; as in feglm(), the
   # reference state of its step halving is eta = 1e-5 plus the offset, and
   # its reference deviance that of eta = 1e-5
-  lp = list(eta = glm_fill(fsql[["start"]], y = yvar, w = pw))
-  old = list(b = 0, c = 1e-5, a = list())
-  dev_old = deviance_of(list(eta = "1e-05"))
-  frame_lp = NULL
+  old = list(b = 0, c = 1e-5, terms = list())
+  dev_old = glm_deviance(db_query(conn, paste0("SELECT ", paste(glm_deviance_terms, collapse = ", "), " ", working_from(list(eta = "1e-05")))))
+  pass = evaluate(list(eta = glm_fill(fsql[["start"]], y = yvar, w = pw), joins = key_joins, select = idx_select))
+  frame_pass = NULL
   dropped = character(0)
   x_center = NULL
   converged = FALSE
   halvings = 0L
   for (iter in seq_len(max_iter)) {
-    step[["from_statement"]] = working_from(lp)
-    prev = frame
-    frame = build_frame()
-    # (an eta's tables are read only while the frame built from it is alive)
-    if (!is.null(prev)) prev[["cleanup"]]()
-    tmp[["drop"]](frame_lp[["tables"]])
-    frame_lp = lp
-    m = moments(frame)
+    step[["from_statement"]] = working_from(pass[["lp"]])
+    if (length(fe)) {
+      prev = frame
+      frame = tryCatch(
+        build_fe_solver_frame(step, x_sql, x_names, max_collect = fe_opts[["max_collect"]], base = pass[["base"]]),
+        error = fe_failed
+      )
+      # The previous frame's rows go; its FE values stay while the state reads them
+      if (!is.null(prev)) {
+        keep = prev[["fe_values"]][["value_tables"]]
+        prev[["cleanup"]](keep)
+        live[["held"]] = c(live[["held"]], keep)
+        drop_pass(frame_pass)
+      }
+      frame_pass = pass
+      m = moments(frame)
+    } else {
+      frame = pass[["frame"]]
+      m = pass[["m"]]
+    }
     S = m[["S"]]
 
     absorbed = character(0)
@@ -448,8 +543,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
         }
         k = match(names(x_center), x_names)
         x_sql[k] = sql_shift(x_sql[k], x_center, conn)
-        frame[["cleanup"]]()
-        frame = build_frame()
+        frame = no_fe_frame(pass[["lp"]])
         m = moments(frame)
         S = m[["S"]]
         # (constants, centered to noise, are dropped as collinear)
@@ -465,9 +559,9 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     coef[fit[["x"]]] = fit[["coef"]][, 1]
     b = coef[x_names]
     new = if (length(fe)) {
-      fe_state(frame, b)
+      frame_state(frame, b)
     } else {
-      list(b = b, c = if (intercept) coef[["(Intercept)"]] else 0, a = list())
+      list(b = b, c = if (intercept) coef[["(Intercept)"]] else 0, terms = list())
     }
     if (iter == 1 && length(c(absorbed, fit[["dropped"]]))) {
       # Absorbed and collinear regressors are dropped once: with exact
@@ -483,8 +577,9 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     # Step halving (feglm()): while the deviance is not finite or has grown,
     # unless the step has converged; at the first step, a finite deviance
     # after two halvings suffices
-    lp = state_eta(new)
-    dev = deviance_of(lp)
+    new = materialize(new)
+    cand = evaluate(state_eta(new))
+    dev = cand[["dev"]]
     dev_evol = dev - dev_old
     h = 0L
     step_converged = is.finite(dev) && (abs(dev_evol) < tol || abs(dev_evol) / (0.1 + abs(dev)) < tol)
@@ -494,17 +589,20 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
       }
       if (h == max_iter || (iter == 1 && is.finite(dev) && h >= 2)) break
       h = h + 1L
-      tmp[["drop"]](lp[["tables"]])
+      drop_pass(cand)
       new = halfway(old, new)
-      lp = state_eta(new)
-      dev = deviance_of(lp)
+      cand = evaluate(state_eta(new))
+      dev = cand[["dev"]]
     }
     if (h) {
       halvings = halvings + h
       dev_evol = Inf
+      new = materialize(new)
     }
     old = new
     dev_old = dev
+    pass = cand
+    release(old, pass, frame_pass)
     converged = abs(dev_evol) / (0.1 + abs(dev)) < tol
     if (verbose) {
       message(sprintf("[dbreg] IRLS iteration %d: deviance %.10g%s%s", iter, dev, if (h) sprintf(" after %d step halvings", h) else "", if (converged) " (converged)" else ""))
@@ -532,12 +630,20 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   coef_state[, 1] = c("(Intercept)" = old[["c"]], setNames(old[["b"]], x_names))[rownames(coef_state)]
 
   # The FE values, for predict(): eta = x'b + constant + values, one data
-  # frame (level, value) per FE, in the order of `fe`
+  # frame (level, value) per FE, in the order of `fe`, read once
   fe_values = NULL
   if (length(fe)) {
+    ks = vapply(old[["terms"]], `[[`, numeric(1), "k")
     fe_values = list(constant = old[["c"]], values = lapply(seq_along(fe), function(k) {
-      lev = dbGetQuery(conn, paste0("SELECT dbreg_key FROM ", level_tables[k], " ORDER BY idx"))[["dbreg_key"]]
-      out = data.frame(level = fe_level_key(lev), value = old[["a"]][[k]])
+      ts = terms_sql(old[["terms"]][ks == k], rep("l.dbreg_idx", length(fe)))
+      v = dbGetQuery(conn, paste0(
+        "SELECT l.dbreg_key, ", if (length(ts[["values"]])) paste(ts[["values"]], collapse = " + ") else "0", " AS dbreg_a FROM ",
+        key[k], " l ", paste(ts[["joins"]], collapse = " "), " ORDER BY l.dbreg_idx"
+      ))
+      lev = v[["dbreg_key"]]
+      value = as.numeric(v[["dbreg_a"]])
+      value[is.na(value)] = 0
+      out = data.frame(level = fe_level_key(lev), value = value)
       # (whether the levels are numbers, which keys newdata alike)
       attr(out, "numeric") = is.numeric(lev) || inherits(lev, "integer64")
       out

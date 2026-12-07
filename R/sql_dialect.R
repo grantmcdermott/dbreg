@@ -105,6 +105,13 @@ dialect_backend = function(backend) {
 #'   them, so this asks the server (`current_version()`, which only Databricks
 #'   has, with a `dbsql_version` only on warehouses) and keeps the answer for
 #'   the connection.
+#' - `dialect_temp_tables_hold_rows()`: whether a temporary table holds its
+#'   rows, rather than a plan over the tables it was built from. Spark's cached
+#'   temporary views (open-source Spark, Databricks clusters) keep the
+#'   analyzed plan of their query, so a table built from one built from
+#'   another carries the plans of all of them: tables chained over iterations
+#'   (as GLMs could) grow until the driver runs out of memory. Where they
+#'   don't hold rows, cut such chains by writing values from R.
 #' @param backend Backend name from [detect_backend()], or a connection.
 #' @param conn Database connection.
 #' @name dialect-capabilities
@@ -119,6 +126,11 @@ dialect_folds_case = function(backend) {
 #' @rdname dialect-capabilities
 dialect_reopens_temp_table = function(backend) {
   dialect_backend(backend) != "mysql"
+}
+
+#' @rdname dialect-capabilities
+dialect_temp_tables_hold_rows = function(conn) {
+  dialect_backend(conn) != "spark" || dialect_spark_temp_tables(conn)
 }
 
 #' @rdname dialect-capabilities
