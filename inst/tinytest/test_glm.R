@@ -98,6 +98,13 @@ check(cnt ~ x1 + x2 | fe1_chr + fe2, poisson(), "poisson 2 FE, character keys")
 dat_names = transform(dat, g0 = x1, g1 = x2, idx = x1 * x2)
 check(cnt ~ g0 + g1 + idx | fe1 + fe2, poisson(), "poisson 2 FE, regressors named g0, g1, idx", data = dat_names)
 check(cnt ~ g0 + idx | fe1, poisson(), "poisson 1 FE, regressors named g0, idx", data = dat_names)
+# Unused columns named like the internal working columns
+dat_internal = transform(dat, dbreg_dev = 1e6, dbreg_w = 5, dbreg_z = 3, dbreg_over = 1L)
+check(cnt ~ x1 + x2 | fe1 + fe2, poisson(), "poisson 2 FE, unused dbreg_ columns", data = dat_internal)
+fit = dbreg(bin ~ x1 + x2, data = dat_internal, family = binomial(), vcov = ~cl)
+ref = dbreg(bin ~ x1 + x2, data = dat, family = binomial(), vcov = ~cl)
+expect_identical(coef(fit), coef(ref), info = "logit, unused dbreg_ columns (coef)")
+expect_identical(vcov(fit), vcov(ref), info = "logit, unused dbreg_ columns (vcov)")
 check(cnt ~ x1 + x2 | fe1 + fe2 + fe3, poisson(), "poisson 3 FE, weights, cluster",
       list(vcov = ~cl, weights = "w"), list(vcov = ~cl, weights = ~w))
 check(cnt ~ x1 + x2 | fe1 + fe2 + fe3, poisson(), "poisson 3 FE, cluster, nested ssc",

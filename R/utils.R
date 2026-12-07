@@ -474,8 +474,12 @@ rename_expr_vars = function(e, map) {
 #'
 #' Wraps `from_statement` in a subquery that selects `vars`, quoting (via
 #' [glue::glue_sql()]) and aliasing any that are not safe identifiers.
-#' If every variable is already safe, the source is returned unchanged.
+#' If every variable is already safe, the source is returned unchanged,
+#' unless `project`.
 #'
+#' @param project Logical. Select only `vars` even when none is renamed, so
+#'   that other columns of the source (e.g. one named like an internal
+#'   `dbreg_` column) can't reach queries that select all columns.
 #' @return List with:
 #'   - `from_statement`: the (possibly wrapped) FROM clause, and `table`, the
 #'     same without the leading `FROM`;
@@ -485,12 +489,12 @@ rename_expr_vars = function(e, map) {
 #'     formulas for `to_safe()`) between the two. Identity if nothing was
 #'     renamed.
 #' @keywords internal
-safe_source = function(conn, from_statement, vars) {
+safe_source = function(conn, from_statement, vars, project = FALSE) {
   vars = unique(vars[!is.na(vars) & nzchar(vars)])
   safe = safe_identifiers(vars, fold_case = dialect_folds_case(conn))
   renamed = safe != vars
   map = setNames(vars[renamed], safe[renamed])
-  if (any(renamed)) {
+  if (any(renamed) || project) {
     sel = vars
     # Quote the original names for this backend; keep the safe aliases unquoted
     # (quoting would make them case-sensitive on e.g. Postgres)

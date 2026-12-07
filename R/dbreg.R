@@ -495,8 +495,9 @@ process_dbreg_inputs = function(inputs) {
   weights_display = weights
 
   # Give model variables SQL-safe names (see safe_source()) and re-parse;
-  # results are mapped back to display names at the end
-  src = safe_source(conn, from_statement, c(model_vars(fml_parsed[["fml"]]), weights, cluster_var, offset))
+  # results are mapped back to display names at the end. GLMs select all the
+  # columns of their working rows, so they read the model variables only.
+  src = safe_source(conn, from_statement, c(model_vars(fml_parsed[["fml"]]), weights, cluster_var, offset), project = !is.null(family))
   from_statement = src[["from_statement"]]
   name_map = src[["map"]]
   source_map = name_map
