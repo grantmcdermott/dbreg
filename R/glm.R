@@ -462,8 +462,10 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
         "SELECT ", paste(c(fe_solver_base_select(step, x_sql, x_names, sprintf("dbreg_fes_i%d", seq_along(fe))), "dbreg_dev", "dbreg_over", "dbreg_at_bound"), collapse = ", "),
         " ", working_from(lp)
       ))
-      dev = glm_deviance(db_query(conn, paste0("SELECT ", paste(glm_deviance_terms, collapse = ", "), " FROM ", tb)))
-      return(list(lp = lp, base = tb, dev = dev))
+      # (with the means the next solve centers Z at)
+      nv = length(x_names) + 1L
+      d = db_query(conn, paste0("SELECT ", paste(c(glm_deviance_terms, fe_solver_mu_terms(nv)), collapse = ", "), " FROM ", tb))
+      return(list(lp = lp, base = tb, dev = glm_deviance(d), mu = unname(vapply(d[sprintf("m%d", seq_len(nv) - 1L)], as.numeric, numeric(1)))))
     }
     frame = no_fe_frame(lp)
     m = moments(frame)
@@ -502,7 +504,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     if (length(fe)) {
       prev = frame
       frame = tryCatch(
-        build_fe_solver_frame(step, x_sql, x_names, max_collect = fe_opts[["max_collect"]], base = pass[["base"]]),
+        build_fe_solver_frame(step, x_sql, x_names, max_collect = fe_opts[["max_collect"]], base = pass[["base"]], mu = pass[["mu"]]),
         error = fe_failed
       )
       # The previous frame's rows go; its FE values stay while the state reads them

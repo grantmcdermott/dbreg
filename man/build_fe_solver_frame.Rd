@@ -10,7 +10,8 @@ build_fe_solver_frame(
   x_names,
   tag = "dbreg",
   max_collect = Inf,
-  base = NULL
+  base = NULL,
+  mu = NULL
 )
 }
 \arguments{
@@ -30,6 +31,9 @@ back to alternating projections).}
 step's linear predictor). It then needs \code{inputs[["fe_index"]]}, the
 \code{\link[=fe_index]{fe_index()}} of the level tables its level numbers refer to. By default
 both are built here from \code{from_statement}.}
+
+\item{mu}{Optional weighted means of Z over \code{base}, as
+\code{fe_solver_mu_terms()} sums them (GLMs sum them with the deviance).}
 }
 \value{
 The frame (see \code{R/frames.R}), whose \code{cleanup(keep)} drops the

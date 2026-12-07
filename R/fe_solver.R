@@ -78,6 +78,8 @@
 #'   step's linear predictor). It then needs `inputs[["fe_index"]]`, the
 #'   [fe_index()] of the level tables its level numbers refer to. By default
 #'   both are built here from `from_statement`.
+#' @param mu Optional weighted means of Z over `base`, as
+#'   `fe_solver_mu_terms()` sums them (GLMs sum them with the deviance).
 #' @return The frame (see `R/frames.R`), whose `cleanup(keep)` drops the
 #'   temporary tables it created but `keep`, and `fe_values`: `mu` (the means
 #'   Z was centered at) and, for each FE in the order of `fe`, the `tables`
@@ -85,7 +87,7 @@
 #'   that of y) and the `offsets` added to its level number to give `idx`;
 #'   `value_tables` lists these tables once each.
 #' @keywords internal
-build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_collect = Inf, base = NULL) {
+build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_collect = Inf, base = NULL, mu = NULL) {
   env2env(
     inputs,
     environment(),
@@ -138,68 +140,75 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
 
   # Center Z at its weighted means, so that large constant offsets don't swamp
   # the residual scale of the solve (FE absorb constants: E is unchanged)
-  mu = as.numeric(q(paste0(
-    "SELECT ", paste(sprintf("SUM(dbreg_fes_w * %s) / SUM(dbreg_fes_w) AS m%d", zc, j), collapse = ", "),
-    " FROM ", base, " WHERE dbreg_fes_w > 0"
-  ))[1, ])
+  if (is.null(mu)) {
+    mu = as.numeric(q(paste0("SELECT ", paste(fe_solver_mu_terms(nv), collapse = ", "), " FROM ", base))[1, ])
+  }
   zcm = sprintf("(%s - %.17g)", zc, mu)
 
-  # Weights and sums of Z per level of each FE (levels with positive weight)
-  sums = paste(sprintf("SUM(dbreg_fes_w * %s) AS s%d", zcm, j), collapse = ", ")
-  lev = vapply(seq_along(fe), function(k) {
-    tb = tmp(sprintf("lev%d", k))
-    dialect_create_temp_table(backend, conn, tb, paste0(
-      "SELECT ", ic[k], " AS idx, SUM(dbreg_fes_w) AS n, COUNT(*) AS cnt, ", sums,
-      " FROM ", base, " WHERE dbreg_fes_w > 0 GROUP BY ", ic[k]
-    ))
-    tb
-  }, character(1))
-  # FE 1, the largest, stays in the database; the levels of the others are
-  # indexed 1..m over all of them
-  big = which.max(G)
-  others = setdiff(seq_along(fe), big)
-  lv = lev[big]
-  lk = lev[others]
-  offset = c(0, cumsum(G[others]))[seq_along(others)]
-  gidx = function(o, alias) sprintf("(%s.%s + %.0f)", alias, ic[others[o]], offset[o])
-  num = function(df) as.data.frame(lapply(df, as.numeric)) # (BIGINT may come back as integer64)
-  # Columns `cols` of a level table, one row per level (0 for levels without
-  # weight, which have no row)
-  per_level = function(tb, g, cols) {
-    x = num(q(paste0("SELECT idx, ", paste(cols, collapse = ", "), " FROM ", tb)))
-    out = matrix(0, g, length(cols), dimnames = list(NULL, cols))
-    out[x[["idx"]], ] = as.matrix(x[cols])
-    out
-  }
-  # The crosstabs read into R, capped at max_collect rows. Each level of FE 1
-  # meets at least one level of each other FE: a bound before any crosstab.
-  collect_cap = function(n) {
-    if (n > max_collect) {
-      fe_unsolved(sprintf(
-        "the FE crosstabs have at least %s rows to read into R, above dbreg.fe_max_crosstab = %s; raise it with options(dbreg.fe_max_crosstab = ...)%s",
-        format(n, big.mark = ",", scientific = FALSE), format(max_collect, big.mark = ",", scientific = FALSE),
-        # (GLMs have no Mundlak strategy)
-        if (is.null(inputs[["family"]])) ", or consider strategy = \"mundlak\"" else ""
-      ))
-    }
-  }
-  collect_cap(G[big] * length(others))
-  oth = lapply(seq_along(others), function(o) per_level(lk[o], G[others[o]], c("n", "cnt", paste0("s", j))))
-  d = as.numeric(unlist(lapply(oth, function(x) x[, "n"])))
-  m = length(d)
-  vals = tmp(sprintf("v%d", big))
-
-  if (m == 0) {
-    # One FE (GLMs): its values are the weighted means, a1 = D1^-1 s
-    dialect_create_temp_table(backend, conn, vals, paste0(
-      "SELECT idx, ", paste(sprintf("s%d / n AS g%d", j, j), collapse = ", "), " FROM ", lv
+  # One FE (GLMs): its values are the weighted means of Z by level, a1 = D1^-1 s
+  if (length(fe) == 1L) {
+    tables = tmp("v1")
+    offsets = 0
+    dialect_create_temp_table(backend, conn, tables, paste0(
+      "SELECT ", ic[1], " AS idx, ", paste(sprintf("SUM(dbreg_fes_w * %s) / SUM(dbreg_fes_w) AS g%d", zcm, j), collapse = ", "),
+      " FROM ", base, " WHERE dbreg_fes_w > 0 GROUP BY ", ic[1]
     ))
     if (verbose) {
       message(sprintf("[%s] Direct FE solver: %s (%s levels), by its means", tag, fe[1], prettyNum(G[1], big.mark = ",")))
     }
   } else {
+    # Weights and sums of Z per level of each FE (levels with positive weight)
+    sums = paste(sprintf("SUM(dbreg_fes_w * %s) AS s%d", zcm, j), collapse = ", ")
+    lev = vapply(seq_along(fe), function(k) {
+      tb = tmp(sprintf("lev%d", k))
+      dialect_create_temp_table(backend, conn, tb, paste0(
+        "SELECT ", ic[k], " AS idx, SUM(dbreg_fes_w) AS n, COUNT(*) AS cnt, ", sums,
+        " FROM ", base, " WHERE dbreg_fes_w > 0 GROUP BY ", ic[k]
+      ))
+      tb
+    }, character(1))
+    # FE 1, the largest, stays in the database; the levels of the others are
+    # indexed 1..m over all of them
+    big = which.max(G)
+    others = setdiff(seq_along(fe), big)
+    lv = lev[big]
+    offset = c(0, cumsum(G[others]))[seq_along(others)]
+    gidx = function(o, alias) sprintf("(%s.%s + %.0f)", alias, ic[others[o]], offset[o])
+    num = function(df) as.data.frame(lapply(df, as.numeric)) # (BIGINT may come back as integer64)
+    # The crosstabs read into R, capped at max_collect rows. Each level of FE 1
+    # meets at least one level of each other FE: a bound before any crosstab.
+    collect_cap = function(n) {
+      if (n > max_collect) {
+        fe_unsolved(sprintf(
+          "the FE crosstabs have at least %s rows to read into R, above dbreg.fe_max_crosstab = %s; raise it with options(dbreg.fe_max_crosstab = ...)%s",
+          format(n, big.mark = ",", scientific = FALSE), format(max_collect, big.mark = ",", scientific = FALSE),
+          # (GLMs have no Mundlak strategy)
+          if (is.null(inputs[["family"]])) ", or consider strategy = \"mundlak\"" else ""
+        ))
+      }
+    }
+    collect_cap(G[big] * length(others))
+    # The level tables, read in one query: one row per level of FE k (0 for
+    # levels without weight, which have no row)
+    cols = c("n", "cnt", paste0("s", j))
+    levels = num(q(paste(
+      sprintf("SELECT %d AS dbreg_fe, idx, %s FROM %s", seq_along(fe), paste(cols, collapse = ", "), lev),
+      collapse = " UNION ALL "
+    )))
+    per_level = function(k) {
+      x = levels[levels[["dbreg_fe"]] == k, , drop = FALSE]
+      out = matrix(0, G[k], length(cols), dimnames = list(NULL, cols))
+      out[x[["idx"]], ] = as.matrix(x[cols])
+      out
+    }
+    oth = lapply(others, per_level)
+    d = as.numeric(unlist(lapply(oth, function(x) x[, "n"])))
+    m = length(d)
+    vals = tmp(sprintf("v%d", big))
     # (levels without weight have empty rows in N1, which the 1 leaves empty)
-    n1 = per_level(lv, G[big], "n")[, 1]
+    lev1 = per_level(big)
+    levels = NULL
+    n1 = lev1[, "n"]
     n1[n1 == 0] = 1
     cnt = as.numeric(unlist(lapply(oth, function(x) x[, "cnt"])))
     B = do.call(rbind, lapply(oth, function(x) x[, paste0("s", j), drop = FALSE]))
@@ -248,14 +257,9 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
       O = O + Matrix::sparseMatrix(i = x[["i"]], j = x[["j"]], x = x[["n"]], dims = c(m, m))
     }
 
-    # N1' D1^-1 s, in the database (0 for levels not in ct, without weight)
-    pq = num(q(paste0(
-      "SELECT c.idx, ", paste(sprintf("SUM(c.n * l.s%d / l.n) AS p%d", j, j), collapse = ", "),
-      " FROM ", ct, " c JOIN ", lv, " l ON c.bi = l.idx GROUP BY c.idx"
-    )))
-    P = matrix(0, m, nv)
-    P[pq[["idx"]], ] = as.matrix(pq[paste0("p", j)])
-    pq = NULL
+    # N1' D1^-1 s (s of the levels without weight is 0)
+    P = as.matrix(Matrix::crossprod(N1, lev1[, paste0("s", j), drop = FALSE] / n1))
+    lev1 = NULL
 
     # The reduced system S = diag(d) + O + O' - N1' D1^-1 N1 and its solve.
     #
@@ -313,25 +317,25 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
       " FROM ", lv, " l LEFT JOIN (SELECT c.bi, ", paste(sprintf("SUM(c.n * g.g%d) AS c%d", j, j), collapse = ", "),
       " FROM ", ct, " c JOIN ", gt, " g ON c.idx = g.idx GROUP BY c.bi) t ON l.idx = t.bi"
     ))
-  }
 
-  # The tables of the FE values, in the order of `fe`, read at idx = level
-  # number + offset. The other FE are read from gt, indexed over all of them;
-  # where a query can't read a temp table twice, a table per FE when there are
-  # several.
-  offsets = numeric(length(fe))
-  tables = character(length(fe))
-  tables[big] = vals
-  for (o in seq_along(others)) {
-    if (length(others) == 1L || dialect_reopens_temp_table(backend)) {
-      tables[others[o]] = gt
-      offsets[others[o]] = offset[o]
-    } else {
-      tables[others[o]] = tmp(sprintf("v%d", others[o]))
-      dialect_create_temp_table(backend, conn, tables[others[o]], paste0(
-        "SELECT idx - ", sprintf("%.0f", offset[o]), " AS idx, ", paste(sprintf("g%d", j), collapse = ", "), " FROM ", gt,
-        " WHERE idx > ", sprintf("%.0f", offset[o]), " AND idx <= ", sprintf("%.0f", offset[o] + G[others[o]])
-      ))
+    # The tables of the FE values, in the order of `fe`, read at idx = level
+    # number + offset. The other FE are read from gt, indexed over all of them;
+    # where a query can't read a temp table twice, a table per FE when there are
+    # several.
+    offsets = numeric(length(fe))
+    tables = character(length(fe))
+    tables[big] = vals
+    for (o in seq_along(others)) {
+      if (length(others) == 1L || dialect_reopens_temp_table(backend)) {
+        tables[others[o]] = gt
+        offsets[others[o]] = offset[o]
+      } else {
+        tables[others[o]] = tmp(sprintf("v%d", others[o]))
+        dialect_create_temp_table(backend, conn, tables[others[o]], paste0(
+          "SELECT idx - ", sprintf("%.0f", offset[o]), " AS idx, ", paste(sprintf("g%d", j), collapse = ", "), " FROM ", gt,
+          " WHERE idx > ", sprintf("%.0f", offset[o]), " AND idx <= ", sprintf("%.0f", offset[o] + G[others[o]])
+        ))
+      }
     }
   }
 
@@ -364,6 +368,15 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     ap_tol = 0, # (no AP: only rounding noise left, see absorbed_regressors())
     cleanup = cleanup,
     fe_values = list(mu = mu, tables = tables, offsets = offsets, value_tables = unique(tables))
+  )
+}
+
+# The weighted means of Z over the rows of positive weight of a direct
+# solve, as aggregates (m0 for y, then one per regressor; nv columns)
+fe_solver_mu_terms = function(nv) {
+  sprintf(
+    "SUM(CASE WHEN dbreg_fes_w > 0 THEN dbreg_fes_w * dbreg_fes_z%1$d END) / SUM(CASE WHEN dbreg_fes_w > 0 THEN dbreg_fes_w END) AS m%1$d",
+    seq_len(nv) - 1L
   )
 }
 
