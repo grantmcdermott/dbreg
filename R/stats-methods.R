@@ -186,6 +186,22 @@ predict.dbreg = function(
   }
   fml_mm = reformulate(terms_rhs, intercept = intercept)
   numeric_vars = c(all.vars(fml_mm), if (strategy == "demean") yvar)
+  # Reuse the fitted levels instead of deriving contrasts from `newdata`,
+  # which may contain only a subset of the levels seen during estimation.
+  # Numeric variables expanded by i() are also in factor_levels, but remain
+  # numeric here and are therefore excluded from xlev.
+  fitted_levels = object[["factor_levels"]]
+  xlev = NULL
+  if (length(fitted_levels)) {
+    factor_vars = intersect(names(fitted_levels), all.vars(fml_mm))
+    factor_vars = factor_vars[vapply(factor_vars, function(v) {
+      x = newdata[[v]]
+      is.factor(x) || is.character(x) || is.logical(x)
+    }, logical(1))]
+    if (length(factor_vars)) {
+      xlev = lapply(fitted_levels[factor_vars], as.character)
+    }
+  }
   # GLMs match each row's FE levels to the stored FE values by key, from
   # newdata as given (factor labels of numbers can differ, e.g. "1e+05")
   fe_keys = if (!is.null(object[["fe_values"]])) {
@@ -200,11 +216,19 @@ predict.dbreg = function(
     off = newdata[[object[["offset"]]]]
     if (!is.null(object[["offset_fun"]])) off = match.fun(object[["offset_fun"]])(off)
   }
+  # model.frame warns rather than applying xlev to logical columns, so make
+  # their categorical role explicit. Character and factor columns use xlev
+  # directly and then report unseen levels in the usual way.
+  for (v in names(xlev)) {
+    if (is.logical(newdata[[v]])) {
+      newdata[[v]] = factor(as.character(newdata[[v]]), levels = xlev[[v]])
+    }
+  }
   newdata = prepare_model_data(newdata, numeric_vars, fe)
   # (sparse.model.matrix() can't handle backticked, non-syntactic names)
   mm = tryCatch(
-    sparse.model.matrix(fml_mm, data = newdata),
-    error = function(e) model.matrix(fml_mm, data = newdata)
+    sparse.model.matrix(fml_mm, data = newdata, xlev = xlev),
+    error = function(e) model.matrix(fml_mm, data = newdata, xlev = xlev)
   )
   if (NROW(i_cols)) {
     is_i = colnames(mm) %in% paste0("`", i_cols[["name"]], "`")

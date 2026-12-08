@@ -741,6 +741,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     iterations = iter,
     step_halvings = halvings,
     n_perfect_fit = n_perfect_fit,
-    fe_values = fe_values
+    fe_values = fe_values,
+    factor_levels = design[["factor_levels"]]
   )
 }

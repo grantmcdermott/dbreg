@@ -625,6 +625,9 @@ restore_result_names = function(result, inputs) {
   if (is.data.frame(result[["data"]])) {
     names(result[["data"]]) = restore_names(names(result[["data"]]), map)
   }
+  if (length(result[["factor_levels"]])) {
+    names(result[["factor_levels"]]) = restore_names(names(result[["factor_levels"]]), map)
+  }
   for (d in c("first_stage_f", "first_stage_wald")) {
     if (!is.null(names(result[["diagnostics"]][[d]]))) {
       names(result[["diagnostics"]][[d]]) = restore_names(names(result[["diagnostics"]][[d]]), coef_map)

@@ -296,6 +296,64 @@ fit = dbreg(cnt_exp ~ x1 + x2 + f, data = dat, family = poisson, offset = ~lexp)
 ref = glm(cnt_exp ~ x1 + x2 + f, poisson, dat, offset = lexp, control = glm_tight)
 expect_equal(predict(fit, newdata = dat), unname(fitted(ref)), tolerance = tol, info = "predict, response")
 expect_equal(predict(fit, newdata = dat, type = "link"), unname(predict(ref)), tolerance = tol, info = "predict, link")
+expect_equal(fit[["factor_levels"]][["f"]], sort(unique(dat$f)), info = "fitted factor levels are retained")
+for (keep in list(c("b", "c"), "c", c("a", "c"))) {
+  new = dat[dat$f %in% keep, ][1:10, ]
+  info = paste("predict with fitted factor levels:", paste(keep, collapse = ","))
+  expect_equal(
+    predict(fit, newdata = new),
+    unname(predict(ref, newdata = new, type = "response")),
+    tolerance = tol,
+    info = info
+  )
+  new$f = factor(new$f)
+  expect_equal(
+    predict(fit, newdata = new),
+    unname(predict(ref, newdata = new, type = "response")),
+    tolerance = tol,
+    info = paste(info, "(factor newdata)")
+  )
+}
+new = dat[1:3, ]
+new$f = "unseen"
+expect_error(predict(fit, newdata = new), "new level", info = "predict with an unseen factor level")
+
+# Interactions use the same fitted contrasts when newdata has fewer levels
+fit_factor_interaction = dbreg(cnt ~ x1 * f, data = dat, family = poisson)
+ref_factor_interaction = glm(cnt ~ x1 * f, poisson, dat, control = glm_tight)
+new = dat[dat$f == "c", ][1:10, ]
+expect_equal(
+  predict(fit_factor_interaction, newdata = new),
+  unname(predict(ref_factor_interaction, newdata = new, type = "response")),
+  tolerance = tol,
+  info = "predict factor interaction with one fitted level in newdata"
+)
+
+# Logical regressors are categorical too; make their fitted levels explicit
+# before model.matrix() applies xlev.
+dat$flag = dat$fe3 > 3
+fit_logical_x = dbreg(cnt ~ x1 + flag, data = dat, family = poisson)
+ref_logical_x = glm(cnt ~ x1 + flag, poisson, dat, control = glm_tight)
+new = dat[dat$flag, ][1:10, ]
+expect_equal(
+  predict(fit_logical_x, newdata = new),
+  unname(predict(ref_logical_x, newdata = new, type = "response")),
+  tolerance = tol,
+  info = "predict logical regressor with one fitted level in newdata"
+)
+
+# Stored level metadata follows restored, non-syntactic variable names
+dat[["group name"]] = dat$f
+fit_non_syntactic = dbreg(cnt ~ x1 + `group name`, data = dat, family = poisson)
+ref_non_syntactic = glm(cnt ~ x1 + `group name`, poisson, dat, control = glm_tight)
+new = dat[dat[["group name"]] == "b", ][1:10, ]
+expect_equal(
+  predict(fit_non_syntactic, newdata = new),
+  unname(predict(ref_non_syntactic, newdata = new, type = "response")),
+  tolerance = tol,
+  info = "predict factor with a non-syntactic name and one fitted level"
+)
+
 for (case in list(list(fml = cnt_exp ~ x1 + x2 | fe1 + fe2, fam = poisson(), off = "lexp"), list(fml = bin ~ x1 + x2 | fe1 + fe2 + fe3, fam = binomial("probit"), off = NULL))) {
   fit = dbreg(case[["fml"]], data = dat, family = case[["fam"]], offset = case[["off"]])
   ref = suppressMessages(do.call(feglm, c(list(case[["fml"]], dat, family = case[["fam"]], offset = if (!is.null(case[["off"]])) ~lexp), tight)))
