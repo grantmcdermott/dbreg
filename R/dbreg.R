@@ -496,8 +496,14 @@ process_dbreg_inputs = function(inputs) {
 
   # Give model variables SQL-safe names (see safe_source()) and re-parse;
   # results are mapped back to display names at the end. GLMs select all the
-  # columns of their working rows, so they read the model variables only.
-  src = safe_source(conn, from_statement, c(model_vars(fml_parsed[["fml"]]), weights, cluster_var, offset), project = !is.null(family))
+  # columns of their working rows, and linear offsets add a working outcome,
+  # so both read the model variables only.
+  src = safe_source(
+    conn,
+    from_statement,
+    c(model_vars(fml_parsed[["fml"]]), weights, cluster_var, offset),
+    project = !is.null(family) || !is.null(offset)
+  )
   from_statement = src[["from_statement"]]
   name_map = src[["map"]]
   source_map = name_map
@@ -537,7 +543,12 @@ process_dbreg_inputs = function(inputs) {
   # Linear models with an offset regress the outcome less the offset (GLMs add
   # it to the linear predictor: R/glm.R)
   if (!is.null(offset) && is.null(family)) {
-    from_statement = glue("FROM (SELECT *, {yvar} - {offset} AS dbreg_y_offset {from_statement}) AS dbreg_offset")
+    y_offset = paste(
+      dialect_cast_double(conn, yvar),
+      "-",
+      dialect_cast_double(conn, offset)
+    )
+    from_statement = glue("FROM (SELECT *, {y_offset} AS dbreg_y_offset {from_statement}) AS dbreg_offset")
     name_map = c(name_map, dbreg_y_offset = restore_names(yvar, name_map))
     yvar = "dbreg_y_offset"
   }

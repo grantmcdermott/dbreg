@@ -197,6 +197,20 @@ glm_deviance = function(df) {
   )
 }
 
+# Numeric SQL expression for a GLM outcome. DBI reports native BOOLEAN columns
+# as logical vectors; cast those through INTEGER because PostgreSQL cannot cast
+# BOOLEAN directly to DOUBLE PRECISION. Other outcomes are cast directly.
+glm_outcome_sql = function(conn, y, from_statement) {
+  schema = dbGetQuery(
+    conn,
+    dialect_limit(conn, paste("SELECT", y, from_statement), 0)
+  )
+  if (is.logical(schema[[1]])) {
+    y = sprintf("CAST(%s AS INTEGER)", y)
+  }
+  dialect_cast_double(conn, y)
+}
+
 # Temporary tables of a GLM fit: create() from SQL, write() from a data
 # frame, drop() some, drop_all() at the end
 glm_temp_tables = function(conn) {
@@ -281,8 +295,26 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   pw = if (is.null(weights)) "1.0" else weights
   max_iter = getOption("dbreg.glm_max_iter", 25L)
   tol = getOption("dbreg.glm_tol", 1e-8)
+  valid_max_iter = length(max_iter) == 1L && is.numeric(max_iter) &&
+    is.finite(max_iter) && max_iter >= 1 && max_iter <= .Machine[["integer.max"]] &&
+    max_iter == floor(max_iter)
+  if (!valid_max_iter) {
+    stop("`dbreg.glm_max_iter` must be a positive integer.", call. = FALSE)
+  }
+  max_iter = as.integer(max_iter)
+  valid_tol = length(tol) == 1L && is.numeric(tol) && is.finite(tol) && tol > 0
+  if (!valid_tol) {
+    stop("`dbreg.glm_tol` must be a positive finite number.", call. = FALSE)
+  }
 
-  range_y = db_query(conn, glue("SELECT MIN({yvar}) AS lo, MAX({yvar}) AS hi {from_statement}"))
+  y_sql = glm_outcome_sql(conn, yvar, from_statement)
+  range_y = db_query(conn, glue("SELECT MIN({y_sql}) AS lo, MAX({y_sql}) AS hi {from_statement}"))
+  if (is.na(range_y[["lo"]]) || is.na(range_y[["hi"]])) {
+    stop("No observations remain in the estimation sample.", call. = FALSE)
+  }
+  if (!is.finite(range_y[["lo"]]) || !is.finite(range_y[["hi"]])) {
+    stop("The outcome must contain only finite values.", call. = FALSE)
+  }
   if (range_y[["lo"]] < 0 || (binomial && range_y[["hi"]] > 1)) {
     stop(
       if (binomial) "The outcome must be between 0 and 1 for binomial families." else "The outcome must be non-negative for Poisson families.",
@@ -331,11 +363,16 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
       }
     }
     sample_all = from_statement
-    from_statement = glm_drop_perfect_fit(conn, fe, yvar, from_statement, binomial, tmp[["create"]])
+    from_statement = glm_drop_perfect_fit(conn, fe, y_sql, from_statement, binomial, tmp[["create"]])
     if (!identical(from_statement, sample_all)) {
       # The rows dropped (reported by print()): counted only when some were
       count_rows = function(from) as.numeric(db_query(conn, paste("SELECT", dialect_count(conn, alias = "n"), from))[["n"]])
-      n_perfect_fit = count_rows(sample_all) - count_rows(from_statement)
+      n_before = count_rows(sample_all)
+      n_after = count_rows(from_statement)
+      n_perfect_fit = n_before - n_after
+      if (n_after == 0) {
+        stop("No observations remain after removing fixed-effect levels with perfect fit.", call. = FALSE)
+      }
       if (verbose) {
         message(sprintf("[dbreg] %s observation(s) removed because of perfect fit (FE levels whose outcome is all 0%s)",
                         format(n_perfect_fit, big.mark = ","), if (binomial) " or all 1" else ""))
@@ -348,7 +385,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   env2env(inputs, step)
   step[["yvar"]] = "dbreg_z"
   step[["weights"]] = "dbreg_w"
-  working_from = function(lp) glm_working_from(from_statement, fsql, lp, yvar, pw, offset)
+  working_from = function(lp) glm_working_from(from_statement, fsql, lp, y_sql, pw, offset)
   moments = function(frame) {
     sql = frame_moments_sql(frame, "dbreg_z", x_names, conn)
     df = db_query(conn, sql)
@@ -494,7 +531,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   # its reference deviance that of eta = 1e-5
   old = list(b = 0, c = 1e-5, terms = list())
   dev_old = glm_deviance(db_query(conn, paste0("SELECT ", paste(glm_deviance_terms, collapse = ", "), " ", working_from(list(eta = "1e-05")))))
-  pass = evaluate(list(eta = glm_fill(fsql[["start"]], y = yvar, w = pw), joins = key_joins, select = idx_select))
+  pass = evaluate(list(eta = glm_fill(fsql[["start"]], y = y_sql, w = pw), joins = key_joins, select = idx_select))
   frame_pass = NULL
   dropped = character(0)
   x_center = NULL
@@ -665,8 +702,13 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   }
   fixed_dispersion = glm_fixed_dispersion(family)
   # iid, as fixest: the dispersion (1, or the Pearson statistic over df_res,
-  # i.e. the last step's RSS over it) times (n - 1) / (n - K)
-  dispersion = if (fixed_dispersion) 1 else fit[["rss"]] / df_res
+  # i.e. the last step's RSS over it) times (n - 1) / (n - K). Recompute
+  # the RSS from row residuals when its moment formula cancels.
+  dispersion = if (fixed_dispersion) {
+    1
+  } else {
+    fit_rss(fit, frame, "dbreg_z", S, step) / df_res
+  }
   vcov_mat = compute_vcov(
     vcov_type = vcov_type_req,
     strategy = chosen_strategy,

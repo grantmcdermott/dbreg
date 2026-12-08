@@ -60,6 +60,10 @@ fit = dbreg(bin ~ x1 + x2, data = dat, family = "binomial", weights = "w")
 ref = suppressWarnings(glm(bin ~ x1 + x2, binomial, dat, weights = w, control = glm_tight))
 check_glm(fit, ref, "weighted logit")
 
+# Native logical outcomes are treated as numeric 0/1, as by glm() and feglm()
+dat$bin_logical = dat$bin == 1
+check(bin_logical ~ x1 + x2 | fe1, binomial(), "logical binomial outcome")
+
 # quasi families: iid scaled by the Pearson dispersion
 for (fam in c("quasipoisson", "quasibinomial")) {
   y = if (fam == "quasipoisson") "cnt" else "bin"
@@ -68,6 +72,20 @@ for (fam in c("quasipoisson", "quasibinomial")) {
   ref = glm(fml, fam, dat, control = glm_tight)
   check_glm(fit, ref, fam)
 }
+
+# A large constant offset makes the working response large while the
+# intercept cancels it. Its moment RSS loses precision, so quasi dispersion
+# is recomputed from row residuals.
+dat$offset0 = 0
+dat$offset_big = 1e8
+fit0 = dbreg(bin ~ x1 + x2, data = dat, family = quasibinomial(), offset = "offset0")
+fit_big = dbreg(bin ~ x1 + x2, data = dat, family = quasibinomial(), offset = "offset_big")
+expect_equal(
+  sqrt(diag(vcov(fit_big)))[c("x1", "x2")],
+  sqrt(diag(vcov(fit0)))[c("x1", "x2")],
+  tolerance = 1e-6,
+  info = "quasibinomial dispersion with a large constant offset"
+)
 
 # no intercept; interactions
 fit = dbreg(cnt ~ x1 + x2 - 1, data = dat, family = poisson)
@@ -196,6 +214,23 @@ for (s in c("compress", "moments", "demean")) {
   expect_equal(predict(fit, newdata = dat), unname(predict(ref, newdata = dat)), tolerance = tol, info = paste("OLS offset", s, "(predict)"))
 }
 
+# Offset subtraction happens in double precision, and an unused source column
+# with the internal outcome name cannot shadow the generated one.
+dat_offset_int = data.frame(
+  y = as.integer(c(2000000000, 1999999999, 1999999998, 1999999997)),
+  off = as.integer(rep(-2000000000, 4)),
+  x = c(-1, 0, 1, 2),
+  dbreg_y_offset = 123
+)
+fit = dbreg(y ~ x, data = dat_offset_int, offset = "off", strategy = "moments")
+ref = dbreg(
+  y ~ x,
+  data = transform(dat_offset_int, y = as.numeric(y), off = as.numeric(off), dbreg_y_offset = NULL),
+  offset = "off",
+  strategy = "moments"
+)
+expect_equal(coef(fit), coef(ref), tolerance = tol, info = "integer offset subtraction as double")
+
 # Offsets as transformations of a column (#94 review): log(), exp(), sqrt()
 fit = dbreg(cnt_exp ~ x1 + x2, data = dat, family = poisson, offset = ~log(exposure))
 ref = glm(cnt_exp ~ x1 + x2, poisson, dat, offset = log(exposure), control = glm_tight)
@@ -295,11 +330,31 @@ expect_equal(
   coef(dbreg(cnt ~ x1 + x2 | fe1, data = dat)),
   info = "gaussian family"
 )
+fit_ols = dbreg(y_lin ~ x1 + x2, data = dat, strategy = "moments")
+expect_identical(
+  predict(fit_ols, newdata = dat, type = "terms"),
+  predict(fit_ols, newdata = dat),
+  info = "type is ignored for OLS prediction"
+)
 
 ## Convergence ----
 op = options(dbreg.glm_max_iter = 1)
 expect_warning(dbreg(cnt ~ x1, data = dat, family = poisson), "did not converge", info = "non-convergence warning")
 options(op)
+for (bad in list(
+  list(option = "dbreg.glm_max_iter", value = 0),
+  list(option = "dbreg.glm_max_iter", value = 1.5),
+  list(option = "dbreg.glm_tol", value = 0),
+  list(option = "dbreg.glm_tol", value = NA_real_)
+)) {
+  op = options(setNames(list(bad[["value"]]), bad[["option"]]))
+  expect_error(
+    dbreg(cnt ~ x1, data = dat, family = poisson),
+    bad[["option"]],
+    info = paste("invalid", bad[["option"]], bad[["value"]])
+  )
+  options(op)
+}
 # Stopped after a halved step: the coefficients are those of the accepted
 # (halved) state, as the deviance and the FE values are, so the deviance of
 # predict() is the one reported (#94 review)
@@ -322,6 +377,16 @@ expect_error(dbreg(cnt ~ x1, data = dat, family = poisson, strategy = "compress"
 expect_error(dbreg(cnt ~ x1 | fe1, data = dat, family = poisson, strategy = "mundlak"), "strategy", info = "mundlak")
 expect_error(dbreg(cnt ~ x1, data = dat, family = poisson, sql_only = TRUE), "sql_only", info = "sql_only")
 expect_error(dbreg(cnt ~ x1, data = dat, family = poisson, offset = c("x1", "x2")), "offset", info = "offset")
+expect_error(
+  dbreg(y ~ x, data = data.frame(y = NA_real_, x = 1), family = poisson()),
+  "No observations remain",
+  info = "empty estimation sample"
+)
+expect_error(
+  dbreg(y ~ x | g, data = data.frame(y = 0, x = 1:3, g = 1:3), family = poisson()),
+  "No observations remain after removing",
+  info = "perfect-fit removal empties the sample"
+)
 
 ## Signature ----
 # family and offset come after the arguments of earlier versions, so that

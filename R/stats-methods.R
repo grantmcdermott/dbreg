@@ -113,9 +113,11 @@ predict.dbreg = function(
   ...
 ) {
   interval = match.arg(interval)
-  type = match.arg(type)
   strategy = object[["strategy"]] 
   family = object[["family"]]
+  if (!is.null(family)) {
+    type = match.arg(type)
+  }
   # (demeaned OLS rebuilds the FE contribution from newdata; GLMs store it)
   demean_ols = strategy == "demean" && is.null(family)
   if (!is.null(family) && interval != "none") {
