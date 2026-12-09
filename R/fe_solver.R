@@ -160,19 +160,18 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   } else {
     # Weights and sums of Z per level of each FE (levels with positive weight)
     sums = paste(sprintf("SUM(dbreg_fes_w * %s) AS s%d", zcm, j), collapse = ", ")
-    lev = vapply(seq_along(fe), function(k) {
-      tb = tmp(sprintf("lev%d", k))
-      dialect_create_temp_table(backend, conn, tb, paste0(
+    level_sql = function(k) {
+      paste0(
         "SELECT ", ic[k], " AS idx, SUM(dbreg_fes_w) AS n, COUNT(*) AS cnt, ", sums,
         " FROM ", base, " WHERE dbreg_fes_w > 0 GROUP BY ", ic[k]
-      ))
-      tb
-    }, character(1))
-    # FE 1, the largest, stays in the database; the levels of the others are
-    # indexed 1..m over all of them
+      )
+    }
+    # Keep the largest FE's summaries for the SQL backsolve; R reads the
+    # other FEs' summaries once.
     big = which.max(G)
     others = setdiff(seq_along(fe), big)
-    lv = lev[big]
+    lv = tmp(sprintf("lev%d", big))
+    dialect_create_temp_table(backend, conn, lv, level_sql(big))
     offset = c(0, cumsum(G[others]))[seq_along(others)]
     gidx = function(o, alias) sprintf("(%s.%s + %.0f)", alias, ic[others[o]], offset[o])
     num = function(df) as.data.frame(lapply(df, as.numeric)) # (BIGINT may come back as integer64)
@@ -193,7 +192,12 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     # levels without weight, which have no row). Only the weights of FE 1,
     # often millions of levels, are read
     per_level = function(k, cols) {
-      x = num(q(paste0("SELECT idx, ", paste(cols, collapse = ", "), " FROM ", lev[k])))
+      sql = if (k == big) {
+        paste0("SELECT idx, ", paste(cols, collapse = ", "), " FROM ", lv)
+      } else {
+        level_sql(k)
+      }
+      x = num(q(sql))
       out = matrix(0, G[k], length(cols), dimnames = list(NULL, cols))
       out[x[["idx"]], ] = as.matrix(x[cols])
       out
@@ -320,8 +324,8 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
 
     # (the level sums and the crosstab are read no more: dropped now rather
     # than with the frame, as the crosstab has about as many rows as the data)
-    for (tb in c(ct, lev)) dialect_drop_table(backend, conn, tb)
-    created[["tables"]] = setdiff(created[["tables"]], c(ct, lev))
+    for (tb in c(ct, lv)) dialect_drop_table(backend, conn, tb)
+    created[["tables"]] = setdiff(created[["tables"]], c(ct, lv))
 
     # The tables of the FE values, in the order of `fe`, read at dbreg_idx = level
     # number + offset. The other FE are read from gt, indexed over all of them;
