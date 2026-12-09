@@ -162,3 +162,13 @@ for (v in internal) {
 
   d98[[v]] = NULL
 }
+
+# SQLite resolves CTE names throughout a WITH clause, including in earlier CTEs.
+if (requireNamespace("RSQLite", quietly = TRUE)) {
+  con = DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  DBI::dbWriteTable(con, "dbreg_hc1_rows", mtcars)
+  fit = dbreg(mpg ~ disp, conn = con, table = "dbreg_hc1_rows", strategy = "moments", vcov = "hc1")
+  ref = feols(mpg ~ disp, data = mtcars, vcov = "HC1")
+  expect_equal(unname(sqrt(diag(vcov(fit)))), unname(se(ref)), tolerance = 1e-9)
+  DBI::dbDisconnect(con)
+}
