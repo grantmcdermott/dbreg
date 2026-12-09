@@ -36,6 +36,16 @@
 #' part of this string, e.g. `"read_parquet('mydata/**/*.parquet')"` for DuckDB;
 #' note the use of single quotes.
 #' Ignored if either `table` or `data` is provided.
+#' @param family Error distribution and link, as for [stats::glm()]: a family
+#' object, function or name. The default `"gaussian"` fits a linear model.
+#' Also supported: `binomial` and `quasibinomial` (logit, probit or cloglog
+#' link), and `poisson` and `quasipoisson` (log link). See the Generalized
+#' Linear Models section below.
+#' @param offset Column whose values enter the linear predictor with a
+#' coefficient fixed at 1: a column name, or a one-sided formula of the
+#' column or of `log()`, `exp()` or `sqrt()` of it (e.g. `~log(exposure)`).
+#' For linear models, the outcome less the offset is regressed on the
+#' regressors. `predict()` adds it back from `newdata`.
 #' @param weights Character string specifying the column name to use as weights,
 #' or NULL (default) for unweighted regression. Weights must be non-negative;
 #' rows with zero weight are dropped. Weighted regressions support `"iid"`,
@@ -214,6 +224,29 @@
 #' _Tip: set `dbreg(..., verbose = TRUE)` to print information about the auto
 #' strategy decision criteria._
 #'
+#' @section Generalized Linear Models:
+#'
+#' With a `family` other than `"gaussian"`, `dbreg` fits a generalized linear
+#' model by iteratively reweighted least squares (IRLS), as
+#' `fixest::feglm()` does. Each iteration is a weighted least squares fit of
+#' the working response \eqn{z} on X with working weights \eqn{w}, both
+#' computed in SQL from the previous iteration's linear predictor \eqn{\eta}:
+#' \deqn{\mu = g^{-1}(\eta), \quad w = \mu'^2 / V(\mu), \quad z = \eta + (y - \mu) / \mu'}
+#' with \eqn{\mu' = d\mu / d\eta}. Each iteration is thus one pass over the
+#' data, with the `"moments"` strategy without FE and `"demean"` with FE
+#' (demeaned by the direct FE solver; see `dbreg.ap_solver` in
+#' [dbreg-options]). FE levels whose outcome is all 0 (or, for binomial, all
+#' 1) are dropped first. Iterations stop when the deviance changes by less
+#' than `dbreg.glm_tol` (relative), and a step that raises the deviance is
+#' halved.
+#'
+#' Standard errors (`"iid"`, `"hc1"` or clustered) are those of
+#' `fixest::feglm()`: the iid ones carry its small sample correction
+#' \eqn{(n - 1) / (n - K)}, with K the coefficients and FE levels, and are
+#' scaled by the estimated dispersion for the quasi families. `predict()`
+#' returns the response (default) or the linear predictor (`type = "link"`),
+#' including the estimated FE values of each row's levels.
+#'
 #' @references
 #' Arkhangelsky, D. & Imbens, G. (2024)
 #' \cite{Fixed Effects and the Generalized Mundlak Estimator}.
@@ -271,6 +304,9 @@
 #' dbreg(weight ~ Time, data = ChickWeight, strategy = "moments") # no FEs
 #' # etc.
 #' 
+#' # Generalized linear models, e.g. a logit
+#' dbreg(am ~ wt + hp, data = mtcars, family = binomial)
+#'
 #' # Interactions: does the effect of Time vary by Diet?
 #' # (Diet main effects are collinear with Chick FE, so these drop out)
 #' dbreg(weight ~ Time * Diet | Chick, data = ChickWeight)
@@ -348,6 +384,9 @@ dbreg = function(
   data_only = FALSE,
   drop_missings = TRUE,
   verbose = getOption("dbreg.verbose", FALSE),
+  # (after the arguments of earlier versions, which positional calls keep)
+  family = "gaussian",
+  offset = NULL,
   ...
 ) {
 
@@ -358,6 +397,10 @@ dbreg = function(
   cluster_var = vcov_parsed[["cluster_var"]]
   strategy = match.arg(strategy)
   if (strategy == "within") strategy = "demean"  # alias
+  family = glm_family(family) # NULL for OLS
+  offset_parsed = parse_offset(offset)
+  offset = offset_parsed[["var"]]
+  offset_fun = offset_parsed[["fun"]]
 
   # superseded args handled through ...
   dots = list(...)
@@ -375,7 +418,7 @@ dbreg = function(
     environment(),
     inputs,
     c(
-      "fml", "conn", "table", "data", "path", "weights", "vcov_type_req",
+      "fml", "conn", "table", "data", "path", "family", "weights", "offset", "offset_fun", "vcov_type_req",
       "cluster_var", "ssc", "strategy", "sql_only", "data_only", "compress_ratio",
       "compress_nmax", "drop_missings", "verbose"
     )
@@ -386,6 +429,14 @@ dbreg = function(
 
   # Process and validate inputs (writes parsed/derived fields into `inputs`)
   process_dbreg_inputs(inputs)
+
+  # GLMs: IRLS on the moments or demean frames (R/glm.R)
+  if (!is.null(family)) {
+    chosen_strategy = glm_strategy(inputs)
+    # (evaluated first: it registers the display names finalize reads)
+    result = execute_glm_strategy(inputs, chosen_strategy)
+    return(finalize_dbreg_result(result, inputs, chosen_strategy))
+  }
 
   # Choose strategy (mutates inputs[["is_balanced"]], inputs[["compression_ratio_est"]])
   chosen_strategy = choose_strategy(inputs)
@@ -421,7 +472,7 @@ process_dbreg_inputs = function(inputs) {
     inputs,
     environment(),
     c(
-      "fml", "conn", "table", "data", "path", "weights", "cluster_var",
+      "fml", "conn", "table", "data", "path", "weights", "offset", "family", "cluster_var",
       "compress_ratio", "drop_missings"
     )
   )
@@ -444,13 +495,21 @@ process_dbreg_inputs = function(inputs) {
   weights_display = weights
 
   # Give model variables SQL-safe names (see safe_source()) and re-parse;
-  # results are mapped back to display names at the end
-  src = safe_source(conn, from_statement, c(model_vars(fml_parsed[["fml"]]), weights, cluster_var))
+  # results are mapped back to display names at the end. GLMs select all the
+  # columns of their working rows, and linear offsets add a working outcome,
+  # so both read the model variables only.
+  src = safe_source(
+    conn,
+    from_statement,
+    c(model_vars(fml_parsed[["fml"]]), weights, cluster_var, offset),
+    project = !is.null(family) || !is.null(offset)
+  )
   from_statement = src[["from_statement"]]
   name_map = src[["map"]]
   source_map = name_map
   fml_parsed = parse_regression_formula(src[["to_safe"]](fml))
   weights = src[["to_safe"]](weights)
+  offset = src[["to_safe"]](offset)
   cluster_var = src[["to_safe"]](cluster_var)
   fml = fml_parsed[["fml"]]
   yvar = fml_parsed[["yvar"]]
@@ -469,12 +528,30 @@ process_dbreg_inputs = function(inputs) {
 
   from_statement = filter_estimation_sample(
     from_statement,
-    vars = c(yvar, xvars, fe, cluster_var),
+    vars = c(yvar, xvars, fe, cluster_var, offset),
     weights = weights,
     drop_missings = drop_missings,
     conn = conn
   )
   is_balanced = NULL
+  # The offset's column (for predict()), and its SQL: the column, or a
+  # transformation of it (see parse_offset())
+  offset_col = offset
+  if (!is.null(offset)) {
+    offset = offset_sql(inputs[["offset_fun"]], offset, conn, from_statement, check = !isTRUE(inputs[["sql_only"]]))
+  }
+  # Linear models with an offset regress the outcome less the offset (GLMs add
+  # it to the linear predictor: R/glm.R)
+  if (!is.null(offset) && is.null(family)) {
+    y_offset = paste(
+      dialect_cast_double(conn, yvar),
+      "-",
+      dialect_cast_double(conn, offset)
+    )
+    from_statement = glue("FROM (SELECT *, {y_offset} AS dbreg_y_offset {from_statement}) AS dbreg_offset")
+    name_map = c(name_map, dbreg_y_offset = restore_names(yvar, name_map))
+    yvar = "dbreg_y_offset"
+  }
 
   env2env(
     environment(),
@@ -482,10 +559,74 @@ process_dbreg_inputs = function(inputs) {
     c(
       "fml", "yvar", "xvars", "term_labels", "has_interactions", "intercept", "fe",
       "from_statement", "compress_ratio", "any_continuous", "is_balanced",
-      "weights", "cluster_var", "name_map", "source_map"
+      "weights", "offset", "offset_col", "cluster_var", "name_map", "source_map"
     )
   )
   invisible(inputs)
+}
+
+# Transformations of a column allowed in an offset formula
+offset_funs = c("log", "exp", "sqrt")
+
+#' Parse the offset argument
+#'
+#' A column name, or a one-sided formula whose right-hand side is a column or
+#' one of `offset_funs` applied to a column (e.g. `~log(exposure)`).
+#'
+#' @param offset `NULL`, a column name or a one-sided formula.
+#' @return List: `var`, the column name, and `fun`, the transformation (`NULL`
+#'   if none).
+#' @keywords internal
+parse_offset = function(offset) {
+  if (is.null(offset) || (is.character(offset) && length(offset) == 1L)) {
+    return(list(var = offset, fun = NULL))
+  }
+  if (inherits(offset, "formula") && length(offset) == 2L) {
+    rhs = offset[[2]]
+    if (is.name(rhs)) {
+      return(list(var = as.character(rhs), fun = NULL))
+    }
+    # (one positional argument: `log(base = x)` is not `log(x)`)
+    if (is.call(rhs) && length(rhs) == 2L && is.null(names(rhs)) && is.name(rhs[[1]]) && is.name(rhs[[2]]) &&
+      as.character(rhs[[1]]) %in% offset_funs) {
+      return(list(var = as.character(rhs[[2]]), fun = as.character(rhs[[1]])))
+    }
+  }
+  stop(
+    "`offset` must be a column name or a one-sided formula with a column, or log(), exp() or sqrt() of a column, ",
+    "e.g. ~log(exposure). Store other transformations in a column first.",
+    call. = FALSE
+  )
+}
+
+#' SQL of an offset
+#'
+#' Checks first that the column is in the domain of the transformation, so
+#' that backends agree (`LN(0)` is an error on some, `-Inf` or `NULL` on
+#' others).
+#'
+#' @param fun Transformation (one of `offset_funs`), or `NULL`.
+#' @param col Column (SQL-safe name).
+#' @param conn Database connection.
+#' @param from_statement FROM clause of the estimation sample.
+#' @param check Run the domain check (skipped for `sql_only`, which returns
+#'   the SQL without reading the data).
+#' @return SQL expression of the offset.
+#' @keywords internal
+offset_sql = function(fun, col, conn, from_statement, check = TRUE) {
+  if (is.null(fun)) {
+    return(col)
+  }
+  bad = switch(fun, log = paste(col, "<= 0"), sqrt = paste(col, "< 0"), NULL)
+  if (check && !is.null(bad)) {
+    sql = paste0("SELECT ", dialect_count(conn), " AS n FROM (SELECT * ", from_statement, ") AS dbreg_offset WHERE ", bad)
+    n_bad = as.numeric(db_query(conn, sql)[["n"]])
+    if (n_bad > 0) {
+      stop(sprintf("The offset %s() is undefined for %s row(s) of the estimation sample.", fun, format(n_bad)), call. = FALSE)
+    }
+  }
+  x = dialect_cast_double(conn, col)
+  switch(fun, log = dialect_ln(conn, x), exp = sprintf("EXP(%s)", x), sqrt = sprintf("SQRT(%s)", x))
 }
 
 #' Heuristic: does any regressor look continuous?
@@ -1157,6 +1298,10 @@ finalize_dbreg_result = function(result, inputs, chosen_strategy, class = "dbreg
     return(result)
   }
   result[["strategy"]] = chosen_strategy
+  if (!is.null(inputs[["offset"]])) {
+    result[["offset"]] = restore_names(inputs[["offset_col"]], inputs[["name_map"]])
+    result[["offset_fun"]] = inputs[["offset_fun"]]
+  }
   # i() columns (display names), for predict()
   result[["i_columns"]] = inputs[["i_columns"]]
   class(result) = c(class, class(result))

@@ -21,6 +21,8 @@ dbreg(
   data_only = FALSE,
   drop_missings = TRUE,
   verbose = getOption("dbreg.verbose", FALSE),
+  family = "gaussian",
+  offset = NULL,
   ...
 )
 }
@@ -134,6 +136,18 @@ to skip some internal checks. (Even then, it probably isn't worth it.)}
 console? Defaults to \code{FALSE}. This can be overridden for a single call
 by supplying \code{verbose = TRUE}, or set globally via
 \code{options(dbreg.verbose = TRUE)}.}
+
+\item{family}{Error distribution and link, as for \code{\link[stats:glm]{stats::glm()}}: a family
+object, function or name. The default \code{"gaussian"} fits a linear model.
+Also supported: \code{binomial} and \code{quasibinomial} (logit, probit or cloglog
+link), and \code{poisson} and \code{quasipoisson} (log link). See the Generalized
+Linear Models section below.}
+
+\item{offset}{Column whose values enter the linear predictor with a
+coefficient fixed at 1: a column name, or a one-sided formula of the
+column or of \code{log()}, \code{exp()} or \code{sqrt()} of it (e.g. \code{~log(exposure)}).
+For linear models, the outcome less the offset is regressed on the
+regressors. \code{predict()} adds it back from \code{newdata}.}
 
 \item{...}{Additional arguments. Currently ignored, except to handle
 superseded arguments for backwards compatibility.}
@@ -262,6 +276,33 @@ THEN \code{"demean"} via the direct FE solver (or alternating projections).
 strategy decision criteria.}
 }
 
+\section{Generalized Linear Models}{
+
+
+With a \code{family} other than \code{"gaussian"}, \code{dbreg} fits a generalized linear
+model by iteratively reweighted least squares (IRLS), as
+\code{fixest::feglm()} does. Each iteration is a weighted least squares fit of
+the working response \eqn{z} on X with working weights \eqn{w}, both
+computed in SQL from the previous iteration's linear predictor \eqn{\eta}:
+\deqn{\mu = g^{-1}(\eta), \quad w = \mu'^2 / V(\mu), \quad z = \eta + (y - \mu) / \mu'}
+with \eqn{\mu' = d\mu / d\eta}. Each iteration is thus one pass over the
+data, with the \code{"moments"} strategy without FE and \code{"demean"} with FE
+(demeaned by the direct FE solver; see \code{dbreg.ap_solver} in
+\link{dbreg-options}). FE levels whose outcome is all 0 (or, for binomial, all
+\enumerate{
+\item are dropped first. Iterations stop when the deviance changes by less
+than \code{dbreg.glm_tol} (relative), and a step that raises the deviance is
+halved.
+}
+
+Standard errors (\code{"iid"}, \code{"hc1"} or clustered) are those of
+\code{fixest::feglm()}: the iid ones carry its small sample correction
+\eqn{(n - 1) / (n - K)}, with K the coefficients and FE levels, and are
+scaled by the estimated dispersion for the quasi families. \code{predict()}
+returns the response (default) or the linear predictor (\code{type = "link"}),
+including the estimated FE values of each row's levels.
+}
+
 \examples{
 ## In-memory data ----
 
@@ -287,6 +328,9 @@ dbreg(weight ~ Time | Diet, data = ChickWeight, strategy = "mundlak")
 dbreg(weight ~ Time | Diet + Chick, data = ChickWeight, strategy = "mundlak") # two-way Mundlak
 dbreg(weight ~ Time, data = ChickWeight, strategy = "moments") # no FEs
 # etc.
+
+# Generalized linear models, e.g. a logit
+dbreg(am ~ wt + hp, data = mtcars, family = binomial)
 
 # Interactions: does the effect of Time vary by Diet?
 # (Diet main effects are collinear with Chick FE, so these drop out)

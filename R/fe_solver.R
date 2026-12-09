@@ -63,13 +63,31 @@
 #' identifiers, `dbreg_fes_w` and `<var>_tilde` columns, read from temporary tables
 #' that `cleanup()` drops.
 #'
+#' The levels of each FE are numbered once, in a table (`dbreg_key`,
+#' `dbreg_idx`) per FE (see [fe_key_sql()]), and each row carries its level
+#' numbers (`dbreg_fes_i1`, ...), so the sums and crosstabs below group by
+#' integers without joins.
+#'
 #' @inheritParams build_demean_frame
 #' @param max_collect Largest number of crosstab rows to read into R (the
 #'   `dbreg.fe_max_crosstab` option, on backends other than DuckDB); above
 #'   it the solve is not attempted (`dbreg_fe_unsolved`, so `"auto"` falls
 #'   back to alternating projections).
+#' @param base Optional table of the rows, with the columns of
+#'   [fe_solver_base_select()], that the caller owns (GLMs build it from each
+#'   step's linear predictor). It then needs `inputs[["fe_index"]]`, the
+#'   [fe_index()] of the level tables its level numbers refer to. By default
+#'   both are built here from `from_statement`.
+#' @return The frame (see `R/frames.R`), whose `cleanup(keep)` drops the
+#'   temporary tables it created but `keep`, and `fe_values`: `mu` (the means
+#'   Z was centered at) and, for each FE in the order of `fe`, the `tables`
+#'   holding its values (`dbreg_idx`, then `dbreg_g0`, `dbreg_g1`, ... for the
+#'   columns of Z, `dbreg_g0` that of y; names that can't clash with the
+#'   columns of the data they are joined to) and the `offsets` added to its
+#'   level number to give `dbreg_idx`;
+#'   `value_tables` lists these tables once each.
 #' @keywords internal
-build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_collect = Inf) {
+build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_collect = Inf, base = NULL) {
   env2env(
     inputs,
     environment(),
@@ -79,9 +97,7 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   vars = c(yvar, x_names)
   nv = length(vars)
   j = seq_len(nv) - 1L # columns of Z: 0 is y
-  weights_expr = sql_weight_expr(weights)
-  if (is.null(weights_expr)) weights_expr = "1.0"
-  dbl = function(x) dialect_cast_double(conn, x)
+  ic = sprintf("dbreg_fes_i%d", seq_along(fe)) # level numbers of the rows
 
   seed = paste0(format(Sys.time(), "%Y%m%d_%H%M%S"), "_", sprintf("%06d", sample.int(1e6, 1)))
   created = new.env() # temp tables, shared by tmp() and cleanup()
@@ -91,28 +107,36 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     created[["tables"]] = c(nm, created[["tables"]]) # dropped in reverse order of creation
     nm
   }
-  cleanup = function() {
-    for (tb in created[["tables"]]) dialect_drop_table(backend, conn, tb)
+  cleanup = function(keep = character(0)) {
+    for (tb in setdiff(created[["tables"]], keep)) dialect_drop_table(backend, conn, tb)
+    created[["tables"]] = intersect(created[["tables"]], keep)
   }
   ok = FALSE
   on.exit(if (!ok) cleanup(), add = TRUE)
   q = function(sql) dbGetQuery(conn, sql)
 
-  # The rows: identifiers, Z (as double) and the weights, once
-  id_cols = unique(c(fe, cluster_var))
-  id_cols = id_cols[!is.na(id_cols) & id_cols != ""]
-  base = tmp("base")
+  # The levels of each FE and the rows (identifiers, Z as double, weights and
+  # level numbers), once
+  index = inputs[["fe_index"]]
+  if (!is.null(base) && is.null(index)) {
+    stop("build_fe_solver_frame(): `base` needs inputs[[\"fe_index\"]].", call. = FALSE)
+  }
+  if (is.null(base)) {
+    index = fe_index(conn, vapply(seq_along(fe), function(k) {
+      tb = tmp(sprintf("key%d", k))
+      dialect_create_temp_table(backend, conn, tb, fe_key_sql(fe[k], from_statement))
+      tb
+    }, character(1)))
+    base = tmp("base")
+    key = sprintf("dbreg_k%d", seq_along(fe))
+    dialect_create_temp_table(backend, conn, base, paste0(
+      "SELECT ", paste(fe_solver_base_select(inputs, x_sql, sprintf("%s.dbreg_idx", key)), collapse = ", "),
+      " FROM (SELECT * ", from_statement, ") t ",
+      paste(sprintf("LEFT JOIN %s %s ON t.%s = %s.dbreg_key", index[["tables"]], key, fe, key), collapse = " ")
+    ))
+  }
+  G = index[["G"]]
   zc = sprintf("dbreg_fes_z%d", j)
-  base_select = c(
-    setdiff(id_cols, c(yvar, x_names)),
-    sprintf("%s AS %s", yvar, yvar),
-    sprintf("%s AS %s", x_sql, x_names),
-    sprintf("%s AS %s", dbl(c(yvar, x_sql)), zc),
-    sprintf("%s AS dbreg_fes_w", dbl(weights_expr))
-  )
-  # (an FE or cluster identifier that is also a regressor is selected once,
-  # under the regressor's alias, which carries the same values)
-  dialect_create_temp_table(backend, conn, base, paste0("SELECT ", paste(base_select, collapse = ", "), " ", from_statement))
 
   # Center Z at its weighted means, so that large constant offsets don't swamp
   # the residual scale of the solve (FE absorb constants: E is unchanged)
@@ -122,163 +146,214 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
   ))[1, ])
   zcm = sprintf("(%s - %.17g)", zc, mu)
 
-  # Weights and sums of Z per level of each FE (levels with positive weight)
-  sums = paste(sprintf("SUM(dbreg_fes_w * %s) AS s%d", zcm, j), collapse = ", ")
-  lev = vapply(seq_along(fe), function(k) {
-    tb = tmp(sprintf("lev%d", k))
-    dialect_create_temp_table(backend, conn, tb, paste0(
-      "SELECT ", fe[k], " AS dbreg_key, ROW_NUMBER() OVER (ORDER BY ", fe[k], ") AS idx, SUM(dbreg_fes_w) AS n, COUNT(*) AS cnt, ",
-      sums, " FROM ", base, " WHERE dbreg_fes_w > 0 GROUP BY ", fe[k]
+  # One FE (GLMs): its values are the weighted means of Z by level, a1 = D1^-1 s
+  if (length(fe) == 1L) {
+    tables = tmp("v1")
+    offsets = 0
+    dialect_create_temp_table(backend, conn, tables, paste0(
+      "SELECT ", ic[1], " AS dbreg_idx, ", paste(sprintf("SUM(dbreg_fes_w * %s) / SUM(dbreg_fes_w) AS dbreg_g%d", zcm, j), collapse = ", "),
+      " FROM ", base, " WHERE dbreg_fes_w > 0 GROUP BY ", ic[1]
     ))
-    tb
-  }, character(1))
-  sizes = lapply(lev, function(tb) q(paste0("SELECT COUNT(*) AS g, COUNT(*) - COUNT(dbreg_key) AS nulls FROM ", tb)))
-  # (missing FE values, kept with drop_missings = FALSE: not a level here)
-  if (any(vapply(sizes, function(x) as.numeric(x[["nulls"]]) > 0, logical(1)))) {
-    fe_unsolved("missing fixed effect values")
-  }
-  G = vapply(sizes, function(x) as.numeric(x[["g"]]), numeric(1))
-  # FE 1, the largest, stays in the database; the levels of the others are
-  # indexed 1..m over all of them
-  big = which.max(G)
-  others = setdiff(seq_along(fe), big)
-  lv = lev[big]
-  lk = lev[others]
-  offset = c(0, cumsum(G[others]))[seq_along(others)]
-  gidx = function(o, alias) sprintf("(%s.idx + %.0f)", alias, offset[o])
-  num = function(df) as.data.frame(lapply(df, as.numeric)) # (BIGINT may come back as integer64)
-  # The crosstabs read into R, capped at max_collect rows. Each level of FE 1
-  # meets at least one level of each other FE: a bound before any crosstab.
-  collect_cap = function(n) {
-    if (n > max_collect) {
-      fe_unsolved(sprintf(
-        "the FE crosstabs have at least %s rows to read into R, above dbreg.fe_max_crosstab = %s; raise it with options(dbreg.fe_max_crosstab = ...), or consider strategy = \"mundlak\"",
-        format(n, big.mark = ",", scientific = FALSE), format(max_collect, big.mark = ",", scientific = FALSE)
+    if (verbose) {
+      message(sprintf("[%s] Direct FE solver: %s (%s levels), by its means", tag, fe[1], prettyNum(G[1], big.mark = ",")))
+    }
+  } else {
+    # Weights and sums of Z per level of each FE (levels with positive weight)
+    sums = paste(sprintf("SUM(dbreg_fes_w * %s) AS s%d", zcm, j), collapse = ", ")
+    lev = vapply(seq_along(fe), function(k) {
+      tb = tmp(sprintf("lev%d", k))
+      dialect_create_temp_table(backend, conn, tb, paste0(
+        "SELECT ", ic[k], " AS idx, SUM(dbreg_fes_w) AS n, COUNT(*) AS cnt, ", sums,
+        " FROM ", base, " WHERE dbreg_fes_w > 0 GROUP BY ", ic[k]
+      ))
+      tb
+    }, character(1))
+    # FE 1, the largest, stays in the database; the levels of the others are
+    # indexed 1..m over all of them
+    big = which.max(G)
+    others = setdiff(seq_along(fe), big)
+    lv = lev[big]
+    offset = c(0, cumsum(G[others]))[seq_along(others)]
+    gidx = function(o, alias) sprintf("(%s.%s + %.0f)", alias, ic[others[o]], offset[o])
+    num = function(df) as.data.frame(lapply(df, as.numeric)) # (BIGINT may come back as integer64)
+    # The crosstabs read into R, capped at max_collect rows. Each level of FE 1
+    # meets at least one level of each other FE: a bound before any crosstab.
+    collect_cap = function(n) {
+      if (n > max_collect) {
+        fe_unsolved(sprintf(
+          "the FE crosstabs have at least %s rows to read into R, above dbreg.fe_max_crosstab = %s; raise it with options(dbreg.fe_max_crosstab = ...)%s",
+          format(n, big.mark = ",", scientific = FALSE), format(max_collect, big.mark = ",", scientific = FALSE),
+          # (GLMs have no Mundlak strategy)
+          if (is.null(inputs[["family"]])) ", or consider strategy = \"mundlak\"" else ""
+        ))
+      }
+    }
+    collect_cap(G[big] * length(others))
+    # Columns `cols` of the level table of FE k, one row per level (0 for
+    # levels without weight, which have no row). Only the weights of FE 1,
+    # often millions of levels, are read
+    per_level = function(k, cols) {
+      x = num(q(paste0("SELECT idx, ", paste(cols, collapse = ", "), " FROM ", lev[k])))
+      out = matrix(0, G[k], length(cols), dimnames = list(NULL, cols))
+      out[x[["idx"]], ] = as.matrix(x[cols])
+      out
+    }
+    oth = lapply(others, per_level, cols = c("n", "cnt", paste0("s", j)))
+    d = as.numeric(unlist(lapply(oth, function(x) x[, "n"])))
+    m = length(d)
+    vals = tmp(sprintf("v%d", big))
+    # (levels without weight have empty rows in N1, which the 1 leaves empty)
+    n1 = per_level(big, "n")[, 1]
+    n1[n1 == 0] = 1
+    cnt = as.numeric(unlist(lapply(oth, function(x) x[, "cnt"])))
+    B = do.call(rbind, lapply(oth, function(x) x[, paste0("s", j), drop = FALSE]))
+
+    # Crosstab of FE 1 with the others (kept, for a1), read as a sparse N1
+    # (one SELECT per other FE, each reading base once: MySQL
+    # can't read a temp table twice in one query, see dialect_create_temp_union())
+    ct = tmp("ct")
+    dialect_create_temp_union(backend, conn, ct, vapply(seq_along(others), function(o) paste0(
+      "SELECT b.", ic[big], " AS bi, ", gidx(o, "b"), " AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b ",
+      "WHERE b.dbreg_fes_w > 0 GROUP BY b.", ic[big], ", b.", ic[others[o]]
+    ), character(1)))
+    n_collect = 0
+    if (is.finite(max_collect)) {
+      n_collect = as.numeric(q(paste0("SELECT COUNT(*) AS n FROM ", ct))[["n"]])
+      collect_cap(n_collect)
+    }
+    # (sorted by column, then row, in R: column pointers, no validity check)
+    nt = q(paste0("SELECT bi, idx, n FROM ", ct))
+    bi = as.integer(nt[["bi"]])
+    ci = as.integer(nt[["idx"]])
+    o = order(ci, bi, method = "radix")
+    N1 = Matrix::sparseMatrix(
+      i = bi[o], p = c(0L, cumsum(tabulate(ci, m))), x = as.numeric(nt[["n"]])[o],
+      dims = c(G[big], m), check = FALSE
+    )
+    nt = bi = ci = o = NULL
+
+    # Crosstabs among the other FE
+    O = Matrix::sparseMatrix(i = integer(0), j = integer(0), x = numeric(0), dims = c(m, m))
+    pairs = if (length(others) > 1) utils::combn(length(others), 2, simplify = FALSE) else list()
+    for (pr in pairs) {
+      a = pr[1]
+      b = pr[2]
+      pair_sql = paste0(
+        "SELECT ", gidx(a, "r"), " AS i, ", gidx(b, "r"), " AS j, SUM(r.dbreg_fes_w) AS n FROM ", base, " r ",
+        "WHERE r.dbreg_fes_w > 0 GROUP BY r.", ic[others[a]], ", r.", ic[others[b]]
+      )
+      # (counted first only when the product of the level counts, a bound on its
+      # rows, could exceed the cap; the rows read are what count against it)
+      if (is.finite(max_collect) && n_collect + G[others[a]] * G[others[b]] > max_collect) {
+        collect_cap(n_collect + as.numeric(q(paste0("SELECT COUNT(*) AS n FROM (", pair_sql, ") t"))[["n"]]))
+      }
+      x = num(q(pair_sql))
+      n_collect = n_collect + nrow(x)
+      O = O + Matrix::sparseMatrix(i = x[["i"]], j = x[["j"]], x = x[["n"]], dims = c(m, m))
+    }
+
+    # N1' D1^-1 s, in the database (0 for levels not in ct, without weight)
+    pq = num(q(paste0(
+      "SELECT c.idx, ", paste(sprintf("SUM(c.n * l.s%d / l.n) AS p%d", j, j), collapse = ", "),
+      " FROM ", ct, " c JOIN ", lv, " l ON c.bi = l.idx GROUP BY c.idx"
+    )))
+    P = matrix(0, m, nv)
+    P[pq[["idx"]], ] = as.matrix(pq[paste0("p", j)])
+    pq = NULL
+
+    # The reduced system S = diag(d) + O + O' - N1' D1^-1 N1 and its solve.
+    #
+    # References: in each connected component of the FE graph, one level of
+    # each other FE is set to 0, which removes the null space a constant
+    # moving between FE gives (it would grow without bound in the iterations).
+    # The components depend only on which levels meet, so repeated solves on
+    # the same rows (the iterations of a GLM, R/glm.R) reuse them while the
+    # sparsity pattern is the same.
+    pattern = list(dim(N1), N1@p, N1@i, O@p, O@i)
+    cache = inputs[["fe_components_cache"]]
+    comp = if (identical(cache[["pattern"]], pattern)) cache[["comp"]] else fe_components(N1, O, m)
+    inputs[["fe_components_cache"]] = list(pattern = pattern, comp = comp)
+    ref = !duplicated(paste(comp, rep(seq_along(others), G[others])))
+    # Levels that FE 1 absorbs entirely (a FE nested in it): S_ll = d_l -
+    # sum_i N_il^2 / n_i is zero up to rounding, and so is their row of S (S is
+    # positive semi-definite); their value is arbitrary: 0, like a reference.
+    # The bound is that of the rounding of the sums: d_l and N_il are sums of
+    # cnt_l weights (SQL), and sum_i N_il^2 / n_i has k_l terms each at most
+    # N_il, so the computed S_ll is within about (cnt_l + k_l) eps d_l of the
+    # exact one. Below that, a level can't be told apart from an absorbed one
+    # in double precision. (Levels without weight: d_l = 0, also 0.)
+    diagS = d - as.numeric(Matrix::crossprod(N1^2, 1 / n1))
+    absorbed = diagS <= (cnt + diff(N1@p)) * .Machine[["double.eps"]] * d
+    r = B - P
+    # Residuals are measured against the size of B and P, before they cancel:
+    # for a column constant within FE 1 (absorbed by it), r is rounding noise,
+    # and solved as soon as the residual is at that rounding
+    scale = pmax(sqrt(colSums(B^2)) + sqrt(colSums(P^2)), .Machine[["double.xmin"]])
+    sol = fe_solve_reduced(N1, n1, O, d, diagS, which(!ref & !absorbed), r, scale)
+    # The residual of the full system (references and absorbed levels
+    # included): a check of the references and of the absorbed levels too
+    sol[["residual"]] = max(sqrt(colSums((fe_apply_s(N1, n1, O, d, sol[["x"]]) - r)^2)) / scale)
+    N1 = O = NULL
+    if (verbose) {
+      message(sprintf(
+        "[%s] Direct FE solver: %s (%s levels) eliminated, %s levels solved by %s, %d iterations, relative residual %.1e",
+        tag, fe[big], prettyNum(G[big], big.mark = ","), prettyNum(m, big.mark = ","), sol[["method"]],
+        sol[["iterations"]], sol[["residual"]]
       ))
     }
-  }
-  collect_cap(G[big] * length(others))
-  n1 = as.numeric(q(paste0("SELECT n FROM ", lv, " ORDER BY idx"))[["n"]])
-  oth = lapply(lk, function(tb) num(q(paste0("SELECT n, cnt, ", paste0("s", j, collapse = ", "), " FROM ", tb, " ORDER BY idx"))))
-  d = unlist(lapply(oth, `[[`, "n"))
-  cnt = unlist(lapply(oth, `[[`, "cnt"))
-  B = do.call(rbind, lapply(oth, function(x) as.matrix(x[sprintf("s%d", j)])))
-  m = length(d)
-
-  # Crosstab of FE 1 with the others (kept, for a1), read as a sparse N1
-  # (one SELECT per other FE, each reading base once: MySQL can't read a temp
-  # table twice in one query, see dialect_create_temp_union())
-  ct = tmp("ct")
-  dialect_create_temp_union(backend, conn, ct, vapply(seq_along(others), function(o) paste0(
-    "SELECT l.idx AS bi, t.idx, t.n FROM (",
-    "SELECT b.", fe[big], " AS dbreg_key, ", gidx(o, "k"), " AS idx, SUM(b.dbreg_fes_w) AS n FROM ", base, " b JOIN ", lk[o],
-    " k ON b.", fe[others[o]], " = k.dbreg_key WHERE b.dbreg_fes_w > 0 GROUP BY b.", fe[big], ", k.idx",
-    ") t JOIN ", lv, " l ON t.dbreg_key = l.dbreg_key"
-  ), character(1)))
-  n_collect = 0
-  if (is.finite(max_collect)) {
-    n_collect = as.numeric(q(paste0("SELECT COUNT(*) AS n FROM ", ct))[["n"]])
-    collect_cap(n_collect)
-  }
-  nt = num(q(paste0("SELECT bi, idx, n FROM ", ct)))
-  N1 = Matrix::sparseMatrix(i = nt[["bi"]], j = nt[["idx"]], x = nt[["n"]], dims = c(length(n1), m))
-  nt = NULL
-
-  # Crosstabs among the other FE
-  O = Matrix::sparseMatrix(i = integer(0), j = integer(0), x = numeric(0), dims = c(m, m))
-  pairs = if (length(others) > 1) utils::combn(length(others), 2, simplify = FALSE) else list()
-  for (pr in pairs) {
-    a = pr[1]
-    b = pr[2]
-    pair_sql = paste0(
-      "SELECT ", gidx(a, "ka"), " AS i, ", gidx(b, "kb"), " AS j, SUM(r.dbreg_fes_w) AS n FROM ", base, " r ",
-      "JOIN ", lk[a], " ka ON r.", fe[others[a]], " = ka.dbreg_key JOIN ", lk[b], " kb ON r.", fe[others[b]], " = kb.dbreg_key ",
-      "WHERE r.dbreg_fes_w > 0 GROUP BY ka.idx, kb.idx"
-    )
-    # (counted first only when the product of the level counts, a bound on its
-    # rows, could exceed the cap; the rows read are what count against it)
-    if (is.finite(max_collect) && n_collect + G[others[a]] * G[others[b]] > max_collect) {
-      collect_cap(n_collect + as.numeric(q(paste0("SELECT COUNT(*) AS n FROM (", pair_sql, ") t"))[["n"]]))
+    if (!(sol[["residual"]] <= getOption("dbreg.fe_max_residual", 1e-6))) {
+      fe_unsolved(sprintf("the reduced FE system was not solved (relative residual %.1e)", sol[["residual"]]))
     }
-    x = num(q(pair_sql))
-    n_collect = n_collect + nrow(x)
-    O = O + Matrix::sparseMatrix(i = x[["i"]], j = x[["j"]], x = x[["n"]], dims = c(m, m))
-  }
 
-  # N1' D1^-1 s, in the database (every level of the others is in ct)
-  P = as.matrix(num(q(paste0(
-    "SELECT ", paste(sprintf("SUM(c.n * l.s%d / l.n) AS p%d", j, j), collapse = ", "),
-    " FROM ", ct, " c JOIN ", lv, " l ON c.bi = l.idx GROUP BY c.idx ORDER BY c.idx"
-  ))))
-
-  # The reduced system S = diag(d) + O + O' - N1' D1^-1 N1 and its solve.
-  #
-  # References: in each connected component of the FE graph, one level of
-  # each other FE is set to 0, which removes the null space a constant
-  # moving between FE gives (it would grow without bound in the iterations).
-  comp = fe_components(N1, O, m)
-  ref = !duplicated(paste(comp, rep(seq_along(others), G[others])))
-  # Levels that FE 1 absorbs entirely (a FE nested in it): S_ll = d_l -
-  # sum_i N_il^2 / n_i is zero up to rounding, and so is their row of S (S is
-  # positive semi-definite); their value is arbitrary: 0, like a reference.
-  # The bound is that of the rounding of the sums: d_l and N_il are sums of
-  # cnt_l weights (SQL), and sum_i N_il^2 / n_i has k_l terms each at most
-  # N_il, so the computed S_ll is within about (cnt_l + k_l) eps d_l of the
-  # exact one. Below that, a level can't be told apart from an absorbed one
-  # in double precision.
-  diagS = d - Matrix::colSums(N1^2 / n1)
-  absorbed = diagS <= (cnt + Matrix::colSums(N1 != 0)) * .Machine[["double.eps"]] * d
-  r = B - P
-  # Residuals are measured against the size of B and P, before they cancel:
-  # for a column constant within FE 1 (absorbed by it), r is rounding noise,
-  # and solved as soon as the residual is at that rounding
-  scale = pmax(sqrt(colSums(B^2)) + sqrt(colSums(P^2)), .Machine[["double.xmin"]])
-  sol = fe_solve_reduced(N1, n1, O, d, diagS, which(!ref & !absorbed), r, scale)
-  # The residual of the full system (references and absorbed levels
-  # included): a check of the references and of the absorbed levels too
-  sol[["residual"]] = max(sqrt(colSums((fe_apply_s(N1, n1, O, d, sol[["x"]]) - r)^2)) / scale)
-  N1 = O = NULL
-  if (verbose) {
-    message(sprintf(
-      "[%s] Direct FE solver: %s (%s levels) eliminated, %s levels solved by %s, %d iterations, relative residual %.1e",
-      tag, fe[big], prettyNum(G[big], big.mark = ","), prettyNum(m, big.mark = ","), sol[["method"]],
-      sol[["iterations"]], sol[["residual"]]
+    # FE values: a2 uploaded, a1 = D1^-1 (s - N1 a2) in the database
+    gt = tmp("g")
+    dialect_write_temp_table(backend, conn, gt, stats::setNames(data.frame(seq_len(m), sol[["x"]]), c("dbreg_idx", sprintf("dbreg_g%d", j))))
+    if (!fe_values_stored(conn, gt, m)) {
+      fe_unsolved("the database did not store the solved FE values as sent (a driver that miswrites rows)")
+    }
+    dialect_create_temp_table(backend, conn, vals, paste0(
+      "SELECT l.idx AS dbreg_idx, ",
+      paste(sprintf("(l.s%d - COALESCE(t.c%d, 0)) / l.n AS dbreg_g%d", j, j, j), collapse = ", "),
+      " FROM ", lv, " l LEFT JOIN (SELECT c.bi, ", paste(sprintf("SUM(c.n * g.dbreg_g%d) AS c%d", j, j), collapse = ", "),
+      " FROM ", ct, " c JOIN ", gt, " g ON c.idx = g.dbreg_idx GROUP BY c.bi) t ON l.idx = t.bi"
     ))
-  }
-  if (!(sol[["residual"]] <= getOption("dbreg.fe_max_residual", 1e-6))) {
-    fe_unsolved(sprintf("the reduced FE system was not solved (relative residual %.1e)", sol[["residual"]]))
-  }
 
-  # FE values: a2 uploaded, a1 = D1^-1 (s - N1 a2) in the database
-  gt = tmp("g")
-  gn = sprintf("g%d", j)
-  dialect_write_temp_table(backend, conn, gt, stats::setNames(data.frame(seq_len(m), sol[["x"]]), c("idx", gn)))
-  if (!fe_values_stored(conn, gt, m)) {
-    fe_unsolved("the database did not store the solved FE values as sent (a driver that miswrites rows)")
-  }
-  vals = tmp(sprintf("v%d", big))
-  dialect_create_temp_table(backend, conn, vals, paste0(
-    "SELECT l.dbreg_key, ",
-    paste(sprintf("(l.s%d - COALESCE(t.c%d, 0)) / l.n AS g%d", j, j, j), collapse = ", "),
-    " FROM ", lv, " l LEFT JOIN (SELECT c.bi, ", paste(sprintf("SUM(c.n * g.g%d) AS c%d", j, j), collapse = ", "),
-    " FROM ", ct, " c JOIN ", gt, " g ON c.idx = g.idx GROUP BY c.bi) t ON l.idx = t.bi"
-  ))
-  for (o in seq_along(others)) {
-    vals[o + 1] = tmp(sprintf("v%d", others[o]))
-    dialect_create_temp_table(backend, conn, vals[o + 1], paste0(
-      "SELECT k.dbreg_key, ", paste(sprintf("g.%s", gn), collapse = ", "),
-      " FROM ", lk[o], " k JOIN ", gt, " g ON ", gidx(o, "k"), " = g.idx"
-    ))
+    # (the level sums and the crosstab are read no more: dropped now rather
+    # than with the frame, as the crosstab has about as many rows as the data)
+    for (tb in c(ct, lev)) dialect_drop_table(backend, conn, tb)
+    created[["tables"]] = setdiff(created[["tables"]], c(ct, lev))
+
+    # The tables of the FE values, in the order of `fe`, read at dbreg_idx = level
+    # number + offset. The other FE are read from gt, indexed over all of them;
+    # where a query can't read a temp table twice, a table per FE when there are
+    # several.
+    offsets = numeric(length(fe))
+    tables = character(length(fe))
+    tables[big] = vals
+    for (o in seq_along(others)) {
+      if (length(others) == 1L || dialect_reopens_temp_table(backend)) {
+        tables[others[o]] = gt
+        offsets[others[o]] = offset[o]
+      } else {
+        tables[others[o]] = tmp(sprintf("v%d", others[o]))
+        dialect_create_temp_table(backend, conn, tables[others[o]], paste0(
+          "SELECT dbreg_idx - ", sprintf("%.0f", offset[o]), " AS dbreg_idx, ", paste(sprintf("dbreg_g%d", j), collapse = ", "), " FROM ", gt,
+          " WHERE dbreg_idx > ", sprintf("%.0f", offset[o]), " AND dbreg_idx <= ", sprintf("%.0f", offset[o] + G[others[o]])
+        ))
+      }
+    }
   }
 
   # The demeaned rows: Z less the FE values of each row (levels without
   # weight have no value: 0, as in fixest)
-  alias = sprintf("f%d", seq_along(vals))
+  alias = sprintf("f%d", seq_along(fe))
   tilde = sprintf(
     "(b.%s - %.17g - %s) AS %s_tilde",
-    zc, mu, vapply(j, function(jj) paste(sprintf("COALESCE(%s.g%d, 0)", alias, jj), collapse = " - "), character(1)), vars
+    zc, mu, vapply(j, function(jj) paste(sprintf("COALESCE(%s.dbreg_g%d, 0)", alias, jj), collapse = " - "), character(1)), vars
   )
-  joins = sprintf("LEFT JOIN %s %s ON b.%s = %s.dbreg_key", vals, alias, fe[c(big, others)], alias)
+  joins = sprintf("LEFT JOIN %s %s ON %s = %s.dbreg_idx", tables, alias, fe_level_idx(paste0("b.", ic), offsets), alias)
+  id_cols = unique(c(fe, cluster_var))
+  id_cols = id_cols[!is.na(id_cols) & id_cols != ""]
   ok = TRUE
   list(
     cte_sql = paste0(
@@ -290,25 +365,90 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
     weights_expr = "dbreg_fes_w",
     intercept = FALSE,
     cast = TRUE,
+    # (the levels of each FE: those of its level table, without missing values)
     prefix_terms = c(
       dialect_count(conn, alias = "n_total"),
-      vapply(seq_along(fe), function(k) dialect_count(conn, fe[k], distinct = TRUE, alias = sprintf("n_fe%d", k)), character(1))
+      sprintf("%.0f AS n_fe%d", G, seq_along(fe))
     ),
     ap_tol = 0, # (no AP: only rounding noise left, see absorbed_regressors())
-    cleanup = cleanup
+    cleanup = cleanup,
+    fe_values = list(mu = mu, tables = tables, offsets = offsets, value_tables = unique(tables))
   )
 }
 
-# Whether the uploaded FE values hold idx = 1, ..., m once each. Every later
-# join is on idx, so a driver that stores other rows than the ones sent (the
+# SQL of the level number plus an offset (0: none)
+fe_level_idx = function(idx_sql, offsets) {
+  ifelse(offsets == 0, idx_sql, sprintf("(%s + %.0f)", idx_sql, offsets))
+}
+
+#' Levels of a fixed effect
+#'
+#' `fe_key_sql()` numbers the levels of `fe` among the rows of
+#' `from_statement`, in the order of their values: one row per level,
+#' `dbreg_key` (the value) and `dbreg_idx` (1, 2, ...). `fe_index()` reads the
+#' number of levels of such tables, and stops with `dbreg_fe_unsolved` if a
+#' level is missing (`drop_missings = FALSE`).
+#'
+#' @param fe FE column.
+#' @param from_statement FROM clause of the rows.
+#' @keywords internal
+fe_key_sql = function(fe, from_statement) {
+  paste0(
+    "SELECT ", fe, " AS dbreg_key, ROW_NUMBER() OVER (ORDER BY ", fe, ") AS dbreg_idx FROM (SELECT ", fe, " ",
+    from_statement, ") t GROUP BY ", fe
+  )
+}
+
+#' @rdname fe_key_sql
+#' @param conn Database connection.
+#' @param tables Tables of `fe_key_sql()`, one per FE.
+#' @return `fe_index()`: list(tables, G), G the numbers of levels.
+fe_index = function(conn, tables) {
+  sizes = lapply(tables, function(tb) dbGetQuery(conn, paste0("SELECT COUNT(*) AS g, COUNT(*) - COUNT(dbreg_key) AS nulls FROM ", tb)))
+  if (any(vapply(sizes, function(x) as.numeric(x[["nulls"]]) > 0, logical(1)))) {
+    fe_unsolved("missing fixed effect values")
+  }
+  list(tables = tables, G = vapply(sizes, function(x) as.numeric(x[["g"]]), numeric(1)))
+}
+
+#' Columns of the rows of a direct FE solve
+#'
+#' The FE and cluster identifiers, Z (the outcome and regressors) as double
+#' (`dbreg_fes_z0` for y, then one per regressor), the weights (`dbreg_fes_w`)
+#' and the level numbers of the FE (`dbreg_fes_i1`, ...).
+#'
+#' @param inputs Inputs environment.
+#' @param x_sql SQL expressions of the regressors.
+#' @param idx_sql SQL of the level number of each FE.
+#' @return SELECT list.
+#' @keywords internal
+fe_solver_base_select = function(inputs, x_sql, idx_sql) {
+  env2env(inputs, environment(), c("conn", "fe", "yvar", "weights", "cluster_var"))
+  id_cols = unique(c(fe, cluster_var))
+  id_cols = id_cols[!is.na(id_cols) & id_cols != ""]
+  weights_expr = sql_weight_expr(weights)
+  if (is.null(weights_expr)) weights_expr = "1.0"
+  # (the outcome and regressors only as doubles: the solve and the demeaned
+  # rows read nothing else)
+  c(
+    id_cols,
+    sprintf("%s AS dbreg_fes_z%d", dialect_cast_double(conn, c(yvar, x_sql)), seq_along(c(yvar, x_sql)) - 1L),
+    sprintf("%s AS dbreg_fes_w", dialect_cast_double(conn, weights_expr)),
+    sprintf("%s AS dbreg_fes_i%d", idx_sql, seq_along(fe))
+  )
+}
+
+# Whether the uploaded FE values hold dbreg_idx = 1, ..., m once each. Every
+# later join is on it, so a driver that stores other rows than the ones sent (the
 # Databricks ODBC driver has, in batched inserts, without an error) would
 # drop and duplicate observations silently.
 fe_values_stored = function(conn, table, m) {
   stored = dbGetQuery(conn, paste0(
-    "SELECT ", dialect_count(conn, alias = "n"), ", ", dialect_count(conn, "idx", distinct = TRUE, alias = "n_distinct"),
-    ", MIN(idx) AS lo, MAX(idx) AS hi FROM ", table
+    "SELECT ", dialect_count(conn, alias = "n"), ", ", dialect_count(conn, "dbreg_idx", distinct = TRUE, alias = "n_distinct"),
+    ", MIN(dbreg_idx) AS lo, MAX(dbreg_idx) AS hi FROM ", table
   ))
-  isTRUE(all(vapply(stored, as.numeric, numeric(1)) == c(m, m, 1, m)))
+  stored = vapply(stored, as.numeric, numeric(1))
+  isTRUE(all(stored == c(m, m, 1, m)))
 }
 
 # The direct solve can't be used here: build_demean_frame() falls back to AP

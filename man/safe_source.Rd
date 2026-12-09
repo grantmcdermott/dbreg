@@ -4,7 +4,12 @@
 \alias{safe_source}
 \title{Give model variables SQL-safe names at the source}
 \usage{
-safe_source(conn, from_statement, vars)
+safe_source(conn, from_statement, vars, project = FALSE)
+}
+\arguments{
+\item{project}{Logical. Select only \code{vars} even when none is renamed, so
+that other columns of the source (e.g. one named like an internal
+\code{dbreg_} column) can't reach queries that select all columns.}
 }
 \value{
 List with:
@@ -21,6 +26,7 @@ renamed.
 \description{
 Wraps \code{from_statement} in a subquery that selects \code{vars}, quoting (via
 \code{\link[glue:glue_sql]{glue::glue_sql()}}) and aliasing any that are not safe identifiers.
-If every variable is already safe, the source is returned unchanged.
+If every variable is already safe, the source is returned unchanged,
+unless \code{project}.
 }
 \keyword{internal}

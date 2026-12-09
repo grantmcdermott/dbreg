@@ -474,8 +474,12 @@ rename_expr_vars = function(e, map) {
 #'
 #' Wraps `from_statement` in a subquery that selects `vars`, quoting (via
 #' [glue::glue_sql()]) and aliasing any that are not safe identifiers.
-#' If every variable is already safe, the source is returned unchanged.
+#' If every variable is already safe, the source is returned unchanged,
+#' unless `project`.
 #'
+#' @param project Logical. Select only `vars` even when none is renamed, so
+#'   that other columns of the source (e.g. one named like an internal
+#'   `dbreg_` column) can't reach queries that select all columns.
 #' @return List with:
 #'   - `from_statement`: the (possibly wrapped) FROM clause, and `table`, the
 #'     same without the leading `FROM`;
@@ -485,12 +489,12 @@ rename_expr_vars = function(e, map) {
 #'     formulas for `to_safe()`) between the two. Identity if nothing was
 #'     renamed.
 #' @keywords internal
-safe_source = function(conn, from_statement, vars) {
+safe_source = function(conn, from_statement, vars, project = FALSE) {
   vars = unique(vars[!is.na(vars) & nzchar(vars)])
   safe = safe_identifiers(vars, fold_case = dialect_folds_case(conn))
   renamed = safe != vars
   map = setNames(vars[renamed], safe[renamed])
-  if (any(renamed)) {
+  if (any(renamed) || project) {
     sel = vars
     # Quote the original names for this backend; keep the safe aliases unquoted
     # (quoting would make them case-sensitive on e.g. Postgres)
@@ -621,6 +625,9 @@ restore_result_names = function(result, inputs) {
   if (is.data.frame(result[["data"]])) {
     names(result[["data"]]) = restore_names(names(result[["data"]]), map)
   }
+  if (length(result[["factor_levels"]])) {
+    names(result[["factor_levels"]]) = restore_names(names(result[["factor_levels"]]), map)
+  }
   for (d in c("first_stage_f", "first_stage_wald")) {
     if (!is.null(names(result[["diagnostics"]][[d]]))) {
       names(result[["diagnostics"]][[d]]) = restore_names(names(result[["diagnostics"]][[d]]), coef_map)
@@ -742,6 +749,39 @@ parse_vcov_args = function(vcov, cluster = NULL, valid_types = c("iid", "hc1")) 
 db_query = function(conn, sql, keys = character()) {
   res = dbGetQuery(conn, sql)
   integer64_to_double(res, setdiff(names(res), keys))
+}
+
+#' Keys of FE levels, for matching them in R
+#'
+#' The same level must give the same key whether it comes from the database
+#' (whose driver may return BIGINT as integer64 or as a double) or from
+#' `newdata`: `as.character()` gives `"1e+05"` for the double 100000 but
+#' `"100000"` for the integer64 one. Numbers are written losslessly, element
+#' by element: integers (below 2^53) in full, other doubles to 17 significant
+#' digits. With `numeric = TRUE` (levels stored from a numeric column),
+#' strings and factors are read as numbers first, so that a factor with
+#' labels such as `"1e+05"` matches too.
+#'
+#' @param x FE column: numbers (double, integer or integer64), strings,
+#'   factors, ...
+#' @param numeric Whether to key `x` as numbers (default: if it is numeric).
+#' @return Character vector.
+#' @keywords internal
+fe_level_key = function(x, numeric = is.numeric(x) || inherits(x, "integer64")) {
+  if (inherits(x, "integer64")) {
+    return(as.character(x))
+  }
+  if (!numeric) {
+    return(as.character(x))
+  }
+  if (!is.numeric(x)) {
+    x = suppressWarnings(as.numeric(as.character(x)))
+  }
+  whole = !is.na(x) & is.finite(x) & x == round(x) & abs(x) < 2^53
+  out = sprintf("%.17g", x)
+  out[whole] = sprintf("%.0f", x[whole])
+  out[is.na(x)] = NA_character_
+  out
 }
 
 # Build the R data used by model matrices and numeric calculations. Cell and

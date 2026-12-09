@@ -23,7 +23,11 @@ print.dbreg = function(x, fe = FALSE, ...) {
   }
 
   ct = x[["coeftable"]]
-  colnames(ct) = c("Estimate", "Std. Error", "t value", "Pr(>|t|)")
+  family = x[["family"]]
+  # (z statistics when the dispersion is fixed: binomial and Poisson GLMs)
+  stat = if (glm_fixed_dispersion(family)) "z" else "t"
+  colnames(ct) = c("Estimate", "Std. Error", paste(stat, "value"), sprintf("Pr(>|%s|)", stat))
+  model = if (is.null(family)) "OLS" else sprintf("GLM (%s)", family[["family"]])
   if (!isTRUE(fe) && !is.null(x[["fe"]])) {
     # Use coef_names if available (handles interactions), fall back to xvars
     coef_names = x[["coef_names"]]
@@ -54,7 +58,7 @@ print.dbreg = function(x, fe = FALSE, ...) {
     } else {
       mstring = "Double Demeaned"
     }
-    cat(paste(mstring, "OLS estimation, Dep. Var.:", x[["yvar"]], "\n"))
+    cat(paste(mstring, model, "estimation, Dep. Var.:", x[["yvar"]], "\n"))
     cat("Observations.:", prettyNum(x[["nobs_orig"]], big.mark = ","), "\n")
   } else if (x[["strategy"]] == "mundlak") {
     n_fe = length(x[["fe"]])
@@ -69,7 +73,7 @@ print.dbreg = function(x, fe = FALSE, ...) {
     cat(paste(mstring, "OLS estimation, Dep. Var.:", x[["yvar"]], "\n"))
     cat("Observations.:", prettyNum(x[["nobs_orig"]], big.mark = ","), "\n")
   } else if (x[["strategy"]] == "moments") {
-    cat("Moments-based OLS estimation, Dep. Var.:", x[["yvar"]], "\n")
+    cat("Moments-based", model, "estimation, Dep. Var.:", x[["yvar"]], "\n")
     cat("Observations.:", prettyNum(x[["nobs_orig"]], big.mark = ","), "\n")
   }
   cat("Standard Errors:", se_type, "\n")
@@ -78,7 +82,20 @@ print.dbreg = function(x, fe = FALSE, ...) {
   gof_vals = gof(x)
 
   print_coeftable(ct, gof_vals = gof_vals, has_fes = !is.null(x[["fe"]]))
+  if (!is.null(family)) {
+    cat(sprintf("Deviance: %s   IRLS iterations: %d\n", format(x[["deviance"]], big.mark = ","), x[["iterations"]]))
+  }
   
+  # Rows of FE levels with perfect fit, dropped by GLMs (like fixest)
+  n_pf = x[["n_perfect_fit"]]
+  if (!is.null(n_pf) && n_pf > 0) {
+    cat(sprintf(
+      "%s observation%s removed because of perfect fit (FE levels whose outcome is all 0%s)\n",
+      prettyNum(n_pf, big.mark = ","), if (n_pf == 1) " was" else "s were",
+      if (isTRUE(x[["family"]][["family"]] %in% c("binomial", "quasibinomial"))) " or all 1" else ""
+    ))
+  }
+
   # Print collinearity info (like fixest)
   collin_vars = x[["collin.var"]]
   if (length(collin_vars) > 0) {
