@@ -162,3 +162,15 @@ for (v in internal) {
 
   d98[[v]] = NULL
 }
+
+# The HC1 meat reads a derived table aliased dbreg_hc1_rows, scoped inside its
+# CTE: an input table of the same name must not be shadowed (SQLite resolves
+# CTE names throughout a WITH clause, so this alias can't be a CTE).
+if (requireNamespace("RSQLite", quietly = TRUE)) {
+  con = DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  DBI::dbWriteTable(con, "dbreg_hc1_rows", mtcars)
+  fit = dbreg(mpg ~ disp, conn = con, table = "dbreg_hc1_rows", strategy = "moments", vcov = "hc1")
+  ref = feols(mpg ~ disp, data = mtcars, vcov = "HC1")
+  expect_equal(as.numeric(sqrt(diag(vcov(fit)))), as.numeric(se(ref)), tolerance = 1e-9)
+  DBI::dbDisconnect(con)
+}
