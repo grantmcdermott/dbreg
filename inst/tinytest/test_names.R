@@ -163,7 +163,9 @@ for (v in internal) {
   d98[[v]] = NULL
 }
 
-# SQLite resolves CTE names throughout a WITH clause, including in earlier CTEs.
+# The HC1 meat reads a derived table aliased dbreg_hc1_rows, scoped inside its
+# CTE: an input table of the same name must not be shadowed (SQLite resolves
+# CTE names throughout a WITH clause, so this alias can't be a CTE).
 if (requireNamespace("RSQLite", quietly = TRUE)) {
   con = DBI::dbConnect(RSQLite::SQLite(), ":memory:")
   DBI::dbWriteTable(con, "dbreg_hc1_rows", mtcars)

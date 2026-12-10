@@ -188,9 +188,10 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
       }
     }
     collect_cap(G[big] * length(others))
-    # Columns `cols` of the level table of FE k, one row per level (0 for
-    # levels without weight, which have no row). Only the weights of FE 1,
-    # often millions of levels, are read
+    # Columns `cols` of the level summaries of FE k, one row per level (0 for
+    # levels without weight, which have no row). The largest FE's are read
+    # from its temp table, and only its weights (often millions of levels);
+    # the others' are aggregated directly
     per_level = function(k, cols) {
       sql = if (k == big) {
         paste0("SELECT idx, ", paste(cols, collapse = ", "), " FROM ", lv)
