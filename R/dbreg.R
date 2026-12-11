@@ -1246,11 +1246,11 @@ choose_strategy = function(inputs) {
             if (isTRUE(is_balanced)) {
               message("        - panel is balanced")
             } else {
-              message("        - panel is unbalanced (direct FE solver on DuckDB, else alternating projections)")
+              message("        - panel is unbalanced (direct FE solver, else alternating projections)")
             }
           }
         } else if (length(fe) > 2 && verbose) {
-          message("        - more than 2 FEs (direct FE solver on DuckDB, else alternating projections)")
+          message("        - more than 2 FEs (direct FE solver, else alternating projections)")
         }
       } else {
         chosen_strategy = "compress"
