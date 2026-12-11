@@ -141,12 +141,19 @@ Athena has no temporary tables, so the intermediate tables of the direct
 FE solver, alternating projections, GLMs and \code{\link[=dbbinsreg]{dbbinsreg()}} are regular
 tables in the connection's database (its \code{schema_name}), written as
 Parquet to S3 and deleted, with their files, when done. This needs
-permission to create and drop tables in that database and to write to the
-S3 location.
+permission to create and delete tables in that database (AWS Glue
+\code{CreateTable}, \code{GetTable}, \code{DeleteTable}) and to write, list and delete
+objects under the S3 location (\code{s3:PutObject}, \code{s3:ListBucket},
+\code{s3:DeleteObject}). Without the last, the tables are dropped from the
+catalog but their files stay, with a warning naming the location. Tables
+(named \verb{dbreg_*}) and files (under \verb{dbreg_tmp/}) also stay if R exits
+before \strong{dbreg} can clean up.
 \itemize{
 \item \code{dbreg.athena_tmp_location}: S3 prefix (e.g. \code{"s3://bucket/tmp/"})
 under which these tables are written, in a \verb{dbreg_tmp/} folder. Default
-\code{NULL}: the connection's \code{s3_staging_dir}.
+\code{NULL}: the connection's \code{s3_staging_dir}. Where the workgroup
+overrides client-side settings, tables go to its own output location
+instead; that fallback is not used when this option is set.
 }
 }
 

@@ -567,14 +567,21 @@ dialect_create_temp_table = function(backend, conn, name, select_sql) {
     # by dialect_drop_table(). Athena writes it to S3 and needs a location
     # (empty, hence the random suffix) unless the workgroup has one.
     # A workgroup that overrides client-side settings places the table itself
-    # (and rejects external_location): then retry without one.
+    # (and rejects external_location): then retry without one, unless the
+    # location was set explicitly (fail rather than write elsewhere).
     plain = glue("CREATE TABLE {name} AS {select_sql}")
     location = athena_tmp_location(conn, name)
     if (is.null(location)) {
       plain
     } else {
-      located = glue("CREATE TABLE {name} WITH (format = 'PARQUET', external_location = '{location}') AS {select_sql}")
+      athena_tables[[name]] = location
+      located = glue(
+        "CREATE TABLE {name} WITH (format = 'PARQUET', ",
+        "external_location = {dialect_string_literal(backend, location)}) AS {select_sql}"
+      )
       return(tryCatch(dbExecute(conn, located), error = function(e) {
+        rm(list = name, envir = athena_tables)
+        if (!is.null(getOption("dbreg.athena_tmp_location"))) stop(e)
         tryCatch(dbExecute(conn, plain), error = function(e2) stop(e))
       }))
     }
@@ -641,6 +648,10 @@ dialect_write_temp_table = function(backend, conn, name, data, max_bytes = 4 * 1
   dialect_create_temp_union(backend, conn, name, vapply(parts, select, character(1)), split = TRUE)
 }
 
+# S3 locations of the Athena tables created here, by name (for the warning
+# when they can't be deleted)
+athena_tables = new.env()
+
 # S3 location for a table Athena creates: under
 # getOption("dbreg.athena_tmp_location"), else the connection's staging
 # directory (noctua/RAthena; NULL for other Presto/Trino drivers)
@@ -685,11 +696,25 @@ dialect_drop_table = function(backend, conn, name) {
   backend = dialect_backend(backend)
   if (backend == "athena" && inherits(conn, "AthenaConnection")) {
     # DROP TABLE leaves an Athena table's files in S3: noctua/RAthena's
-    # dbRemoveTable() deletes them too (confirm = TRUE skips its prompt)
-    return(tryCatch(
+    # dbRemoveTable() deletes them too (confirm = TRUE skips its prompt).
+    # Unlike temporary tables, what it misses stays: say so. Tables never
+    # created (e.g. on early exit) are skipped quietly.
+    location = athena_tables[[name]]
+    if (!is.null(location)) rm(list = name, envir = athena_tables)
+    if (!isTRUE(tryCatch(dbExistsTable(conn, name), error = function(e) TRUE))) {
+      return(invisible(NULL))
+    }
+    return(invisible(tryCatch(
       suppressMessages(dbRemoveTable(conn, name, delete_data = TRUE, confirm = TRUE)),
-      error = function(e) NULL
-    ))
+      error = function(e) {
+        # (noctua deletes the files first: drop the table from the catalog anyway)
+        tryCatch(dbExecute(conn, glue("DROP TABLE IF EXISTS {name}")), error = function(e2) NULL)
+        warning(sprintf(
+          "[dbreg] Could not delete the S3 files of the Athena table %s (%s). They remain at %s. Deleting them needs s3:ListBucket and s3:DeleteObject there (see ?`dbreg-options`).",
+          name, conditionMessage(e), if (is.null(location)) "the workgroup's output location" else location
+        ), call. = FALSE)
+      }
+    )))
   }
   spark_view = backend == "spark" && !dialect_spark_temp_tables(conn)
   if (spark_view) {
