@@ -2,6 +2,16 @@
 
 _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg/NEWS.html)._
 
+## Development version
+
+### Bug fixes
+
+- Athena: the direct FE solver, alternating projections, GLMs and
+  `dbbinsreg()` failed, because Athena has no temporary tables. **dbreg** now
+  creates regular Parquet tables under the connection's `s3_staging_dir`
+  (or `options(dbreg.athena_tmp_location)`) and deletes them, with their S3
+  files, when done.
+
 ## v0.0.4
 
 _**dbreg** v0.0.4 greatly expands the package's scope, with many new

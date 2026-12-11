@@ -51,9 +51,14 @@ Server's local temp tables).
 \item \code{dialect_create_temp_table()}: creates one from a \code{SELECT} (\verb{SELECT ... INTO} on SQL Server, \verb{CREATE TEMPORARY TABLE ... AS} elsewhere). On Spark
 it is a session temporary table where there are some
 (\code{\link[=dialect_spark_temp_tables]{dialect_spark_temp_tables()}}) and a cached temporary view otherwise.
+Athena/Presto/Trino have no temporary tables: it is a regular table in
+the connection's database, which Athena writes as Parquet under
+\code{getOption("dbreg.athena_tmp_location")} or else the connection's
+\code{s3_staging_dir} (in a \verb{dbreg_tmp/} prefix), and which
+\code{dialect_drop_table()} removes with its S3 files.
 \item \code{dialect_write_temp_table()}: creates one from an R data frame of
-numbers: \code{\link[DBI:dbWriteTable]{DBI::dbWriteTable()}}, except on Spark, where the rows are
-written as literals in the SQL. Through the Spark ODBC driver,
+numbers: \code{\link[DBI:dbWriteTable]{DBI::dbWriteTable()}}, except on Spark and Athena, where the
+rows are written as literals in the SQL. Through the Spark ODBC driver,
 \code{dbWriteTable()} fails on open-source Spark (which rejects its \verb{CREATE TABLE} and its parameterised \code{INSERT}) and has stored other rows than the
 ones sent, without an error, on Databricks.
 \item \code{dialect_create_temp_union()}: creates one as the \verb{UNION ALL} of several

@@ -135,6 +135,21 @@ within one. Default \code{25}.
 }
 }
 
+\section{Athena}{
+
+Athena has no temporary tables, so the intermediate tables of the direct
+FE solver, alternating projections, GLMs and \code{\link[=dbbinsreg]{dbbinsreg()}} are regular
+tables in the connection's database (its \code{schema_name}), written as
+Parquet to S3 and deleted, with their files, when done. This needs
+permission to create and drop tables in that database and to write to the
+S3 location.
+\itemize{
+\item \code{dbreg.athena_tmp_location}: S3 prefix (e.g. \code{"s3://bucket/tmp/"})
+under which these tables are written, in a \verb{dbreg_tmp/} folder. Default
+\code{NULL}: the connection's \code{s3_staging_dir}.
+}
+}
+
 \examples{
 # Set an option for a block of code, then restore the previous value
 op = options(dbreg.ap_tol = 1e-8)
