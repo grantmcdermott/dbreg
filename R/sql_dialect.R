@@ -553,11 +553,17 @@ dialect_create_temp_table = function(backend, conn, name, select_sql) {
     # Athena/Presto/Trino: no temporary tables, so a regular table, dropped
     # by dialect_drop_table(). Athena writes it to S3 and needs a location
     # (empty, hence the random suffix) unless the workgroup has one.
+    # A workgroup that overrides client-side settings places the table itself
+    # (and rejects external_location): then retry without one.
+    plain = glue("CREATE TABLE {name} AS {select_sql}")
     location = athena_tmp_location(conn, name)
     if (is.null(location)) {
-      glue("CREATE TABLE {name} AS {select_sql}")
+      plain
     } else {
-      glue("CREATE TABLE {name} WITH (format = 'PARQUET', external_location = '{location}') AS {select_sql}")
+      located = glue("CREATE TABLE {name} WITH (format = 'PARQUET', external_location = '{location}') AS {select_sql}")
+      return(tryCatch(dbExecute(conn, located), error = function(e) {
+        tryCatch(dbExecute(conn, plain), error = function(e2) stop(e))
+      }))
     }
   } else {
     glue("CREATE TEMPORARY TABLE {name} AS {select_sql}")
