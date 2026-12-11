@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 
-<title>Introduction to dbreg – dbreg</title>
+<title>Get started – dbreg</title>
 <style>
 /* Default styles provided by pandoc.
 ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
@@ -25,6 +25,41 @@ ul.task-list li input[type="checkbox"] {
   width: 0.8em;
   margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
   vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
 }
 </style>
 
@@ -46,7 +81,7 @@ ul.task-list li input[type="checkbox"] {
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-63b5708e65d6cd79cd7618c58d0c21e7.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-cb61c712ca1a7fe70a83faed8e4da2d7.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-eda6d349c1577040fd99b649042f7ccb.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -75,6 +110,35 @@ ul.task-list li input[type="checkbox"] {
   }
 }</script>
 
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
 
 </head>
 
@@ -99,6 +163,52 @@ ul.task-list li input[type="checkbox"] {
 <span class="menu-text">Get started</span></a>
   </li>  
   <li class="nav-item dropdown ">
+    <a class="nav-link dropdown-toggle" href="#" id="nav-menu-tutorials" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">Tutorials</span>
+    </a>
+    <ul class="dropdown-menu" aria-labelledby="nav-menu-tutorials">    
+        <li class="dropdown-header">Estimation</li>
+        <li>
+    <a class="dropdown-item" href="../vignettes/panel.html">
+ <span class="dropdown-text">Panel models</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../vignettes/glm.html">
+ <span class="dropdown-text">GLMs</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../vignettes/iv.html">
+ <span class="dropdown-text">IV/2SLS</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="../vignettes/binscatter.html">
+ <span class="dropdown-text">Binscatter</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Presentation</li>
+        <li>
+    <a class="dropdown-item" href="../vignettes/tables.html">
+ <span class="dropdown-text">Regression tables and plots</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Data</li>
+        <li>
+    <a class="dropdown-item" href="../vignettes/backends.html">
+ <span class="dropdown-text">Databases &amp; backends</span></a>
+  </li>  
+        <li><hr class="dropdown-divider"></li>
+        <li class="dropdown-header">Performance</li>
+        <li>
+    <a class="dropdown-item" href="../vignettes/benchmarks.html">
+ <span class="dropdown-text">Benchmarks</span></a>
+  </li>  
+    </ul>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link" href="../man/dbreg.html"> 
+<span class="menu-text">Reference</span></a>
+  </li>  
+  <li class="nav-item dropdown ">
     <a class="nav-link dropdown-toggle" href="#" id="nav-menu-about" role="link" data-bs-toggle="dropdown" aria-expanded="false">
  <span class="menu-text">About</span>
     </a>
@@ -117,10 +227,6 @@ ul.task-list li input[type="checkbox"] {
   </li>  
     </ul>
   </li>
-  <li class="nav-item">
-    <a class="nav-link" href="../man/dbreg.html"> 
-<span class="menu-text">Reference</span></a>
-  </li>  
 </ul>
             <ul class="navbar-nav navbar-nav-scroll ms-auto">
   <li class="nav-item compact">
@@ -150,15 +256,32 @@ ul.task-list li input[type="checkbox"] {
 <div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
 <!-- sidebar -->
 <!-- margin-sidebar -->
-    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar zindex-bottom">
-        
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#regression-as-aggregation" id="toc-regression-as-aggregation" class="nav-link active" data-scroll-target="#regression-as-aggregation">Regression as aggregation</a></li>
+  <li><a href="#dbreg-does-this-in-sql" id="toc-dbreg-does-this-in-sql" class="nav-link" data-scroll-target="#dbreg-does-this-in-sql">dbreg does this in SQL</a></li>
+  <li><a href="#scaling-up-180-million-taxi-trips" id="toc-scaling-up-180-million-taxi-trips" class="nav-link" data-scroll-target="#scaling-up-180-million-taxi-trips">Scaling up: 180 million taxi trips</a>
+  <ul class="collapse">
+  <li><a href="#option-1-on-the-fly" id="toc-option-1-on-the-fly" class="nav-link" data-scroll-target="#option-1-on-the-fly">Option 1: On the fly</a></li>
+  <li><a href="#option-2-a-persistent-database" id="toc-option-2-a-persistent-database" class="nav-link" data-scroll-target="#option-2-a-persistent-database">Option 2: A persistent database</a></li>
+  </ul></li>
+  <li><a href="#acceleration-strategies" id="toc-acceleration-strategies" class="nav-link" data-scroll-target="#acceleration-strategies">Acceleration strategies</a>
+  <ul class="collapse">
+  <li><a href="#the-auto-strategy" id="toc-the-auto-strategy" class="nav-link" data-scroll-target="#the-auto-strategy">The <code>"auto"</code> strategy</a></li>
+  </ul></li>
+  <li><a href="#next-steps" id="toc-next-steps" class="nav-link" data-scroll-target="#next-steps">Next steps</a></li>
+  </ul>
+</nav>
     </div>
 <!-- main -->
 <main class="content" id="quarto-document-content" tabindex="-1">
 
 <header id="title-block-header" class="quarto-title-block default">
 <div class="quarto-title">
-<h1 class="title">Introduction to dbreg</h1>
+<h1 class="title">Get started</h1>
 </div>
 
 
@@ -175,12 +298,345 @@ ul.task-list li input[type="checkbox"] {
 </header>
 
 
-<p><em>COMING SOON.</em></p>
-<p>In the meantime, please take a look at the README examples. The <code>?dbreg</code> helpfile also contains a lot of useful information, especially concerning the various <a href="../man/dbreg.html#acceleration-strategies">acceleration strategies</a>.</p>
+<!-- intro.qmd is generated from intro.qmd.orig by `make vignettes`: edit the .orig file -->
+<section id="regression-as-aggregation" class="level2">
+<h2 class="anchored" data-anchor-id="regression-as-aggregation">Regression as aggregation</h2>
+<p>One of the core lessons of computational statistics is that efficient software should use shortcuts and simplified representations wherever possible. Classic examples from econometrics include <a href="https://en.wikipedia.org/wiki/Matrix_decomposition">matrix decomposition</a> when solving least squares problems,<a href="#fn1" class="footnote-ref" id="fnref1" role="doc-noteref"><sup>1</sup></a> and using the <a href="https://en.wikipedia.org/wiki/Frisch%E2%80%93Waugh%E2%80%93Lovell_theorem">Frisch-Waugh-Lovell (FWL) theorem</a> to efficiently “partial out” (control for) nuisance parameters in your estimation.</p>
+<p>Another famous simplification is representing ordinary least squares (OLS) in terms of the so-called <em>normal equations</em>, <span class="math inline">\(X'X\beta = X'y\)</span>. According to this representation, solving an OLS model only requires getting the cross-product matrices <span class="math inline">\(X'X\)</span> and <span class="math inline">\(X'y\)</span> from the data. But these two matrices are just simple “moment” summations, namely <span class="math inline">\(\sum_i x_{ij}x_{ik}\)</span> and <span class="math inline">\(\sum_i x_{ij}y_i\)</span>. In other words, OLS only needs a handful of aggregate terms, no matter how big the original dataset is.</p>
+<p>Here’s a quick demonstration using the <code>ChickWeight</code> dataset, a panel of 578 rows that contains the repeated weight measurements of 50 chicks on one of four diets. Say we want to know how weight varies with age (<code>Time</code>) and diet. We’ll regress weight on both, first with <code>lm()</code> and then via the normal equations.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>fml <span class="ot">=</span> weight <span class="sc">~</span> Time <span class="sc">+</span> Diet</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="co"># lm call (for comparison)</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>lm_coefs <span class="ot">=</span> <span class="fu">coef</span>(<span class="fu">lm</span>(fml, <span class="at">data =</span> ChickWeight))</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="co"># moments version</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>y <span class="ot">=</span> ChickWeight<span class="sc">$</span>weight</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>X <span class="ot">=</span> <span class="fu">model.matrix</span>(fml, <span class="at">data =</span> ChickWeight)</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>XtX <span class="ot">=</span> <span class="fu">sapply</span>(<span class="fu">colnames</span>(X), <span class="cf">function</span>(j) <span class="fu">colSums</span>(X[, j] <span class="sc">*</span> X))</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>Xty <span class="ot">=</span> <span class="fu">colSums</span>(X <span class="sc">*</span> y)</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>mo_coefs <span class="ot">=</span> <span class="fu">solve</span>(XtX, Xty)</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>mo_coefs</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; (Intercept)        Time       Diet2       Diet3       Diet4 </span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;   10.924391    8.750492   16.166074   36.499407   30.233456</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="fu">all.equal</span>(lm_coefs, mo_coefs)</span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [1] TRUE</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Of course, this example is a bit silly. We don’t gain much of anything by going the “moments” route here versus a canned (and highly optimized) <code>lm</code> call. But it demonstrates the principle and generalizes to much bigger datasets. More to the point, there’s nothing special about doing the aggregation steps in R. In fact, calculating sums on large datasets is precisely what databases are very good at. Why not just run the aggregation step(s) in a database, using the equivalent <code>SELECT SUM(...)</code> query?<a href="#fn2" class="footnote-ref" id="fnref2" role="doc-noteref"><sup>2</sup></a></p>
+<p>It turns out that this general idea—identify aggregation shortcuts that we can potentially outsource to a database—opens up a lot of opportunities. For example, real-world regressions very often involve wasteful processing of redundant information. This is especially true when we have discrete regressors (e.g., categorical variables, treatment dummies, etc.), since variation in our dataset is effectively duplicated. Rows with the same discrete values (e.g., <code>Diet == 2</code>) all yield the same contribution to <span class="math inline">\(X'X\)</span>. But this means that we can collapse them into one row per unique “cell” (combination of regressors), keep the count and the mean outcome per cell, and run a frequency-weighted regression on the much smaller dataset (<a href="https://doi.org/10.48550/arXiv.2102.11297">Wong et al., 2021</a>).</p>
+<p>Let’s return to our <code>ChickWeight</code> regression. Each of the 578 rows takes one of only 48 (= 12 ages × 4 diets) distinct combinations of the regressors. So, instead of using every row, we could run a much smaller regression on a “compressed” cell-level dataset.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># full regression on all 578 rows</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>b_full <span class="ot">=</span> <span class="fu">coef</span>(<span class="fu">lm</span>(weight <span class="sc">~</span> Time <span class="sc">+</span> Diet, <span class="at">data =</span> ChickWeight))</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="co"># compressed regression on 48 cells (unique rows)</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>cw_cells <span class="ot">=</span> <span class="fu">aggregate</span>(weight <span class="sc">~</span> Time <span class="sc">+</span> Diet, <span class="at">data =</span> ChickWeight, <span class="at">FUN =</span> mean)</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>cw_cells<span class="sc">$</span>n <span class="ot">=</span> <span class="fu">aggregate</span>(weight <span class="sc">~</span> Time <span class="sc">+</span> Diet, <span class="at">data =</span> ChickWeight, <span class="at">FUN =</span> length)<span class="sc">$</span>weight</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="co"># run frequency-weighted regression (frequency = how many obs of each cell combo)</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>b_compress <span class="ot">=</span> <span class="fu">coef</span>(<span class="fu">lm</span>(weight <span class="sc">~</span> Time <span class="sc">+</span> Diet, <span class="at">data =</span> cw_cells, <span class="at">weights =</span> n))</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a><span class="co"># compare the results</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="fu">all.equal</span>(b_full, b_compress)</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [1] TRUE</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The point estimates are exact. Standard errors need one more ingredient, because the residual variance can’t be recovered from cell means alone. Again, this is easy to calculate since we only need to keep track of the within-cell sum of squared outcomes too. But rather than continuing with the fine print, it feels like a good time to introduce <strong>dbreg</strong>, which does all of this work for you.</p>
+</section>
+<section id="dbreg-does-this-in-sql" class="level2">
+<h2 class="anchored" data-anchor-id="dbreg-does-this-in-sql">dbreg does this in SQL</h2>
+<p>Start by loading the package.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(dbreg)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><strong>dbreg</strong> wraps these aggregate shortcuts behind a familiar R-style formula interface.<a href="#fn3" class="footnote-ref" id="fnref3" role="doc-noteref"><sup>3</sup></a> More importantly, though, it passes all of the computation-heavy work—aggregation, compression, demeaning—as SQL that runs on a database backend. Our default backend is an in-memory <a href="https://duckdb.org/">DuckDB</a> connection. DuckDB is incredibly powerful and this default allows for some eye-watering speed-ups (more on that below). But you should be able to connect <strong>dbreg</strong> to any database of your choice and effectively outsource the most expensive parts of your regression computation. We only need R to do some final calculations on a much smaller set of summarized data objects.</p>
+<p>To see <strong>dbreg</strong> in action, we’ll start with the same <code>ChickWeight</code> regression from earlier. Passing small, in-memory datasets to <strong>dbreg</strong> isn’t the main use case for the package. But you can certainly use it for smaller datasets too and this will help to benchmark against our manual results from above.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="fu">dbreg</span>(weight <span class="sc">~</span> Time <span class="sc">+</span> Diet, <span class="at">data =</span> ChickWeight)</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Moments-based OLS estimation, Dep. Var.: weight </span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Observations.: 578 </span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Standard Errors: IID </span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;             Estimate Std. Error  t value   Pr(&gt;|t|)    </span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; (Intercept) 10.92439   3.360657  3.25067 1.2189e-03 ** </span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Time         8.75049   0.221805 39.45125  &lt; 2.2e-16 ***</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Diet2       16.16607   4.085842  3.95661 8.5560e-05 ***</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Diet3       36.49941   4.085842  8.93314  &lt; 2.2e-16 ***</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Diet4       30.23346   4.107485  7.36058 6.3917e-13 ***</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ---</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 35.8                Adj. R2: 0.743522</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Behind the scenes, <strong>dbreg</strong> has decided to invoke the same <code>"moments"</code> strategy from our initial example. We’ll cover the full list of acceleration strategies below. For the moment, just know that it uses smart heuristics to determine the best strategy for the specific regression problem at hand. But you can also override it by specifying a particular strategy, e.g., <code>"compress"</code>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="fu">dbreg</span>(weight <span class="sc">~</span> Time <span class="sc">+</span> Diet, <span class="at">data =</span> ChickWeight, <span class="at">strategy =</span> <span class="st">"compress"</span>)</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Compressed OLS estimation, Dep. Var.: weight </span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Observations.: 578 (original) | 48 (compressed) </span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Standard Errors: IID </span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;             Estimate Std. Error  t value   Pr(&gt;|t|)    </span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; (Intercept) 10.92439   3.360657  3.25067 1.2189e-03 ** </span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Time         8.75049   0.221805 39.45125  &lt; 2.2e-16 ***</span></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Diet2       16.16607   4.085842  3.95661 8.5560e-05 ***</span></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Diet3       36.49941   4.085842  8.93314  &lt; 2.2e-16 ***</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Diet4       30.23346   4.107485  7.36058 6.3917e-13 ***</span></span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ---</span></span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 35.8                Adj. R2: 0.743522</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>In both cases, note that we get the exact same point estimates and standard errors, and both match <code>lm()</code> exactly.</p>
+<p>By the way, you pass <code>sql_only = TRUE</code> if you’re curious to see the SQL query that <strong>dbreg</strong> builds and runs behind the scenes. For example, here’s the underlying query for the compressed regression. Note the <code>GROUP BY Time, Diet</code>, which collapses the data into the same 48 cells as our manual <code>aggregate()</code> call, along with the sums of the outcome and of its square that we need for the standard errors. We also use temporary tables with funny names to avoid potential clashes with our tables in our database connection.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">dbreg</span>(weight <span class="sc">~</span> Time <span class="sc">+</span> Diet, <span class="at">data =</span> ChickWeight, <span class="at">strategy =</span> <span class="st">"compress"</span>, <span class="at">sql_only =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; WITH cte AS (</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;     SELECT</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         Time, Diet,</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         COUNT(*) AS dbreg_n,</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         COUNT(*) AS dbreg_sum_w,</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         SUM(CAST(weight AS DOUBLE)) AS dbreg_sum_wy,</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         SUM((CAST(weight AS DOUBLE)) * (CAST(weight AS DOUBLE))) AS dbreg_sum_wy_sq,</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         COUNT(*) AS dbreg_sum_w2,</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         SUM(CAST(weight AS DOUBLE)) AS dbreg_sum_w2y,</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         SUM((CAST(weight AS DOUBLE)) * (CAST(weight AS DOUBLE))) AS dbreg_sum_w2y_sq</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;     FROM __dbreg_2026121015511313454</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; WHERE weight IS NOT NULL AND Time IS NOT NULL AND Diet IS NOT NULL AND NOT isnan(CAST(weight AS DOUBLE)) AND NOT isnan(CAST(Time AS DOUBLE))</span></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;     GROUP BY Time, Diet</span></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;     )</span></span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;     SELECT</span></span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;     *,</span></span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;     dbreg_sum_wy / dbreg_sum_w AS dbreg_mean_y,</span></span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;     sqrt(dbreg_sum_w) AS dbreg_wts,</span></span>
+<span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;     ROW_NUMBER() OVER (ORDER BY Time, Diet) AS dbreg_cell</span></span>
+<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;     FROM cte</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="scaling-up-180-million-taxi-trips" class="level2">
+<h2 class="anchored" data-anchor-id="scaling-up-180-million-taxi-trips">Scaling up: 180 million taxi trips</h2>
+<p>A more appropriate <strong>dbreg</strong> use case would involve running a regression on a much larger dataset. This dataset could live as a set of files on disk, or as a table in a database connection. In many cases, it will be too big for R’s memory.</p>
+<p>To demonstrate, let’s estimate a few regressions on some NYC taxi data. For this particular example, we’re looking at ~180 million trips from 2012, stored as 8.5 GB of Parquet files. (Download instructions <a href="https://grantmcdermott.com/duckdb-polars/requirements.html#nyc-taxi-data">here</a>.) Loaded into R, this dataset would take up considerably more than 8.5 GB, due to serialization and richer representation formats. So just reading it in would probably crash your R session, never mind running a regression. <strong>dbreg</strong> offers two ways to work with data of this size.</p>
+<section id="option-1-on-the-fly" class="level3">
+<h3 class="anchored" data-anchor-id="option-1-on-the-fly">Option 1: On the fly</h3>
+<p>For a <a href="https://duckdb.org/docs/2.0/data/partitioning/hive_partitioning">partitioned</a> set of Parquet files like we have here, the <code>path</code> argument provides a convenient way to read the data directly from disk, and run the computation in an ephemeral DuckDB connection. Thanks to DuckDB’s efficiency, this works for very large datasets that would otherwise crash your R session, in a fraction of the time.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="fu">dbreg</span>(</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>  tip_amount <span class="sc">~</span> fare_amount <span class="sc">+</span> passenger_count <span class="sc">|</span> month <span class="sc">+</span> vendor_name,</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">path =</span> <span class="st">"read_parquet('nyc-taxi/**/*.parquet')"</span>, <span class="do">## path to hive-partitioned dataset</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">vcov =</span> <span class="st">"hc1"</span>,</span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">verbose =</span> <span class="cn">TRUE</span> <span class="do">## optional (print info about the estimation strategy)</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Auto strategy:</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - data has 178,544,324 rows with 2 FE (24 unique groups)</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - compression ratio (0.00) satisfies threshold (0.6)</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - decision: compress</span></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Executing compress strategy SQL</span></span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Compressed OLS estimation, Dep. Var.: tip_amount </span></span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Observations.: 178,544,324 (original) | 70,782 (compressed) </span></span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Standard Errors: Heteroskedasticity-robust </span></span>
+<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;                  Estimate Std. Error  t value  Pr(&gt;|t|)    </span></span>
+<span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; fare_amount      0.106744   0.000068 1564.742 &lt; 2.2e-16 ***</span></span>
+<span id="cb7-17"><a href="#cb7-17" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; passenger_count -0.029086   0.000106 -273.866 &lt; 2.2e-16 ***</span></span>
+<span id="cb7-18"><a href="#cb7-18" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ---</span></span>
+<span id="cb7-19"><a href="#cb7-19" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
+<span id="cb7-20"><a href="#cb7-20" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 1.7                 Adj. R2: 0.243549</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>This time, we see that the auto strategy picks <code>"compress"</code>. Note the size of the original dataset, which again is nearly 180 million rows, versus the compressed dataset, which is down to only 70k. On my laptop (M4 MacBook Pro) this regression completes in <strong>under 2 seconds</strong>… and that includes the time it took to determine an optimal estimation strategy, as well as read the data from disk! With an explicit <code>strategy = "compress"</code> (skipping the automatic strategy selection), it takes less than a second.</p>
+<p>In the previous chunk we specified “HC1” (heteroskedasticity-consistent) standard errors. Clustered standard errors are just as easy; we merely need to pass the cluster variable as a formula to <code>vcov</code>. Moreover, since we know the optimal strategy now, we’ll specify <code>"compress"</code> to skip the auto-determination overhead.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="fu">dbreg</span>(</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>  tip_amount <span class="sc">~</span> fare_amount <span class="sc">+</span> passenger_count <span class="sc">|</span> month <span class="sc">+</span> vendor_name,</span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">path     =</span> <span class="st">"read_parquet('nyc-taxi/**/*.parquet')"</span>,</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">vcov     =</span> <span class="sc">~</span>month,    <span class="co"># clustered SEs</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">strategy =</span> <span class="st">"compress"</span> <span class="co"># skip auto strategy overhead</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Compressed OLS estimation, Dep. Var.: tip_amount </span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Observations.: 178,544,324 (original) | 70,782 (compressed) </span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Standard Errors: Clustered (12 clusters) </span></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;                  Estimate Std. Error  t value  Pr(&gt;|t|)    </span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; fare_amount      0.106744   0.000657 162.4934 &lt; 2.2e-16 ***</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; passenger_count -0.029086   0.001030 -28.2278 &lt; 2.2e-16 ***</span></span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ---</span></span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
+<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 1.7                 Adj. R2: 0.243549</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="option-2-a-persistent-database" class="level3">
+<h3 class="anchored" data-anchor-id="option-2-a-persistent-database">Option 2: A persistent database</h3>
+<p>You can also run regressions against tables in a persistent database. This could be DuckDB, but it could also be any other <a href="backends.html">supported backend</a>. All you need to do is specify the <code>conn</code> and <code>table</code> arguments.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(DBI)</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="co"># create connection to persistent DuckDB database (could be any supported backend)</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>con <span class="ot">=</span> <span class="fu">dbConnect</span>(duckdb<span class="sc">::</span><span class="fu">duckdb</span>(), <span class="at">dbdir =</span> <span class="st">"nyc.db"</span>)</span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="co"># create a 'taxi' table in our new nyc.db database from our parquet dataset</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a><span class="fu">dbExecute</span>(</span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>  con,</span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>  <span class="st">"</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a><span class="st">  CREATE TABLE taxi AS</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a><span class="st">    FROM read_parquet('nyc-taxi/**/*.parquet')</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a><span class="st">    SELECT tip_amount, fare_amount, passenger_count, month, vendor_name</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a><span class="st">  "</span></span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [1] 178544324</span></span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a><span class="co"># now run our regression against this conn+table combo</span></span>
+<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a><span class="fu">dbreg</span>(</span>
+<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a>  tip_amount <span class="sc">~</span> fare_amount <span class="sc">+</span> passenger_count <span class="sc">|</span> month <span class="sc">+</span> vendor_name,</span>
+<span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a>  <span class="at">conn =</span> con,     <span class="co"># database connection,</span></span>
+<span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a>  <span class="at">table =</span> <span class="st">"taxi"</span>, <span class="co"># table name</span></span>
+<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a>  <span class="at">vcov =</span> <span class="sc">~</span>month,</span>
+<span id="cb9-23"><a href="#cb9-23" aria-hidden="true" tabindex="-1"></a>  <span class="at">strategy =</span> <span class="st">"compress"</span></span>
+<span id="cb9-24"><a href="#cb9-24" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb9-25"><a href="#cb9-25" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Compressed OLS estimation, Dep. Var.: tip_amount </span></span>
+<span id="cb9-26"><a href="#cb9-26" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Observations.: 178,544,324 (original) | 70,782 (compressed) </span></span>
+<span id="cb9-27"><a href="#cb9-27" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Standard Errors: Clustered (12 clusters) </span></span>
+<span id="cb9-28"><a href="#cb9-28" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;                  Estimate Std. Error  t value  Pr(&gt;|t|)    </span></span>
+<span id="cb9-29"><a href="#cb9-29" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; fare_amount      0.106744   0.000657 162.4934 &lt; 2.2e-16 ***</span></span>
+<span id="cb9-30"><a href="#cb9-30" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; passenger_count -0.029086   0.001030 -28.2278 &lt; 2.2e-16 ***</span></span>
+<span id="cb9-31"><a href="#cb9-31" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ---</span></span>
+<span id="cb9-32"><a href="#cb9-32" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
+<span id="cb9-33"><a href="#cb9-33" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 1.7                 Adj. R2: 0.243549</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Result: the same coefficients and standard errors as before.</p>
+<section id="dplyr-and-dbplyr" class="level4">
+<h4 class="anchored" data-anchor-id="dplyr-and-dbplyr">dplyr and dbplyr</h4>
+<p><strong>dbreg</strong> also accepts a <a href="https://dbplyr.tidyverse.org/"><strong>dbplyr</strong></a> lazy table in place of a table name, so you can filter or mutate with <strong>dplyr</strong> verbs first. The query stays lazy: <strong>dbreg</strong> renders it to SQL and runs the regression on the database. Here we restrict the sample to trips with at least one passenger:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(dplyr, <span class="at">warn.conflicts =</span> <span class="cn">FALSE</span>)</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>taxi <span class="ot">=</span> <span class="fu">tbl</span>(con, <span class="st">"taxi"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(passenger_count <span class="sc">&gt;</span> <span class="dv">0</span>)</span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="fu">dbreg</span>(</span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>  tip_amount <span class="sc">~</span> fare_amount <span class="sc">+</span> passenger_count <span class="sc">|</span> month <span class="sc">+</span> vendor_name,</span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">table =</span> taxi, <span class="co"># conn is taken from the lazy table</span></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">vcov =</span> <span class="sc">~</span>month</span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Compressed OLS estimation, Dep. Var.: tip_amount </span></span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Observations.: 177,269,466 (original) | 68,160 (compressed) </span></span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Standard Errors: Clustered (12 clusters) </span></span>
+<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;                  Estimate Std. Error  t value  Pr(&gt;|t|)    </span></span>
+<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; fare_amount      0.106783   0.000666 160.4544 &lt; 2.2e-16 ***</span></span>
+<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; passenger_count -0.029631   0.000907 -32.6575 &lt; 2.2e-16 ***</span></span>
+<span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ---</span></span>
+<span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
+<span id="cb10-19"><a href="#cb10-19" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 1.7                 Adj. R2: 0.243938</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="callout callout-style-default callout-tip callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>Use views for subsets and new variables
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>If you don’t want to materialize a table, <code>CREATE VIEW</code> is a nice alternative. It lets you define subsets and computed columns on the fly, which is also how to use transformed variables (e.g.&nbsp;<code>log(x)</code>), since <code>dbreg()</code> formulas don’t evaluate transformations. For example, to regress on Q1 2012 data with a day-of-week fixed effect:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="fu">dbExecute</span>(con, <span class="st">"</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="st">  CREATE VIEW nyc_subset AS</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="st">  SELECT</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a><span class="st">    tip_amount, trip_distance, passenger_count,</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a><span class="st">    vendor_name, month,</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a><span class="st">    dayofweek(dropoff_datetime) AS dofw</span></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a><span class="st">  FROM read_parquet('nyc-taxi/**/*.parquet')</span></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a><span class="st">  WHERE year = 2012 AND month &lt;= 3</span></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a><span class="st">"</span>)</span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a><span class="fu">dbreg</span>(</span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a>  tip_amount <span class="sc">~</span> trip_distance <span class="sc">+</span> passenger_count <span class="sc">|</span> month <span class="sc">+</span> dofw <span class="sc">+</span> vendor_name,</span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>  <span class="at">conn =</span> con,</span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>  <span class="at">table =</span> <span class="st">"nyc_subset"</span>,</span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a>  <span class="at">vcov =</span> <span class="sc">~</span>dofw</span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div>
+<p>We’ll close this section with some (optional) clean up.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="fu">dbRemoveTable</span>(con, <span class="st">"taxi"</span>)</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="fu">dbDisconnect</span>(con)</span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a><span class="fu">unlink</span>(<span class="st">"nyc.db"</span>) <span class="co"># remove from disk</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+</section>
+<section id="acceleration-strategies" class="level2">
+<h2 class="anchored" data-anchor-id="acceleration-strategies">Acceleration strategies</h2>
+<p>So far, we’ve seen two of the shortcuts that <strong>dbreg</strong> uses to speed up estimation: computing the moments directly, and compressing the data. Which one pays off depends on the structure of your data. For examplle, all of the taxi regressions above used the <code>"compress"</code> strategy. We can compress 180 million rows down to 70k exactly because the regressors are discrete and the fixed effects (month × vendor) have only 24 unique combinations. Compression becomes much less effective for “true” panel data with high-dimensional unit and time fixed effects, where N &gt;&gt; T: grouping by (X, unit, time) then yields little or no compression, since each combination is essentially unique. <strong>dbreg</strong> has a strategy for each situation:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Strategy</th>
+<th>What it computes</th>
+<th>Exact FE estimates?</th>
+<th>Works best when</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>"compress"</code></td>
+<td><code>GROUP BY</code> the regressors and FE, then weighted least squares on the cells</td>
+<td>Yes</td>
+<td>Regressors and FE are discrete, with few unique combinations</td>
+</tr>
+<tr class="even">
+<td><code>"moments"</code></td>
+<td><span class="math inline">\(X'X\)</span> and <span class="math inline">\(X'y\)</span> directly (one row of sums, or one per factor cell)</td>
+<td>(No FE)</td>
+<td>No FE, and continuous regressors</td>
+</tr>
+<tr class="odd">
+<td><code>"demean"</code></td>
+<td>The within transformation, then moments</td>
+<td>Yes</td>
+<td>One or more FE, with poor compression</td>
+</tr>
+<tr class="even">
+<td><code>"mundlak"</code></td>
+<td>Group means of <span class="math inline">\(X\)</span> as extra regressors (correlated random effects)</td>
+<td>Only for one FE or balanced panels</td>
+<td>Any number of FE, in a single pass</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>"demean"</code> and <code>"mundlak"</code> strategies reduce dimensionality by taking averages instead of grouping. The speed-ups are less spectacular than compression, but all of the computation still happens on the database, so you can run very big regressions without crashing your R session. Each has its own tradeoffs:</p>
+<ul>
+<li><code>"demean"</code> is a single pass with one fixed effect, or two in a balanced panel. Otherwise (unbalanced panels, weights, or three or more fixed effects) <strong>dbreg</strong> solves for the fixed effects exactly from sufficient statistics computed in SQL, falling back to alternating projections, which need several passes over the data.</li>
+<li><code>"mundlak"</code> is always a single pass, whatever the panel structure. But it’s a different estimator: with two or more fixed effects in an unbalanced panel, its coefficients won’t match two-way fixed effects exactly (<a href="https://doi.org/10.1007/s00181-025-02807-z">Wooldridge, 2025</a>).</li>
+</ul>
+<p>In short, <code>"compress"</code> is a good default when the data compress well, and gives the exact fixed-effects estimates; <code>"demean"</code> covers the panel case; <code>"mundlak"</code> is a fast alternative if its estimand is acceptable; and <code>"moments"</code> handles regressions without fixed effects.</p>
+<section id="the-auto-strategy" class="level3">
+<h3 class="anchored" data-anchor-id="the-auto-strategy">The <code>"auto"</code> strategy</h3>
+<p>If this sounds like a lot to think about, don’t worry: the default <code>strategy = "auto"</code> makes the choice for you, using a quick estimate of how well the data compress. Roughly:</p>
+<ul>
+<li><strong>No FE:</strong> <code>"moments"</code> if any regressor is continuous or the data don’t compress well; otherwise <code>"compress"</code>.</li>
+<li><strong>One FE, or two in a balanced panel:</strong> <code>"demean"</code> (single pass) if the data don’t compress well; otherwise <code>"compress"</code>.</li>
+<li><strong>Two FE in an unbalanced panel, or three or more FE:</strong> <code>"demean"</code> with the direct fixed-effects solver if the data don’t compress well; otherwise <code>"compress"</code>.</li>
+</ul>
+<p>“Compress well” means the compressed data are at most 1% of the original rows (60% with one or two fixed effects) and at most a million rows; the <code>compress_ratio</code> and <code>compress_nmax</code> arguments change these thresholds. Add <code>verbose = TRUE</code> to see the decision:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="fu">dbreg</span>(weight <span class="sc">~</span> Time <span class="sc">|</span> Chick, <span class="at">data =</span> ChickWeight, <span class="at">verbose =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Auto strategy:</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - data has 578 rows with 1 FE (50 unique groups)</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - compression ratio (1.03) exceeds threshold (0.6)</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - decision: demean</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Executing demean SQL</span></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Demeaned OLS estimation, Dep. Var.: weight </span></span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Observations.: 578 </span></span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Standard Errors: IID </span></span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;      Estimate Std. Error t value  Pr(&gt;|t|)    </span></span>
+<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Time  8.71519    0.17593  49.538 &lt; 2.2e-16 ***</span></span>
+<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ---</span></span>
+<span id="cb13-13"><a href="#cb13-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
+<span id="cb13-14"><a href="#cb13-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 27.0                  Adj. R2: 0.806441</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Here each chick has its own fixed effect and <code>Time</code> is nearly unique within chick. Hence, compression doesn’t help and <strong>dbreg</strong> defaults to demeaning instead.</p>
+<p>We’ll close this section, by noting that <strong>dbreg</strong> is not the best tool for <em>every</em> regression question. True, for the right kinds of problems, the speed-ups are borderline miraculous. But there are always tradeoffs to consider. The <a href="https://grantmcdermott.com/dbreg/man/dbreg.html#acceleration-strategies"><em>Acceleration Strategies</em></a> section of the <code>?dbreg</code> helpfile contains more information, including the estimators’ formulas and references. The <a href="panel.html">panel models</a> vignette compares the strategies on real panels, and the <a href="https://grantmcdermott.com/dbreg/vignettes/benchmarks.html">benchmarks</a> compare their speed. Among the alternatives, <a href="https://lrberge.github.io/fixest/"><strong>fixest</strong></a> remains an <em>excellent</em> choice, especially for high-dimensional fixed effects, where its iterative demeaning algorithm remains best in class.</p>
+</section>
+</section>
+<section id="next-steps" class="level2">
+<h2 class="anchored" data-anchor-id="next-steps">Next steps</h2>
+<ul>
+<li><a href="panel.html">Panel models</a>: fixed effects, strategies in detail, standard errors, and difference-in-differences and event studies with <code>i()</code> terms.</li>
+<li><a href="glm.html">Generalized linear models</a>: logit and Poisson, with fixed effects.</li>
+<li><a href="iv.html">Instrumental variables</a>: two-stage least squares with <code>dbivreg()</code>.</li>
+<li><a href="binscatter.html">Binned scatter plots</a>: <code>dbbinsreg()</code>.</li>
+<li><a href="tables.html">Regression tables and plots</a>: <code>tidy()</code>, <code>glance()</code> and <strong>modelsummary</strong>.</li>
+<li><a href="backends.html">Databases &amp; backends</a>: connecting to database servers, Spark and Databricks, Athena and BigQuery, and using <strong>dbplyr</strong>.</li>
+<li><a href="https://grantmcdermott.com/dbreg/vignettes/benchmarks.html">Benchmarks</a>: the strategies against each other and against <strong>fixest</strong>.</li>
+</ul>
 
 
+</section>
 
-</main> <!-- /main -->
+
+<div id="quarto-appendix" class="default"><section id="footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes"><h2 class="anchored quarto-appendix-heading">Footnotes</h2>
+
+<ol>
+<li id="fn1"><p>Despite what it says in your theory textbook, <em>no-one</em> inverts a matrix if they can help it.<a href="#fnref1" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn2"><p>We need to do a bit more work to get coefficient standard errors, but these too can be calculated from simple aggregate statistics.<a href="#fnref2" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn3"><p>In particular, we follow the <a href="https://lrberge.github.io/fixest/"><strong>fixest</strong></a> API as closely as possible. So, fixed effects go after a <code>|</code>, while a <code>vcov</code> argument allows flexible standard error adjustments, etc.<a href="#fnref3" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+</ol>
+</section></div></main> <!-- /main -->
 <script id="quarto-html-after-body" type="application/javascript">
   window.document.addEventListener("DOMContentLoaded", function (event) {
     const icon = "";
