@@ -370,17 +370,30 @@ dialect_count = function(backend, expr = "*", distinct = FALSE, alias = NULL) {
 
 #' Approximate count of distinct tuples
 #'
-#' DuckDB's `approx_count_distinct()` over a hash of the columns: HyperLogLog,
-#' within a few percent, in one scan and without the hash table of an exact
-#' count. `NULL` on backends without one (count exactly instead).
+#' HyperLogLog over the columns, in one scan and without the hash table (and,
+#' on distributed engines, the shuffle) of an exact count. A standard error of
+#' about 1%, set explicitly where the default is looser (Trino 2.3%, Spark
+#' 5%). `NULL` on backends without one (count exactly instead).
+#' - DuckDB: `approx_count_distinct()` over `hash()` of the columns.
+#' - Athena/Presto/Trino: `approx_distinct()` over a `ROW` of the columns,
+#'   which it hashes by type (a string key could merge distinct tuples).
+#' - Spark: `approx_count_distinct()` over `xxhash64()` of the columns.
 #' @param backend Backend name from [detect_backend()], or a connection.
 #' @param cols Column names.
 #' @return SQL expression, or `NULL`.
 #' @keywords internal
 dialect_approx_count_distinct = function(backend, cols) {
-  if (dialect_backend(backend) == "duckdb") {
-    sprintf("approx_count_distinct(hash(%s))", paste(cols, collapse = ", "))
-  }
+  key = paste(cols, collapse = ", ")
+  switch(dialect_backend(backend),
+    duckdb = sprintf("approx_count_distinct(hash(%s))", key),
+    athena = if (length(cols) == 1L) {
+      sprintf("approx_distinct(%s, 0.01)", key)
+    } else {
+      sprintf("approx_distinct(ROW(%s), 0.01)", key)
+    },
+    spark = sprintf("approx_count_distinct(xxhash64(%s), 0.01)", key),
+    NULL
+  )
 }
 
 #' Natural logarithm

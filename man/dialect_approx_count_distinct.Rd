@@ -15,8 +15,15 @@ dialect_approx_count_distinct(backend, cols)
 SQL expression, or \code{NULL}.
 }
 \description{
-DuckDB's \code{approx_count_distinct()} over a hash of the columns: HyperLogLog,
-within a few percent, in one scan and without the hash table of an exact
-count. \code{NULL} on backends without one (count exactly instead).
+HyperLogLog over the columns, in one scan and without the hash table (and,
+on distributed engines, the shuffle) of an exact count. A standard error of
+about 1\%, set explicitly where the default is looser (Trino 2.3\%, Spark
+5\%). \code{NULL} on backends without one (count exactly instead).
+\itemize{
+\item DuckDB: \code{approx_count_distinct()} over \code{hash()} of the columns.
+\item Athena/Presto/Trino: \code{approx_distinct()} over a \code{ROW} of the columns,
+which it hashes by type (a string key could merge distinct tuples).
+\item Spark: \code{approx_count_distinct()} over \code{xxhash64()} of the columns.
+}
 }
 \keyword{internal}

@@ -146,7 +146,7 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
   use_ap = length(fe) > 2
   if (length(fe) == 2) {
     is_balanced = inputs[["is_balanced"]]
-    if (is.null(is_balanced)) {
+    if (is.null(is_balanced) && is.null(weights)) {
       is_balanced = dbreg_is_balanced_panel(inputs)
     }
     use_ap = !is.null(weights) || !isTRUE(is_balanced)

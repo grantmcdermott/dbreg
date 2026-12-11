@@ -4,6 +4,17 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 ## Development version
 
+### Performance
+
+- Faster auto strategy selection off DuckDB. Athena/Presto/Trino and Spark
+  now estimate the compression ratio from one approximate (HyperLogLog)
+  scan, as DuckDB already did, instead of an exact `SELECT DISTINCT` over the
+  regressors and FE, which is slow on distributed engines. Other backends
+  count rows and distinct tuples in one grouped query instead of two. With
+  `verbose = TRUE`, the FE groups are counted in the same scan (and reported
+  as approximate), and weighted two-way panels skip the balance check, which
+  only matters for unweighted ones.
+
 ### Bug fixes
 
 - Athena: the direct FE solver, alternating projections, GLMs and
