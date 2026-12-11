@@ -4,6 +4,11 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 ## Development
 
+Website
+
+- The website now includes a variety of tutorials, including a "Get started"
+  vignette. (#120)
+
 Bug fixes
 
 - On DuckDB, HC1 and clustered standard errors no longer fail with "Overflow
