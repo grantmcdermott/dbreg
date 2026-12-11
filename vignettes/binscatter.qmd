@@ -1,0 +1,168 @@
+---
+title: "Binned scatter plots"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Binned scatter plots}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+<!-- binscatter.qmd is generated from binscatter.qmd.orig by `make vignettes`: edit the .orig file -->
+
+
+
+
+``` r
+library(dbreg)
+library(DBI)
+con = dbConnect(duckdb::duckdb(), dbdir = tempfile(fileext = ".duckdb"))
+dbWriteTable(con, "ChickWeight", as.data.frame(ChickWeight))
+```
+
+A scatter plot of millions of rows is just a black blob. A *binned* scatter
+plot (binscatter) is the standard fix: split the x-axis into quantile bins and
+plot the average outcome in each bin. That's an aggregation, so it fits
+**dbreg**'s approach: `dbbinsreg()` computes the bins and bin-level estimates
+in SQL and only returns the summary to R.
+
+`dbbinsreg()` follows the methods and interface of the
+[**binsreg**](https://nppackages.github.io/binsreg/) package
+([Cattaneo et al., 2024](https://doi.org/10.1257/aer.20221576)), including
+polynomial fits within bins, smoothness restrictions across them, and
+confidence bands.
+
+The examples below run against a [DuckDB](https://duckdb.org/) database file
+holding the `ChickWeight` data. Any other [DBI](https://dbi.r-dbi.org/) backend
+works the same way, via `conn` and `table`.
+
+## Bin means
+
+The canonical binscatter plots bin means:
+
+
+``` r
+dbbinsreg(weight ~ Time, conn = con, table = "ChickWeight", nbins = 10)
+```
+
+![plot of chunk basic](figures/binscatter-basic-1.png)
+
+```
+#> Binscatter Plot
+#> Formula: weight ~ Time 
+#> points = c(0,0) | line = NULL | nbins = 10 (quantile-spaced)
+#> N = 578
+```
+
+Additional arguments are passed on to the plot method, which uses
+[**tinyplot**](https://grantmcdermott.com/tinyplot/). You can also save the
+result and plot it later:
+
+
+``` r
+bs = dbbinsreg(weight ~ Time, conn = con, table = "ChickWeight", nbins = 10, plot = FALSE)
+plot(bs, main = "Chick weight by age", theme = "clean")
+```
+
+![plot of chunk saved](figures/binscatter-saved-1.png)
+
+## Within-bin polynomials and smoothness
+
+The `points` argument takes `c(p, s)`: the degree `p` of the polynomial fitted
+within each bin, and the number `s` of smoothness restrictions imposed at the
+bin boundaries. `c(0, 0)` (the default) gives bin means; `c(1, 1)` gives a
+continuous piecewise-linear fit. The `line` argument adds a smooth line
+evaluated on a fine grid, with its own `c(p, s)`.
+
+
+``` r
+dbbinsreg(weight ~ Time, conn = con, table = "ChickWeight", nbins = 10,
+          points = c(1, 1), line = c(1, 1), theme = "clean")
+```
+
+![plot of chunk line](figures/binscatter-line-1.png)
+
+```
+#> Binscatter Plot
+#> Formula: weight ~ Time 
+#> points = c(1,1) | line = c(1,1) | nbins = 10 (quantile-spaced)
+#> N = 578
+```
+
+## Confidence bands and controls
+
+`cb = TRUE` adds uniform confidence bands, which cover the whole function
+rather than each bin separately. Bands are computed by simulation, so set a
+seed for reproducibility.
+
+
+``` r
+set.seed(99)
+dbbinsreg(weight ~ Time, conn = con, table = "ChickWeight", nbins = 10, cb = TRUE)
+```
+
+![plot of chunk cb](figures/binscatter-cb-1.png)
+
+```
+#> Binscatter Plot
+#> Formula: weight ~ Time 
+#> points = c(0,0) | line = NULL | nbins = 10 (quantile-spaced)
+#> N = 578
+```
+
+The bands are wide because chicks on different diets grow at very different
+rates. Controls and fixed effects enter the formula as in `dbreg()`; adding a
+diet fixed effect tightens the bands considerably:
+
+
+``` r
+set.seed(99)
+dbbinsreg(weight ~ Time | Diet, conn = con, table = "ChickWeight", nbins = 10, cb = TRUE,
+          line = c(1, 1), theme = "clean")
+```
+
+![plot of chunk cb-fe](figures/binscatter-cb-fe-1.png)
+
+```
+#> Binscatter Plot
+#> Formula: weight ~ Time | Diet 
+#> points = c(0,0) | line = c(1,1) | nbins = 10 (quantile-spaced)
+#> Observations: 578 (original) | 40 (compressed)
+```
+
+## Other data sources
+
+Like `dbreg()`, `dbbinsreg()` also accepts a `path` to files on disk (e.g.
+`path = "read_parquet('mydata/*.parquet')"`), or an in-memory data frame via
+`data`, instead of `conn` and `table`.
+
+## On big data
+
+Binscatters are most useful when the data are too big to plot. Here are average
+tips by month for about 180 million NYC taxi trips in 2012, read directly from
+8.5 GB of Parquet files on disk (see [Get started](intro.html) for more on this
+dataset):
+
+
+``` r
+dbbinsreg(
+  tip_amount ~ month, nbins = 12,
+  path = "read_parquet('nyc-taxi/**/*.parquet')"
+)
+```
+
+![plot of chunk nyc](figures/binscatter-nyc-1.png)
+
+```
+#> Binscatter Plot
+#> Formula: tip_amount ~ month 
+#> points = c(0,0) | line = NULL | nbins = 12 (quantile-spaced)
+#> Observations: 178,544,324 (original) | 12 (compressed)
+```
+
+Tips jump from September onwards. Only 12 bin-level summaries come back into R,
+however many rows the data have.
+
+
+``` r
+dbDisconnect(con)
+```

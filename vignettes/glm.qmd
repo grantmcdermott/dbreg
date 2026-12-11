@@ -1,0 +1,190 @@
+---
+title: "Generalized linear models"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Generalized linear models}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+<!-- glm.qmd is generated from glm.qmd.orig by `make vignettes`: edit the .orig file -->
+
+
+
+
+``` r
+library(dbreg)
+library(DBI)
+con = dbConnect(duckdb::duckdb(), dbdir = tempfile(fileext = ".duckdb"))
+dbWriteTable(con, "mtcars", mtcars)
+```
+
+Pass a `family` to `dbreg()` to fit a generalized linear model (GLM) instead of
+OLS. Supported families are `binomial` and `quasibinomial` (logit, probit or
+cloglog links) and `poisson` and `quasipoisson` (log link).
+
+The examples run against a [DuckDB](https://duckdb.org/) database file, as
+they would on real data. Any other [DBI](https://dbi.r-dbi.org/) backend works
+the same way: pass the connection as `conn` and the table (or view) name as
+`table`. For quick experiments with in-memory data frames, `data = df` copies
+the data into a temporary DuckDB database instead.
+
+## How it works
+
+Unlike OLS, a GLM has no closed-form solution, so it can't be reduced to a
+single set of sufficient statistics. Instead, `dbreg()` uses iteratively
+reweighted least squares (IRLS), the same algorithm as `glm()` and
+`fixest::feglm()`. Each iteration is a *weighted* least squares regression of a
+working response on the regressors, and the working response and weights are
+simple row-wise functions of the previous iteration's linear predictor. So each
+iteration is one SQL pass over the data: compute the working variables,
+aggregate the weighted moments, and solve a small system in R. Convergence
+typically takes a handful of passes.
+
+Without fixed effects, each pass uses the `"moments"` strategy; with fixed
+effects, it uses `"demean"`. Compression doesn't apply, because the working
+weights change every iteration.
+
+## Logit
+
+
+``` r
+fit = dbreg(am ~ wt + hp, conn = con, table = "mtcars", family = binomial)
+fit
+#> Moments-based GLM (binomial) estimation, Dep. Var.: am 
+#> Observations.: 32 
+#> Standard Errors: IID 
+#>              Estimate Std. Error  z value Pr(>|z|)    
+#> (Intercept) 18.866299   7.695953  2.45146 0.014228 *  
+#> wt          -8.083475   3.172727 -2.54780 0.010840 *  
+#> hp           0.036256   0.018335  1.97735 0.048002 *  
+#> ---
+#> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+#> Deviance: 10.05911   IRLS iterations: 8
+```
+
+Identical to `glm()`:
+
+
+``` r
+ref = glm(am ~ wt + hp, data = mtcars, family = binomial)
+all.equal(coef(fit), coef(ref), tolerance = 1e-6)
+#> [1] TRUE
+```
+
+Other links work as in `glm()`, e.g. `family = binomial(link = "probit")`.
+`predict()` returns fitted probabilities (or, with `type = "link"`, the linear
+predictor):
+
+
+``` r
+head(predict(fit, newdata = mtcars))
+#> [1] 0.842335537 0.404782533 0.970240822 0.041728035 0.069388122 0.004988159
+```
+
+## Poisson with fixed effects
+
+Poisson regression is the workhorse for count and trade data, typically with
+fixed effects (the "PPML" gravity model). We'll use the `trade` data from
+**fixest**. Since `dbreg()` doesn't evaluate transformed terms like `log(x)` in
+the formula, we create the log-distance column in a database view.
+
+
+``` r
+library(fixest)
+data("trade", package = "fixest")
+dbWriteTable(con, "trade_raw", trade)
+dbExecute(con, "
+  CREATE VIEW trade AS
+  SELECT *, LN(dist_km) AS log_dist FROM trade_raw
+")
+#> [1] 0
+trade$log_dist = log(trade$dist_km) # (for the fixest comparison)
+```
+
+
+``` r
+ppml = dbreg(
+  Euros ~ log_dist | Origin + Destination,
+  conn = con, table = "trade",
+  family = poisson,
+  vcov = ~Origin,
+  ssc = "nested", # small-sample correction as in fixest (see below)
+  verbose = TRUE
+)
+#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 2.6e-13
+#> [dbreg] IRLS iteration 1: deviance 3.780694946e+12
+#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 1.2e-13
+#> [dbreg] IRLS iteration 2: deviance 2.582151967e+12
+#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 4.0e-14
+#> [dbreg] IRLS iteration 3: deviance 2.449474763e+12
+#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 8.6e-14
+#> [dbreg] IRLS iteration 4: deviance 2.444137933e+12
+#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 8.7e-14
+#> [dbreg] IRLS iteration 5: deviance 2.444109563e+12
+#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 8.2e-14
+#> [dbreg] IRLS iteration 6: deviance 2.444109561e+12 (converged)
+ppml
+#> Double Demeaned GLM (poisson) estimation, Dep. Var.: Euros 
+#> Observations.: 38,325 
+#> Standard Errors: Clustered (15 clusters) 
+#>          Estimate Std. Error  z value  Pr(>|z|)    
+#> log_dist -1.51733   0.113134 -13.4118 < 2.2e-16 ***
+#> ---
+#> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+#> Deviance: 2.44411e+12   IRLS iterations: 6
+```
+
+The `verbose` output shows each IRLS iteration and its deviance. Compare with
+`fixest::fepois()`:
+
+
+``` r
+ref = fepois(Euros ~ log_dist | Origin + Destination, data = trade, vcov = ~Origin)
+all.equal(coef(ppml), coef(ref), tolerance = 1e-6)
+#> [1] TRUE
+all.equal(as.numeric(tidy(ppml)$std.error), as.numeric(se(ref)), tolerance = 1e-6)
+#> [1] TRUE
+```
+
+Fixed-effect levels whose outcome is always zero carry no information for a
+Poisson model and are dropped before estimation, as in **fixest**.
+
+## Offsets and weights
+
+Rates are modeled with an offset: a column that enters the linear predictor
+with a coefficient fixed at one, e.g. log exposure. Pass the column name, or a
+one-sided formula such as `offset = ~log(exposure)`. Weights work as for OLS,
+via `weights = "column"`.
+
+
+``` r
+set.seed(1)
+n = 2000
+dat = data.frame(x = rnorm(n), exposure = runif(n, 1, 10))
+dat$y = rpois(n, dat$exposure * exp(0.5 + 0.3 * dat$x))
+dbWriteTable(con, "dat", dat)
+
+fit_rate = dbreg(y ~ x, conn = con, table = "dat", family = poisson, offset = ~log(exposure))
+ref_rate = glm(y ~ x, data = dat, family = poisson, offset = log(exposure))
+all.equal(coef(fit_rate), coef(ref_rate), tolerance = 1e-6)
+#> [1] TRUE
+```
+
+## Standard errors
+
+GLMs take the same `vcov` options as OLS: `"iid"`, `"hc1"` or a cluster
+formula. They match `fixest::feglm()`, including its small-sample correction,
+and the quasi families scale them by the estimated dispersion. For clustered
+standard errors, `ssc = "nested"` excludes fixed effects nested within the
+clusters from the correction, as **fixest** does by default; the `"full"`
+default counts them all (see the [panel models](panel.html)
+vignette).
+
+Convergence is controlled by `options(dbreg.glm_tol = ...)`; see
+`?dbreg-options`.
+
+
+``` r
+dbDisconnect(con)
+```

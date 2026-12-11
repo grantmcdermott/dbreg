@@ -39,7 +39,7 @@ dbreg(weight ~ Time | Diet + Chick, data = ChickWeight, strategy = "mundlak")
   - `stats-methods.R`, `tidiers.R`, `print.R`, `gof.R`, `plot.r` — S3 methods and output
 - `inst/tinytest/` — Test suite (tinytest framework).
 - `man/` — roxygen2-generated `.Rd` files.
-- `vignettes/` — Package vignette (`intro.qmd`).
+- `vignettes/` — Vignettes (Quarto): `intro.qmd` (Get started, incl. the NYC taxi example) plus one per topic (`panel`, `glm`, `iv`, `binscatter`, `tables`, `backends`) and `benchmarks`.
 - `_benchmarks/` — Performance comparisons with plots.
 - `nyc-taxi/` — Large test dataset (180M rows, Hive-partitioned parquet). Not in repo; see download instructions below.
 - `SCRATCH/` — Developer scratch files and experiments (not part of the package).
@@ -174,6 +174,8 @@ make check       # Full R CMD check (--no-manual)
 make document    # Regenerate man pages (devtools::document)
 make install     # Install package locally
 make website     # Build docs website (altdoc::render_docs)
+make vignettes   # Precompute vignettes/*.qmd.orig into static .qmd (needs nyc-taxi/)
+make vignettes VIGNETTE=intro   # Just one (skips the slow benchmarks)
 make test-backends                                      # Cross-backend tests in containers (all backends)
 DBREG_TEST_BACKENDS=postgres,mysql make test-backends   # A subset
 make backends-up / make backends-down                   # Start/stop the database containers (ports on localhost)
@@ -184,7 +186,10 @@ make backends-up / make backends-down                   # Start/stop the databas
 ### Documentation
 - Man pages: roxygen2 (`devtools::document()`)
 - Website: `altdoc::render_docs(freeze = TRUE)` — CI rebuilds on merge to main
-- Vignette: `vignettes/intro.qmd`
+- Vignettes: `vignettes/*.qmd`, `%\VignetteEngine{quarto::html}`. CRAN runs no vignette code: every vignette with code is precomputed. Edit `<name>.qmd.orig` (never the generated `<name>.qmd`) and run `make vignettes VIGNETTE=<name>`, which knits it into a static `<name>.qmd` plus `vignettes/figures/<name>-*`; commit all three. Run `make vignettes` (all of them; the benchmarks take a few minutes) before each release so the outputs match the package.
+- `intro`, `benchmarks` and `binscatter` need `nyc-taxi/`; `benchmarks` is website-only (`.Rbuildignore`d), so links to it from shipped vignettes must be absolute URLs. `backends.qmd` has only non-executed code (` ```r ` fences) and is edited directly.
+- Topic vignettes (`panel`, `glm`, `iv`, `binscatter`, `tables`) use small data (ChickWeight, mtcars, `fixest::trade`/`base_did`, simulations), write it to a DuckDB file in `tempdir()` and call **dbreg** with `conn`/`table` (comparisons against fixest use the data frame). Each precompute chunk sets `options(duckdb.home = tempdir())`, which silences DuckDB's storage message.
+- `README.qmd` also needs `nyc-taxi/`: render locally with `quarto render README.qmd`.
 
 ## Contributing
 

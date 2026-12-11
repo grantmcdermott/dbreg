@@ -1,0 +1,426 @@
+---
+title: "Get started"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Get started}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+<!-- intro.qmd is generated from intro.qmd.orig by `make vignettes`: edit the .orig file -->
+
+```{r}
+#| label: precompute
+#| include: false
+# This vignette is precomputed (it needs the NYC taxi data in nyc-taxi/): edit
+# intro.qmd.orig and rebuild intro.qmd with `make vignettes`.
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", error = FALSE, fig.path = "figures/intro-",
+                      fig.width = 7, fig.height = 4.5, dpi = 144)
+# run the code from the package root, where nyc-taxi/ lives
+# (figures are still written next to this file)
+knitr::opts_knit$set(root.dir = normalizePath(".."), base.dir = normalizePath("."))
+options(duckdb.home = tempdir())
+```
+
+## Regression as aggregation
+
+One of the core lessons of computational statistics is that efficient software
+should use shortcuts and simplified representations wherever possible. Classic
+examples from econometrics include
+[matrix decomposition](https://en.wikipedia.org/wiki/Matrix_decomposition) when
+solving least squares problems,^[Despite what it says in your theory textbook,
+_no-one_ inverts a matrix if they can help it.] and using the
+[Frisch-Waugh-Lovell (FWL) theorem](https://en.wikipedia.org/wiki/Frisch%E2%80%93Waugh%E2%80%93Lovell_theorem)
+to efficiently "partial out" (control for) nuisance parameters in your
+estimation.
+
+Another famous simplification is representing ordinary least squares (OLS) in
+terms of the so-called _normal equations_, $X'X\beta = X'y$. According to this
+representation, solving an OLS model only requires getting the cross-product
+matrices $X'X$ and $X'y$ from the data. But these two matrices are just simple
+"moment" summations, namely $\sum_i x_{ij}x_{ik}$ and $\sum_i x_{ij}y_i$. In
+other words, OLS only needs a handful of aggregate terms, no matter how big the
+original dataset is.
+
+Here's a quick demonstration using the `ChickWeight` dataset, a panel of 578
+rows that contains the repeated weight measurements of 50 chicks on one of four
+diets. Say we want to know how weight varies with age (`Time`) and diet. We'll
+regress weight on both, first with `lm()` and then via the normal equations.
+
+```{r}
+#| label: moments
+fml = weight ~ Time + Diet
+
+# lm call (for comparison)
+lm_coefs = coef(lm(fml, data = ChickWeight))
+
+# moments version
+y = ChickWeight$weight
+X = model.matrix(fml, data = ChickWeight)
+XtX = sapply(colnames(X), function(j) colSums(X[, j] * X))
+Xty = colSums(X * y)
+mo_coefs = solve(XtX, Xty)
+
+mo_coefs
+all.equal(lm_coefs, mo_coefs)
+```
+
+Of course, this example is a bit silly. We don't gain much of anything by going
+the "moments" route here versus a canned (and highly optimized) `lm` call. But
+it demonstrates the principle and generalizes to much bigger datasets. More to
+the point, there's nothing special about doing the aggregation steps in R. In
+fact, calculating sums on large datasets is precisely what databases are very
+good at. Why not just run the aggregation step(s) in a database, using the
+equivalent `SELECT SUM(...)` query?^[We need to do a bit more work to get
+coefficient standard errors, but these too can be calculated from simple
+aggregate statistics.]
+
+It turns out that this general idea---identify aggregation shortcuts that we can
+potentially outsource to a database---opens up a lot of opportunities. For
+example, real-world regressions very often involve wasteful processing of
+redundant information. This is especially true when we have discrete regressors
+(e.g., categorical variables, treatment dummies, etc.), since variation in our
+dataset is effectively duplicated. Rows with the same discrete values (e.g., `Diet ==
+2`) all yield the same contribution to $X'X$. But this means that we can
+collapse them into one row per unique "cell" (combination of regressors), keep
+the count and the mean outcome per cell, and run a frequency-weighted regression
+on the much smaller dataset ([Wong et al.,
+2021](https://doi.org/10.48550/arXiv.2102.11297)).
+
+Let's return to our `ChickWeight` regression. Each of the 578 rows takes one of
+only 48 (= 12 ages × 4 diets) distinct combinations of the regressors. So,
+instead of using every row, we could run a much smaller regression on a
+"compressed" cell-level dataset.
+
+```{r}
+#| label: compress
+# full regression on all 578 rows
+b_full = coef(lm(weight ~ Time + Diet, data = ChickWeight))
+
+# compressed regression on 48 cells (unique rows)
+cw_cells = aggregate(weight ~ Time + Diet, data = ChickWeight, FUN = mean)
+cw_cells$n = aggregate(weight ~ Time + Diet, data = ChickWeight, FUN = length)$weight
+# run frequency-weighted regression (frequency = how many obs of each cell combo)
+b_compress = coef(lm(weight ~ Time + Diet, data = cw_cells, weights = n))
+
+# compare the results
+all.equal(b_full, b_compress)
+```
+
+The point estimates are exact. Standard errors need one more ingredient, because
+the residual variance can't be recovered from cell means alone. Again, this is
+easy to calculate since we only need to keep track of the within-cell sum of
+squared outcomes too. But rather than continuing with the fine print, it feels
+like a good time to introduce **dbreg**, which does all of this work for you.
+
+## dbreg does this in SQL
+
+Start by loading the package.
+
+```{r}
+#| label: dbreg-lib
+library(dbreg)
+```
+
+**dbreg** wraps these aggregate shortcuts behind a familiar R-style formula
+interface.^[In particular, we follow the
+[**fixest**](https://lrberge.github.io/fixest/) API as closely as possible. So,
+fixed effects go after a `|`, while a `vcov` argument allows flexible
+standard error adjustments, etc.] More importantly, though, it passes all of the
+computation-heavy work---aggregation, compression, demeaning---as SQL that
+runs on a database backend. Our default backend is an in-memory
+[DuckDB](https://duckdb.org/) connection. DuckDB is incredibly
+powerful and this default allows for some eye-watering speed-ups (more on that
+below). But you should be able to connect **dbreg** to any database of your
+choice and effectively outsource the most expensive parts of your regression
+computation. We only need R to do some final calculations on a much smaller
+set of summarized data objects.
+
+To see **dbreg** in action, we'll start with the same `ChickWeight` regression
+from earlier. Passing small, in-memory datasets to **dbreg** isn't the main 
+use case for the package. But you can certainly use it for smaller datasets too
+and this will help to benchmark against our manual results from above.
+
+```{r}
+#| label: dbreg-data-auto
+dbreg(weight ~ Time + Diet, data = ChickWeight)
+```
+
+Behind the scenes, **dbreg** has decided to invoke the same `"moments"` strategy
+from our initial example. We'll cover the full list of acceleration strategies
+below. For the moment, just know that it uses smart heuristics to determine the
+best strategy for the specific regression problem at hand. But you can also
+override it by specifying a particular strategy, e.g., `"compress"`.
+
+```{r}
+#| label: dbreg-data-compress
+dbreg(weight ~ Time + Diet, data = ChickWeight, strategy = "compress")
+```
+
+In both cases, note that we get the exact same point estimates and standard
+errors, and both match `lm()` exactly.
+
+By the way, you pass `sql_only = TRUE` if you're curious to see the SQL query
+that **dbreg** builds and runs behind the scenes. For example, here's the
+underlying query for the compressed regression. Note the `GROUP BY Time, Diet`,
+which collapses the data into the same 48 cells as our manual `aggregate()`
+call, along with the sums of the outcome and of its square that we need for the
+standard errors. We also use temporary tables with funny names to avoid
+potential clashes with our tables in our database connection.
+
+```{r}
+#| label: dbreg-sql
+dbreg(weight ~ Time + Diet, data = ChickWeight, strategy = "compress", sql_only = TRUE)
+```
+
+## Scaling up: 180 million taxi trips
+
+A more appropriate **dbreg** use case would involve running a regression on a
+much larger dataset. This dataset could live as a set of files on disk, or as a
+table in a database connection. In many cases, it will be too big for R's
+memory.
+
+To demonstrate, let's estimate a few regressions on some NYC taxi data. For this
+particular example, we're looking at ~180 million trips from 2012, stored as 8.5 GB
+of Parquet files. (Download instructions
+[here](https://grantmcdermott.com/duckdb-polars/requirements.html#nyc-taxi-data).)
+Loaded into R, this dataset would take up considerably more than
+8.5 GB, due to serialization and richer representation formats. So just reading
+it in would probably crash your R session, never mind running a regression.
+**dbreg** offers two ways to work with data of this size.
+
+### Option 1: On the fly
+
+For a [partitioned](https://duckdb.org/docs/2.0/data/partitioning/hive_partitioning)
+set of Parquet files like we have here, the `path` argument provides a
+convenient way to read the data directly from disk, and run the
+computation in an ephemeral DuckDB connection. Thanks to DuckDB's efficiency,
+this works for very large datasets that would otherwise crash your R session,
+in a fraction of the time.
+
+```{r}
+#| label: nyc-path
+dbreg(
+  tip_amount ~ fare_amount + passenger_count | month + vendor_name,
+  path = "read_parquet('nyc-taxi/**/*.parquet')", ## path to hive-partitioned dataset
+  vcov = "hc1",
+  verbose = TRUE ## optional (print info about the estimation strategy)
+)
+```
+
+This time, we see that the auto strategy picks `"compress"`. Note
+the size of the original dataset, which again is nearly 180 million rows, versus
+the compressed dataset, which is down to only 70k. On my laptop (M4 MacBook Pro)
+this regression completes in **under 2 seconds**... and that includes the time
+it took to determine an optimal estimation strategy, as well as read the data
+from disk! With an explicit `strategy = "compress"` (skipping the automatic
+strategy selection), it takes less than a second.
+
+In the previous chunk we specified "HC1" (heteroskedasticity-consistent)
+standard errors. Clustered standard errors are just as easy; we merely need to
+pass the cluster variable as a formula to `vcov`. Moreover, since we know the
+optimal strategy now, we'll specify `"compress"` to skip the auto-determination
+overhead.
+
+```{r}
+#| label: nyc-cluster
+dbreg(
+  tip_amount ~ fare_amount + passenger_count | month + vendor_name,
+  path     = "read_parquet('nyc-taxi/**/*.parquet')",
+  vcov     = ~month,    # clustered SEs
+  strategy = "compress" # skip auto strategy overhead
+)
+```
+
+### Option 2: A persistent database
+
+You can also run regressions against tables in a persistent database. This
+could be DuckDB, but it could also be any other [supported
+backend](backends.html). All you need to do is specify the `conn` and
+`table` arguments.
+
+```{r}
+#| label: nyc-dbi
+library(DBI)
+
+# create connection to persistent DuckDB database (could be any supported backend)
+con = dbConnect(duckdb::duckdb(), dbdir = "nyc.db")
+
+# create a 'taxi' table in our new nyc.db database from our parquet dataset
+dbExecute(
+  con,
+  "
+  CREATE TABLE taxi AS
+    FROM read_parquet('nyc-taxi/**/*.parquet')
+    SELECT tip_amount, fare_amount, passenger_count, month, vendor_name
+  "
+)
+
+# now run our regression against this conn+table combo
+dbreg(
+  tip_amount ~ fare_amount + passenger_count | month + vendor_name,
+  conn = con,     # database connection,
+  table = "taxi", # table name
+  vcov = ~month,
+  strategy = "compress"
+)
+```
+
+Result: the same coefficients and standard errors as before.
+
+#### dplyr and dbplyr
+
+**dbreg** also accepts a [**dbplyr**](https://dbplyr.tidyverse.org/) lazy
+table in place of a table name, so you can filter or mutate with **dplyr**
+verbs first. The query stays lazy: **dbreg** renders it to SQL and runs the
+regression on the database. Here we restrict the sample to trips with at least
+one passenger:
+
+```{r}
+#| label: nyc-dbplyr
+library(dplyr, warn.conflicts = FALSE)
+
+taxi = tbl(con, "taxi") |>
+  filter(passenger_count > 0)
+
+dbreg(
+  tip_amount ~ fare_amount + passenger_count | month + vendor_name,
+  table = taxi, # conn is taken from the lazy table
+  vcov = ~month
+)
+```
+
+::: {.callout-tip}
+## Use views for subsets and new variables
+
+If you don't want to materialize a table, `CREATE VIEW` is a nice alternative.
+It lets you define subsets and computed columns on the fly, which is also how
+to use transformed variables (e.g. `log(x)`), since `dbreg()` formulas don't
+evaluate transformations. For example, to regress on Q1 2012 data with a
+day-of-week fixed effect:
+
+```r
+dbExecute(con, "
+  CREATE VIEW nyc_subset AS
+  SELECT
+    tip_amount, trip_distance, passenger_count,
+    vendor_name, month,
+    dayofweek(dropoff_datetime) AS dofw
+  FROM read_parquet('nyc-taxi/**/*.parquet')
+  WHERE year = 2012 AND month <= 3
+")
+
+dbreg(
+  tip_amount ~ trip_distance + passenger_count | month + dofw + vendor_name,
+  conn = con,
+  table = "nyc_subset",
+  vcov = ~dofw
+)
+```
+:::
+
+We'll close this section with some (optional) clean up.
+
+```{r}
+#| label: nyc-cleanup
+dbRemoveTable(con, "taxi")
+dbDisconnect(con)
+unlink("nyc.db") # remove from disk
+```
+
+## Acceleration strategies
+
+So far, we've seen two of the shortcuts that **dbreg** uses to speed up
+estimation: computing the moments directly, and compressing the data. Which one
+pays off depends on the structure of your data. For examplle, all of the taxi
+regressions above used the `"compress"` strategy. We can compress 180 million
+rows down to 70k exactly because the regressors are discrete and the fixed
+effects (month × vendor) have only 24 unique combinations. Compression becomes
+much less effective for "true" panel data with high-dimensional unit and time
+fixed effects, where N >> T: grouping by (X, unit, time) then yields little or
+no compression, since each combination is essentially unique. **dbreg** has a
+strategy for each situation:
+
+| Strategy | What it computes | Exact FE estimates? | Works best when |
+|---|---|---|---|
+| `"compress"` | `GROUP BY` the regressors and FE, then weighted least squares on the cells | Yes | Regressors and FE are discrete, with few unique combinations |
+| `"moments"` | $X'X$ and $X'y$ directly (one row of sums, or one per factor cell) | (No FE) | No FE, and continuous regressors |
+| `"demean"` | The within transformation, then moments | Yes | One or more FE, with poor compression |
+| `"mundlak"` | Group means of $X$ as extra regressors (correlated random effects) | Only for one FE or balanced panels | Any number of FE, in a single pass |
+
+The `"demean"` and `"mundlak"` strategies reduce dimensionality by taking
+averages instead of grouping. The speed-ups are less spectacular than
+compression, but all of the computation still happens on the database, so you
+can run very big regressions without crashing your R session. Each has its own
+tradeoffs:
+
+- `"demean"` is a single pass with one fixed effect, or two in a balanced
+  panel. Otherwise (unbalanced panels, weights, or three or more fixed effects)
+  **dbreg** solves for the fixed effects exactly from sufficient statistics
+  computed in SQL, falling back to alternating projections, which need several
+  passes over the data.
+- `"mundlak"` is always a single pass, whatever the panel structure. But it's a
+  different estimator: with two or more fixed effects in an unbalanced panel,
+  its coefficients won't match two-way fixed effects exactly
+  ([Wooldridge, 2025](https://doi.org/10.1007/s00181-025-02807-z)).
+
+In short, `"compress"` is a good default when the data compress well, and gives
+the exact fixed-effects estimates; `"demean"` covers the panel case;
+`"mundlak"` is a fast alternative if its estimand is acceptable; and
+`"moments"` handles regressions without fixed effects.
+
+### The `"auto"` strategy
+
+If this sounds like a lot to think about, don't worry: the default
+`strategy = "auto"` makes the choice for you, using a quick estimate of how
+well the data compress. Roughly:
+
+- **No FE:** `"moments"` if any regressor is continuous or the data don't
+  compress well; otherwise `"compress"`.
+- **One FE, or two in a balanced panel:** `"demean"` (single pass) if the data
+  don't compress well; otherwise `"compress"`.
+- **Two FE in an unbalanced panel, or three or more FE:** `"demean"` with the
+  direct fixed-effects solver if the data don't compress well; otherwise
+  `"compress"`.
+
+"Compress well" means the compressed data are at most 1% of the original rows
+(60% with one or two fixed effects) and at most a million rows; the
+`compress_ratio` and `compress_nmax` arguments change these thresholds. Add
+`verbose = TRUE` to see the decision:
+
+```{r}
+#| label: auto
+dbreg(weight ~ Time | Chick, data = ChickWeight, verbose = TRUE)
+```
+
+Here each chick has its own fixed effect and `Time` is nearly unique within
+chick. Hence, compression doesn't help and **dbreg** defaults to demeaning
+instead.
+
+We'll close this section, by noting that **dbreg** is not the best tool for
+_every_ regression question. True, for the right kinds of problems, the
+speed-ups are borderline miraculous. But there are always tradeoffs to consider.
+The [*Acceleration
+Strategies*](https://grantmcdermott.com/dbreg/man/dbreg.html#acceleration-strategies)
+section of the `?dbreg` helpfile contains more information, including the
+estimators' formulas and references. The [panel models](panel.html) vignette
+compares the strategies on real panels, and the
+[benchmarks](https://grantmcdermott.com/dbreg/vignettes/benchmarks.html) compare
+their speed. Among the alternatives,
+[**fixest**](https://lrberge.github.io/fixest/) remains an *excellent* choice,
+especially for high-dimensional fixed effects, where its iterative demeaning
+algorithm remains best in class.
+
+## Next steps
+
+- [Panel models](panel.html): fixed effects, strategies in detail, standard
+  errors, and difference-in-differences and event studies with `i()` terms.
+- [Generalized linear models](glm.html): logit and Poisson, with fixed effects.
+- [Instrumental variables](iv.html): two-stage least squares with `dbivreg()`.
+- [Binned scatter plots](binscatter.html): `dbbinsreg()`.
+- [Regression tables and plots](tables.html): `tidy()`, `glance()` and
+  **modelsummary**.
+- [Databases & backends](backends.html): connecting to database servers,
+  Spark and Databricks, Athena and BigQuery, and using **dbplyr**.
+- [Benchmarks](https://grantmcdermott.com/dbreg/vignettes/benchmarks.html):
+  the strategies against each other and against **fixest**.

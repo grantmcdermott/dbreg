@@ -1,0 +1,172 @@
+---
+title: "Regression tables and plots"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Regression tables and plots}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+<!-- tables.qmd is generated from tables.qmd.orig by `make vignettes`: edit the .orig file -->
+
+
+
+**dbreg** models support the standard **broom**-style `tidy()` and `glance()`
+methods. So they work out of the box with packages built on them, like
+[**modelsummary**](https://modelsummary.com/) for regression tables and
+coefficient plots. This vignette shows a few examples.
+
+
+``` r
+library(dbreg)
+library(DBI)
+library(fixest) # for the trade data
+
+con = dbConnect(duckdb::duckdb(), dbdir = tempfile(fileext = ".duckdb"))
+data("trade", package = "fixest")
+dbWriteTable(con, "trade_raw", trade)
+dbExecute(con, "CREATE VIEW trade AS SELECT *, LN(dist_km) AS log_dist FROM trade_raw")
+#> [1] 0
+```
+
+We'll compare a few versions of a gravity model of trade flows on (log)
+distance: OLS with different standard errors, and a Poisson (PPML) model. The
+log-distance column comes from a database view, since `dbreg()` formulas don't
+evaluate transformations like `log(x)`.
+
+
+``` r
+fml = Euros ~ log_dist | Origin + Destination
+
+models = list(
+  "OLS"         = dbreg(fml, conn = con, table = "trade"),
+  "OLS (HC1)"   = dbreg(fml, conn = con, table = "trade", vcov = "hc1"),
+  "OLS (CL)"    = dbreg(fml, conn = con, table = "trade", vcov = ~Origin),
+  "PPML (CL)"   = dbreg(fml, conn = con, table = "trade", vcov = ~Origin, family = poisson)
+)
+```
+
+## Tidy summaries
+
+`tidy()` returns the coefficient table as a data frame, and `glance()` the
+model-level statistics:
+
+
+``` r
+tidy(models[["OLS (CL)"]], conf.int = TRUE)
+#>       term  estimate std.error statistic      p.value  conf.low conf.high
+#> 1 log_dist -64801061  14319381 -4.525409 6.045978e-06 -92867419 -36734703
+glance(models[["OLS (CL)"]])
+#>   r.squared adj.r.squared      rmse  nobs df.residual
+#> 1 0.2337572     0.2331769 122797777 38325       38295
+```
+
+## Regression tables
+
+Pass a (named) list of models to `modelsummary()`:
+
+
+``` r
+library(modelsummary)
+
+modelsummary(models, output = "markdown")
+```
+
+
++----------+---------------+---------------+----------------+-----------+
+|          | OLS           | OLS (HC1)     | OLS (CL)       | PPML (CL) |
++==========+===============+===============+================+===========+
+| log_dist | -64801061.053 | -64801061.053 | -64801061.053  | -1.517    |
++----------+---------------+---------------+----------------+-----------+
+|          | (1472808.660) | (1655558.723) | (14319380.804) | (0.113)   |
++----------+---------------+---------------+----------------+-----------+
+| Num.Obs. | 38325         | 38325         | 38325          | 38325     |
++----------+---------------+---------------+----------------+-----------+
+| R2       | 0.234         | 0.234         | 0.234          |           |
++----------+---------------+---------------+----------------+-----------+
+| R2 Adj.  | 0.233         | 0.233         | 0.233          |           |
++----------+---------------+---------------+----------------+-----------+
+| RMSE     | 122797777.10  | 122797777.10  | 122797777.10   |           |
++----------+---------------+---------------+----------------+-----------+
+
+The usual **modelsummary** options work too. Here we rename the coefficient,
+add significance stars, keep a subset of the goodness-of-fit statistics, and
+add rows recording the fixed effects:
+
+
+``` r
+fe_rows = data.frame(
+  term = c("Origin FE", "Destination FE"),
+  matrix("Yes", nrow = 2, ncol = length(models), dimnames = list(NULL, names(models)))
+)
+
+modelsummary(
+  models,
+  coef_rename = c(log_dist = "log(Distance)"),
+  stars = TRUE,
+  gof_map = c("nobs", "r.squared"),
+  add_rows = fe_rows,
+  output = "markdown"
+)
+```
+
+
++----------------+------------------+------------------+------------------+-----------+
+|                | OLS              | OLS (HC1)        | OLS (CL)         | PPML (CL) |
++================+==================+==================+==================+===========+
+| log(Distance)  | -64801061.053*** | -64801061.053*** | -64801061.053*** | -1.517*** |
++----------------+------------------+------------------+------------------+-----------+
+|                | (1472808.660)    | (1655558.723)    | (14319380.804)   | (0.113)   |
++----------------+------------------+------------------+------------------+-----------+
+| Num.Obs.       | 38325            | 38325            | 38325            | 38325     |
++----------------+------------------+------------------+------------------+-----------+
+| R2             | 0.234            | 0.234            | 0.234            |           |
++----------------+------------------+------------------+------------------+-----------+
+| Origin FE      | Yes              | Yes              | Yes              | Yes       |
++----------------+------------------+------------------+------------------+-----------+
+| Destination FE | Yes              | Yes              | Yes              | Yes       |
++================+==================+==================+==================+===========+
+| + p < 0.1, * p < 0.05, ** p < 0.01, *** p < 0.001                                   |
++================+==================+==================+==================+===========+
+
+We use `output = "markdown"` here, but **modelsummary** can also write HTML,
+LaTeX, Word and other formats; see its
+[documentation](https://modelsummary.com/vignettes/modelsummary.html).
+
+## Coefficient plots
+
+`modelplot()` draws the estimates and confidence intervals. Here we compare the
+three OLS standard errors (the Poisson coefficient is on a different scale):
+
+
+``` r
+modelplot(models[1:3])
+```
+
+![plot of chunk modelplot](figures/tables-modelplot-1.png)
+
+Since `tidy()` returns a plain data frame, any plotting package works too. For
+example, with [**tinyplot**](https://grantmcdermott.com/tinyplot/):
+
+
+``` r
+library(tinyplot)
+
+coefs = do.call(rbind, lapply(names(models)[1:3], function(m) {
+  cbind(model = m, tidy(models[[m]], conf.int = TRUE))
+}))
+coefs$model = factor(coefs$model, levels = names(models)[1:3])
+
+tinyplot(
+  estimate ~ model, ymin = conf.low, ymax = conf.high, data = coefs,
+  type = "pointrange", theme = "clean",
+  xlab = NULL, ylab = "Coefficient on log(Distance), with 95% CI"
+)
+```
+
+![plot of chunk tinyplot](figures/tables-tinyplot-1.png)
+
+
+``` r
+dbDisconnect(con)
+```

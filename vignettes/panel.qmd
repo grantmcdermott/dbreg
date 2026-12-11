@@ -1,0 +1,385 @@
+---
+title: "Panel models"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Panel models}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+<!-- panel.qmd is generated from panel.qmd.orig by `make vignettes`: edit the .orig file -->
+
+
+
+
+``` r
+library(dbreg)
+```
+
+This vignette covers panel models in **dbreg**: fixed effects and how
+**dbreg** estimates them, standard errors, and difference-in-differences and
+event-study designs. We benchmark everything against
+[**fixest**](https://lrberge.github.io/fixest/), whose formula syntax **dbreg**
+follows.
+
+The examples run against a [DuckDB](https://duckdb.org/) database file, as
+they would on real data. Any other [DBI](https://dbi.r-dbi.org/) backend works
+the same way (see [Databases & backends](backends.html)): pass the connection
+as `conn` and the table (or view) name as `table`. For quick experiments with
+in-memory data frames, `data = df` copies the data into a temporary DuckDB
+database instead.
+
+
+``` r
+library(DBI)
+con = dbConnect(duckdb::duckdb(), dbdir = tempfile(fileext = ".duckdb"))
+dbWriteTable(con, "ChickWeight", as.data.frame(ChickWeight))
+
+library(fixest)
+data("trade", package = "fixest")
+data("base_did", package = "fixest")
+dbWriteTable(con, "trade", trade)
+dbWriteTable(con, "base_did", base_did)
+```
+
+## Fixed effects
+
+Fixed effects go after a `|` in the formula. The `trade` dataset records
+bilateral trade flows between 15 European countries, by product and year.
+Here we regress trade value on distance, with origin and destination fixed
+effects:
+
+
+``` r
+fit = dbreg(Euros ~ dist_km | Origin + Destination, conn = con, table = "trade")
+fit
+#> Compressed OLS estimation, Dep. Var.: Euros 
+#> Observations.: 38,325 (original) | 210 (compressed) 
+#> Standard Errors: IID 
+#>         Estimate Std. Error  t value  Pr(>|t|)    
+#> dist_km -45709.8     1432.1 -31.9181 < 2.2e-16 ***
+#> ---
+#> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+#> RMSE: 124,221,786.3         Adj. R2: 0.215289
+```
+
+The same model in **fixest**:
+
+
+``` r
+ref = feols(Euros ~ dist_km | Origin + Destination, data = trade, vcov = "iid")
+all.equal(coef(fit), coef(ref))
+#> [1] TRUE
+all.equal(as.numeric(tidy(fit)$std.error), as.numeric(se(ref)))
+#> [1] TRUE
+```
+
+## Strategies
+
+Under the hood, **dbreg** can run this regression in several ways. The default
+`strategy = "auto"` picked one for us; `verbose = TRUE` explains the choice.
+
+
+``` r
+fit = dbreg(Euros ~ dist_km | Origin + Destination, conn = con, table = "trade", verbose = TRUE)
+#> [dbreg] Auto strategy:
+#>         - data has 38,325 rows with 2 FE (210 unique groups)
+#>         - compression ratio (0.01) satisfies threshold (0.6)
+#>         - decision: compress
+#> [dbreg] Executing compress strategy SQL
+```
+
+Each strategy reduces the data to a small set of sufficient statistics in SQL:
+
+- **`"compress"`** groups the data by the regressors and fixed effects, then
+  runs frequency-weighted least squares on the cells. Fastest when there are
+  few unique combinations, which is the case here: distance is constant within
+  each origin-destination pair, so 38,325 rows collapse to 210 cells.
+- **`"demean"`** applies the within transformation. With one fixed effect, or a
+  balanced two-way panel, demeaning is a single pass. Otherwise **dbreg** uses a
+  direct solver that eliminates the largest fixed effect exactly and solves for
+  the rest, with alternating projections as a fallback.
+- **`"mundlak"`** adds group means of the regressors as extra controls (the
+  Mundlak, or correlated random effects, estimator). A single pass for any
+  number of fixed effects. It matches the fixed-effects estimates for one FE
+  and balanced panels, and is a different (though often close) estimator
+  otherwise.
+- **`"moments"`** computes $X'X$ and $X'y$ directly. Used when there are no
+  fixed effects.
+
+All of them should agree where they estimate the same model:
+
+
+``` r
+strategies = c("compress", "demean", "mundlak")
+sapply(strategies, function(s) {
+  coef(dbreg(Euros ~ dist_km | Origin + Destination, conn = con, table = "trade", strategy = s))[["dist_km"]]
+})
+#>  compress    demean   mundlak 
+#> -45709.83 -45709.83 -52218.82
+coef(ref)
+#>   dist_km 
+#> -45709.83
+```
+
+Compress and demean reproduce the **fixest** estimate exactly. Mundlak differs
+because this panel is unbalanced (the number of rows varies across
+origin-destination pairs): with two or more fixed effects, the Mundlak
+estimator only coincides with two-way fixed effects in balanced panels.
+
+### When compression stops paying off
+
+Compression works best when the fixed effects are low-dimensional relative to
+the data, yielding high compression ratios. It becomes much less effective for
+"true" panel data with high-dimensional unit and time fixed effects, where N
+>> T: grouping by (X, unit, time) then yields little or no compression, since
+each combination is essentially unique. The `"demean"` and `"mundlak"`
+strategies are the better choice there, since they reduce dimensionality by
+taking averages. The `auto` strategy weighs this for you, using an estimate of
+the compression ratio:
+
+
+``` r
+dbreg(weight ~ Time | Chick, conn = con, table = "ChickWeight", verbose = TRUE)
+#> [dbreg] Auto strategy:
+#>         - data has 578 rows with 1 FE (50 unique groups)
+#>         - compression ratio (1.03) exceeds threshold (0.6)
+#>         - decision: demean
+#> [dbreg] Executing demean SQL
+#> Demeaned OLS estimation, Dep. Var.: weight 
+#> Observations.: 578 
+#> Standard Errors: IID 
+#>      Estimate Std. Error t value  Pr(>|t|)    
+#> Time  8.71519    0.17593  49.538 < 2.2e-16 ***
+#> ---
+#> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+#> RMSE: 27.0                  Adj. R2: 0.806441
+```
+
+See the *Acceleration Strategies* section of `?dbreg` for the full decision
+rules and tradeoffs.
+
+## Standard errors
+
+The `vcov` argument takes `"iid"` (the default), `"hc1"` for
+heteroskedasticity-robust standard errors, or a one-sided formula for
+clustered standard errors. All are computed from sufficient statistics, in SQL.
+
+
+``` r
+fit_hc1 = dbreg(Euros ~ dist_km | Origin + Destination, conn = con, table = "trade", vcov = "hc1")
+fit_cl  = dbreg(Euros ~ dist_km | Origin + Destination, conn = con, table = "trade", vcov = ~Origin)
+
+ref_hc1 = feols(Euros ~ dist_km | Origin + Destination, data = trade, vcov = "hc1")
+ref_cl  = feols(Euros ~ dist_km | Origin + Destination, data = trade, vcov = ~Origin)
+
+rbind(
+  dbreg  = c(hc1 = tidy(fit_hc1)$std.error, cluster = tidy(fit_cl)$std.error),
+  fixest = c(se(ref_hc1), se(ref_cl))
+)
+#>            hc1  cluster
+#> dbreg  1195.84 10802.37
+#> fixest 1195.84 10800.40
+```
+
+For clustered standard errors, the `ssc` argument controls the small-sample
+correction. The default `"full"` counts every fixed effect in the number of
+parameters; `"nested"` drops fixed effects nested within the clusters (like
+`Origin` here), matching the **fixest** default. The difference only matters in
+small samples.
+
+
+``` r
+fit_nested = dbreg(
+  Euros ~ dist_km | Origin + Destination, conn = con, table = "trade",
+  vcov = ~Origin, ssc = "nested"
+)
+all.equal(as.numeric(tidy(fit_nested)$std.error), as.numeric(se(ref_cl)))
+#> [1] TRUE
+```
+
+## Interactions and factors
+
+Regressors can include factors and interactions, which **dbreg** expands into
+SQL. Does the effect of time on chick weight vary by diet? (The diet main
+effects are collinear with the chick fixed effects, so they drop out.)
+
+
+``` r
+dbreg(weight ~ Time * Diet | Chick, conn = con, table = "ChickWeight")
+#> Demeaned OLS estimation, Dep. Var.: weight 
+#> Observations.: 578 
+#> Standard Errors: IID 
+#>            Estimate Std. Error  t value   Pr(>|t|)    
+#> Time        6.69062   0.259809 25.75212  < 2.2e-16 ***
+#> Time:Diet2  1.91851   0.429357  4.46834 9.6656e-06 ***
+#> Time:Diet3  4.73225   0.429357 11.02170  < 2.2e-16 ***
+#> Time:Diet4  2.96531   0.435005  6.81674 2.5702e-11 ***
+#> ---
+#> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+#> RMSE: 24.2                Adj. R2: 0.844227
+#> 3 variables were removed because of collinearity (Diet2, Diet3, Diet4)
+```
+
+Transformed terms such as `log(x)` are not supported in the formula; create
+the column in the data, or in a database view, first. For event-study terms,
+see [below](#event-studies-with-i).
+
+## Difference-in-differences
+
+Difference-in-differences and event-study designs are the bread and butter of
+applied panel work, and a natural fit for **dbreg**: unit and time fixed
+effects plus a set of treatment-by-period dummies, often on very large
+administrative datasets. We use the `base_did` example data from **fixest**, a
+panel of 108 units over 10 periods, where half the units are treated from
+period 6 onwards.
+
+
+``` r
+head(base_did)
+#>             y         x1 id period post treat
+#> 1  2.87530627  0.5365377  1      1    0     1
+#> 2  1.86065272 -3.0431894  1      2    0     1
+#> 3  0.09416524  5.5768439  1      3    0     1
+#> 4  3.78147485 -2.8300587  1      4    0     1
+#> 5 -2.55819959 -5.0443544  1      5    0     1
+#> 6  1.72873240 -0.6363849  1      6    1     1
+```
+
+
+The canonical two-way fixed-effects (TWFE) regression interacts the treatment
+group with the post-treatment period, absorbing unit and period fixed effects.
+(The `treat` and `post` main effects are collinear with the unit and period
+fixed effects respectively, so we leave them out.)
+
+
+``` r
+did = dbreg(y ~ x1 + treat:post | id + period, conn = con, table = "base_did", vcov = ~id)
+did
+#> Double Demeaned OLS estimation, Dep. Var.: y 
+#> Observations.: 1,080 
+#> Standard Errors: Clustered (108 clusters) 
+#>            Estimate Std. Error t value  Pr(>|t|)    
+#> x1         0.972166   0.048464 20.0595 < 2.2e-16 ***
+#> treat:post 4.850645   0.479896 10.1077 < 2.2e-16 ***
+#> ---
+#> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+#> RMSE: 3.9                 Adj. R2: 0.291190
+```
+
+
+``` r
+ref = feols(y ~ x1 + treat:post | id + period, data = base_did, vcov = ~id)
+all.equal(coef(did), coef(ref))
+#> [1] TRUE
+```
+
+## Event studies with `i()`
+
+An event study replaces the single post-treatment dummy with one dummy per
+period, relative to a reference period. **dbreg** supports the **fixest**-style
+`i()` operator for this: `i(period, treat, ref = 5)` creates an interaction of
+`treat` with each level of `period`, omitting period 5 (the last pre-treatment
+period).
+
+
+``` r
+es = dbreg(
+  y ~ x1 + i(period, treat, ref = 5) | id + period,
+  conn = con, table = "base_did",
+  vcov = ~id
+)
+es
+#> Double Demeaned OLS estimation, Dep. Var.: y 
+#> Observations.: 1,080 
+#> Standard Errors: Clustered (108 clusters) 
+#>                   Estimate Std. Error   t value   Pr(>|t|)    
+#> x1                0.973490   0.048174 20.207614  < 2.2e-16 ***
+#> period::1:treat  -1.403045   1.170938 -1.198224 2.3113e-01    
+#> period::2:treat  -1.247511   1.152880 -1.082082 2.7949e-01    
+#> period::3:treat  -0.273206   1.167424 -0.234025 8.1502e-01    
+#> period::4:treat  -1.795721   1.147427 -1.564998 1.1792e-01    
+#> period::6:treat   0.784452   1.084585  0.723274 4.6969e-01    
+#> period::7:treat   3.598897   1.161759  3.097801 2.0067e-03 ** 
+#> period::8:treat   3.811766   1.315672  2.897200 3.8513e-03 ** 
+#> period::9:treat   4.731426   1.157065  4.089162 4.6947e-05 ***
+#> period::10:treat  6.606229   1.181724  5.590330 2.9590e-08 ***
+#> ---
+#> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+#> RMSE: 3.8                 Adj. R2: 0.308928
+```
+
+The same model in **fixest** gives identical estimates:
+
+
+``` r
+es_ref = feols(
+  y ~ x1 + i(period, treat, ref = 5) | id + period,
+  data = base_did,
+  vcov = ~id
+)
+all.equal(unname(coef(es)), unname(coef(es_ref)))
+#> [1] TRUE
+```
+
+None of the pre-treatment coefficients (periods 1 to 4) is significantly
+different from zero, and the effect builds up once treatment starts in period 6.
+
+### Which strategy?
+
+Event-study panels usually have many units, so compression rarely helps: each
+(unit, period) combination is unique. The `auto` strategy recognizes this and
+demeans instead. On a balanced panel like this one, two-way demeaning is
+analytic (a single pass), and Mundlak gives identical estimates:
+
+
+``` r
+sapply(c("demean", "mundlak"), function(s) {
+  coef(dbreg(y ~ x1 + i(period, treat, ref = 5) | id + period, conn = con, table = "base_did", strategy = s))[["period::10:treat"]]
+})
+#>   demean  mundlak 
+#> 6.606229 6.606229
+```
+
+## Working with the fitted model
+
+Fitted models support the usual methods: `coef()`, `vcov()`, `confint()`,
+`predict()`, and the **broom**-style `tidy()` and `glance()`. (See
+[Regression tables and plots](tables.html) for using these with
+**modelsummary**.)
+
+
+``` r
+fit = dbreg(weight ~ Time + Diet, conn = con, table = "ChickWeight")
+tidy(fit, conf.int = TRUE)
+#>          term  estimate std.error statistic       p.value  conf.low conf.high
+#> 1 (Intercept) 10.924391 3.3606567  3.250672  1.218886e-03  4.323683 17.525100
+#> 2        Time  8.750492 0.2218052 39.451248 1.803038e-165  8.314841  9.186142
+#> 3       Diet2 16.166074 4.0858416  3.956608  8.556049e-05  8.141021 24.191127
+#> 4       Diet3 36.499407 4.0858416  8.933143  5.628378e-18 28.474354 44.524461
+#> 5       Diet4 30.233456 4.1074850  7.360576  6.391748e-13 22.165893 38.301020
+glance(fit)
+#>   r.squared adj.r.squared     rmse nobs df.residual
+#> 1 0.7453004     0.7435224 35.83739  578         573
+head(predict(fit, newdata = ChickWeight))
+#> [1] 10.92439 28.42537 45.92636 63.42734 80.92833 98.42931
+```
+
+`gof()` reports goodness-of-fit statistics, and `coef(fit, fe = TRUE)` returns
+the estimated fixed effects as well, where the strategy recovers them:
+
+
+``` r
+fit = dbreg(weight ~ Time | Diet, conn = con, table = "ChickWeight")
+gof(fit)
+#>         r2     adj_r2       rmse 
+#>  0.7453004  0.7435224 35.8373903
+coef(fit, fe = TRUE)
+#> (Intercept)        Time       Diet2       Diet3       Diet4 
+#>   10.924391    8.750492   16.166074   36.499407   30.233456
+```
+
+
+``` r
+dbDisconnect(con)
+```

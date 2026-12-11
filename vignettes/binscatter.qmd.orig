@@ -1,0 +1,133 @@
+---
+title: "Binned scatter plots"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Binned scatter plots}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+<!-- binscatter.qmd is generated from binscatter.qmd.orig by `make vignettes`: edit the .orig file -->
+
+```{r}
+#| label: precompute
+#| include: false
+# This vignette is precomputed (it needs the NYC taxi data in nyc-taxi/), so
+# CRAN runs none of its code: edit
+# binscatter.qmd.orig and rebuild binscatter.qmd with `make vignettes VIGNETTE=binscatter`.
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", error = FALSE, fig.path = "figures/binscatter-",
+                      fig.width = 7, fig.height = 4.5, dpi = 144)
+# run the code from the package root, where nyc-taxi/ lives
+# (figures are still written next to this file)
+knitr::opts_knit$set(root.dir = normalizePath(".."), base.dir = normalizePath("."))
+options(duckdb.home = tempdir())
+```
+
+```{r}
+#| label: setup
+library(dbreg)
+library(DBI)
+con = dbConnect(duckdb::duckdb(), dbdir = tempfile(fileext = ".duckdb"))
+dbWriteTable(con, "ChickWeight", as.data.frame(ChickWeight))
+```
+
+A scatter plot of millions of rows is just a black blob. A *binned* scatter
+plot (binscatter) is the standard fix: split the x-axis into quantile bins and
+plot the average outcome in each bin. That's an aggregation, so it fits
+**dbreg**'s approach: `dbbinsreg()` computes the bins and bin-level estimates
+in SQL and only returns the summary to R.
+
+`dbbinsreg()` follows the methods and interface of the
+[**binsreg**](https://nppackages.github.io/binsreg/) package
+([Cattaneo et al., 2024](https://doi.org/10.1257/aer.20221576)), including
+polynomial fits within bins, smoothness restrictions across them, and
+confidence bands.
+
+The examples below run against a [DuckDB](https://duckdb.org/) database file
+holding the `ChickWeight` data. Any other [DBI](https://dbi.r-dbi.org/) backend
+works the same way, via `conn` and `table`.
+
+## Bin means
+
+The canonical binscatter plots bin means:
+
+```{r}
+#| label: basic
+dbbinsreg(weight ~ Time, conn = con, table = "ChickWeight", nbins = 10)
+```
+
+Additional arguments are passed on to the plot method, which uses
+[**tinyplot**](https://grantmcdermott.com/tinyplot/). You can also save the
+result and plot it later:
+
+```{r}
+#| label: saved
+bs = dbbinsreg(weight ~ Time, conn = con, table = "ChickWeight", nbins = 10, plot = FALSE)
+plot(bs, main = "Chick weight by age", theme = "clean")
+```
+
+## Within-bin polynomials and smoothness
+
+The `points` argument takes `c(p, s)`: the degree `p` of the polynomial fitted
+within each bin, and the number `s` of smoothness restrictions imposed at the
+bin boundaries. `c(0, 0)` (the default) gives bin means; `c(1, 1)` gives a
+continuous piecewise-linear fit. The `line` argument adds a smooth line
+evaluated on a fine grid, with its own `c(p, s)`.
+
+```{r}
+#| label: line
+dbbinsreg(weight ~ Time, conn = con, table = "ChickWeight", nbins = 10,
+          points = c(1, 1), line = c(1, 1), theme = "clean")
+```
+
+## Confidence bands and controls
+
+`cb = TRUE` adds uniform confidence bands, which cover the whole function
+rather than each bin separately. Bands are computed by simulation, so set a
+seed for reproducibility.
+
+```{r}
+#| label: cb
+set.seed(99)
+dbbinsreg(weight ~ Time, conn = con, table = "ChickWeight", nbins = 10, cb = TRUE)
+```
+
+The bands are wide because chicks on different diets grow at very different
+rates. Controls and fixed effects enter the formula as in `dbreg()`; adding a
+diet fixed effect tightens the bands considerably:
+
+```{r}
+#| label: cb-fe
+set.seed(99)
+dbbinsreg(weight ~ Time | Diet, conn = con, table = "ChickWeight", nbins = 10, cb = TRUE,
+          line = c(1, 1), theme = "clean")
+```
+
+## Other data sources
+
+Like `dbreg()`, `dbbinsreg()` also accepts a `path` to files on disk (e.g.
+`path = "read_parquet('mydata/*.parquet')"`), or an in-memory data frame via
+`data`, instead of `conn` and `table`.
+
+## On big data
+
+Binscatters are most useful when the data are too big to plot. Here are average
+tips by month for about 180 million NYC taxi trips in 2012, read directly from
+8.5 GB of Parquet files on disk (see [Get started](intro.html) for more on this
+dataset):
+
+```{r}
+#| label: nyc
+dbbinsreg(
+  tip_amount ~ month, nbins = 12,
+  path = "read_parquet('nyc-taxi/**/*.parquet')"
+)
+```
+
+Tips jump from September onwards. Only 12 bin-level summaries come back into R,
+however many rows the data have.
+
+```{r}
+#| label: cleanup
+dbDisconnect(con)
+```
