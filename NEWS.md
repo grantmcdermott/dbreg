@@ -2,9 +2,17 @@
 
 _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg/NEWS.html)._
 
-## Development
+## v0.0.4
 
-New features
+_**dbreg** v0.0.4 greatly expands the package's scope, with many new
+features: instrumental-variables regression (`dbivreg()`), GLMs (Poisson and
+logit/probit), offsets, regression weights, `fixest`-style `i()` terms for
+event studies, and a fast direct solver for multi-way fixed effects. It also
+brings big performance improvements and many bug fixes. We welcomed
+@vincentarelbundock and @wklimowicz as core contributors to the project.
+This is one of our last planned soft releases before we submit to CRAN._
+
+### New features
 
 - Added `dbivreg()` for instrumental-variables (2SLS) regression on database
   backends. Uses `fixest`-style IV formulas, e.g. `y ~ x | d ~ z` or
@@ -97,7 +105,7 @@ New features
   to be continuous. (#90)
 - New `?dbreg-options` help page documenting all global options.
 
-Bug fixes
+### Bug fixes
 
 - On DuckDB, HC1 and clustered standard errors no longer fail with "Overflow
   in multiplication of DECIMAL(18)" when a regressor is an integer column and
@@ -278,12 +286,12 @@ Bug fixes
 - Clustered SEs for the `"compress"` strategy no longer error for models with
   interaction terms.
 
-Documentation
+### Documentation
 
 - The website now includes a variety of tutorials, including a "Get started"
   vignette. (#120)
 
-Internal
+### Internals
 
 - Cross-backend tests: `make test-backends` fits the same models on
   PostgreSQL, MySQL, MariaDB, SQL Server, SQLite and Spark in containers and
@@ -312,19 +320,19 @@ Internal
   This removes a lot of duplicated code and should make it easier to add new
   estimators. (#66)
 
-## dbreg 0.0.3
+## v0.0.3
 
 _**dbreg** v0.0.3 is a big release, containing many new features and some
 important breaking changes. We have closed out most of items on our
 [TODO](https://github.com/grantmcdermott/dbreg/issues/5) list and this will
 probably be our final "beta" release before submitting to CRAN._
 
-Website
+### Website
 
 - We finally have a package website:
 [grantmcdermott.com/dbreg](https://grantmcdermott.com/dbreg/index.html) 🎉
 
-Breaking changes
+### Breaking changes
 
 - The behaviour of the `"mundlak"` strategy has been changed. (#24)
   - The old `"mundlak"` strategy is remapped to the new `"demean"` (alias
@@ -346,6 +354,8 @@ Breaking changes
   compatibility, but several minor arguments have been renamed/superseded. (#34)
   - `query_only` -> `sql_only` (in `dbreg`)
   - `fes` -> `fe` (in `print.dbreg`, `coef.dbreg`, `confint.dbreg`, etc.)
+
+### New features
 
 Major new features
 
@@ -446,7 +456,7 @@ Internals
 - Added unit testing framework using **tinytest**. (#16)
 - Added GitHub Actions CI. (#18)
 
-## dbreg 0.0.2
+## v0.0.2
 
 **IMPORTANT BREAKING CHANGE:**
 
@@ -473,6 +483,6 @@ Project
 
 - @jamesbrandecon has joined the project as a core contributor.
 
-## duckreg 0.0.1
+## v0.0.1
 
-* Initial GitHub release.
+* Initial GitHub release (as **duckreg**).
