@@ -234,10 +234,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul>
   <li><a href="#news" id="toc-news" class="nav-link active" data-scroll-target="#news">News</a>
   <ul class="collapse">
+  <li><a href="#development-version" id="toc-development-version" class="nav-link" data-scroll-target="#development-version">Development version</a>
+  <ul class="collapse">
+  <li><a href="#performance" id="toc-performance" class="nav-link" data-scroll-target="#performance">Performance</a></li>
+  <li><a href="#bug-fixes" id="toc-bug-fixes" class="nav-link" data-scroll-target="#bug-fixes">Bug fixes</a></li>
+  </ul></li>
   <li><a href="#v0.0.4" id="toc-v0.0.4" class="nav-link" data-scroll-target="#v0.0.4">v0.0.4</a>
   <ul class="collapse">
   <li><a href="#new-features" id="toc-new-features" class="nav-link" data-scroll-target="#new-features">New features</a></li>
-  <li><a href="#bug-fixes" id="toc-bug-fixes" class="nav-link" data-scroll-target="#bug-fixes">Bug fixes</a></li>
+  <li><a href="#bug-fixes-1" id="toc-bug-fixes-1" class="nav-link" data-scroll-target="#bug-fixes-1">Bug fixes</a></li>
   <li><a href="#documentation" id="toc-documentation" class="nav-link" data-scroll-target="#documentation">Documentation</a></li>
   <li><a href="#internals" id="toc-internals" class="nav-link" data-scroll-target="#internals">Internals</a></li>
   </ul></li>
@@ -262,6 +267,21 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="news" class="level1">
 <h1>News</h1>
 <p><em>This NEWS file is best viewed on our <a href="https://grantmcdermott.com/dbreg/NEWS.html">website</a>.</em></p>
+<section id="development-version" class="level2">
+<h2 class="anchored" data-anchor-id="development-version">Development version</h2>
+<section id="performance" class="level3">
+<h3 class="anchored" data-anchor-id="performance">Performance</h3>
+<ul>
+<li>Faster auto strategy selection off DuckDB. Athena/Presto/Trino and Spark now estimate the compression ratio from one approximate (HyperLogLog) scan, as DuckDB already did, instead of an exact <code>SELECT DISTINCT</code> over the regressors and FE, which is slow on distributed engines. Other backends count rows and distinct tuples in one grouped query instead of two. With <code>verbose = TRUE</code>, the FE groups are counted in the same scan (and reported as approximate), and weighted two-way panels skip the balance check, which only matters for unweighted ones.</li>
+</ul>
+</section>
+<section id="bug-fixes" class="level3">
+<h3 class="anchored" data-anchor-id="bug-fixes">Bug fixes</h3>
+<ul>
+<li>Athena: the direct FE solver, alternating projections, GLMs and <code>dbbinsreg()</code> failed, because Athena has no temporary tables. <strong>dbreg</strong> now creates regular Parquet tables under the connection’s <code>s3_staging_dir</code> (or <code>options(dbreg.athena_tmp_location)</code>) and deletes them, with their S3 files, when done.</li>
+</ul>
+</section>
+</section>
 <section id="v0.0.4" class="level2">
 <h2 class="anchored" data-anchor-id="v0.0.4">v0.0.4</h2>
 <p><em><strong>dbreg</strong> v0.0.4 greatly expands the package’s scope, with many new features: instrumental-variables regression (<code>dbivreg()</code>), GLMs (Poisson and logit/probit), offsets, regression weights, <code>fixest</code>-style <code>i()</code> terms for event studies, and a fast direct solver for multi-way fixed effects. It also brings big performance improvements and many bug fixes. We welcomed <a href="https://github.com/vincentarelbundock"><span class="citation" data-cites="vincentarelbundock">@vincentarelbundock</span></a> and <a href="https://github.com/wklimowicz"><span class="citation" data-cites="wklimowicz">@wklimowicz</span></a> as core contributors to the project. This is one of our last planned soft releases before we submit to CRAN.</em></p>
@@ -286,8 +306,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>New <code>?dbreg-options</code> help page documenting all global options.</li>
 </ul>
 </section>
-<section id="bug-fixes" class="level3">
-<h3 class="anchored" data-anchor-id="bug-fixes">Bug fixes</h3>
+<section id="bug-fixes-1" class="level3">
+<h3 class="anchored" data-anchor-id="bug-fixes-1">Bug fixes</h3>
 <ul>
 <li>On DuckDB, HC1 and clustered standard errors no longer fail with “Overflow in multiplication of DECIMAL(18)” when a regressor is an integer column and its coefficient times its values reaches 1000 (e.g.&nbsp;<code>y ~ year</code>). The score pass wrote coefficients as decimal literals, which DuckDB multiplies with integer columns in fixed-point arithmetic; they are now double literals. (<a href="https://github.com/grantmcdermott/dbreg/issues/94">#94</a>)</li>
 <li>Factor and <code>i()</code> levels are now ordered as by <code>factor()</code> in R, so the reference level matches <code>fixest</code> and <code>lm()</code>. They were ordered by the database, whose sort order can differ: DuckDB sorts byte-wise, so with levels <code>a</code> and <code>B</code>, <code>B</code> was taken as the reference, and the intercept and factor coefficients of the <code>"moments"</code>, <code>"demean"</code> and <code>"mundlak"</code> strategies differed from <code>fixest</code> (and from <code>"compress"</code>). Slopes were unaffected. (<a href="https://github.com/grantmcdermott/dbreg/issues/114">#114</a>)</li>
