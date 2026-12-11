@@ -370,17 +370,30 @@ dialect_count = function(backend, expr = "*", distinct = FALSE, alias = NULL) {
 
 #' Approximate count of distinct tuples
 #'
-#' DuckDB's `approx_count_distinct()` over a hash of the columns: HyperLogLog,
-#' within a few percent, in one scan and without the hash table of an exact
-#' count. `NULL` on backends without one (count exactly instead).
+#' HyperLogLog over the columns, in one scan and without the hash table (and,
+#' on distributed engines, the shuffle) of an exact count. A standard error of
+#' about 1%, set explicitly where the default is looser (Trino 2.3%, Spark
+#' 5%). `NULL` on backends without one (count exactly instead).
+#' - DuckDB: `approx_count_distinct()` over `hash()` of the columns.
+#' - Athena/Presto/Trino: `approx_distinct()` over a `ROW` of the columns,
+#'   which it hashes by type (a string key could merge distinct tuples).
+#' - Spark: `approx_count_distinct()` over `xxhash64()` of the columns.
 #' @param backend Backend name from [detect_backend()], or a connection.
 #' @param cols Column names.
 #' @return SQL expression, or `NULL`.
 #' @keywords internal
 dialect_approx_count_distinct = function(backend, cols) {
-  if (dialect_backend(backend) == "duckdb") {
-    sprintf("approx_count_distinct(hash(%s))", paste(cols, collapse = ", "))
-  }
+  key = paste(cols, collapse = ", ")
+  switch(dialect_backend(backend),
+    duckdb = sprintf("approx_count_distinct(hash(%s))", key),
+    athena = if (length(cols) == 1L) {
+      sprintf("approx_distinct(%s, 0.01)", key)
+    } else {
+      sprintf("approx_distinct(ROW(%s), 0.01)", key)
+    },
+    spark = sprintf("approx_count_distinct(xxhash64(%s), 0.01)", key),
+    NULL
+  )
 }
 
 #' Natural logarithm
@@ -487,9 +500,14 @@ dialect_limit = function(backend, query, n) {
 #'   INTO` on SQL Server, `CREATE TEMPORARY TABLE ... AS` elsewhere). On Spark
 #'   it is a session temporary table where there are some
 #'   ([dialect_spark_temp_tables()]) and a cached temporary view otherwise.
+#'   Athena/Presto/Trino have no temporary tables: it is a regular table in
+#'   the connection's database, which Athena writes as Parquet under
+#'   `getOption("dbreg.athena_tmp_location")` or else the connection's
+#'   `s3_staging_dir` (in a `dbreg_tmp/` prefix), and which
+#'   `dialect_drop_table()` removes with its S3 files.
 #' - `dialect_write_temp_table()`: creates one from an R data frame of
-#'   numbers: [DBI::dbWriteTable()], except on Spark, where the rows are
-#'   written as literals in the SQL. Through the Spark ODBC driver,
+#'   numbers: [DBI::dbWriteTable()], except on Spark and Athena, where the
+#'   rows are written as literals in the SQL. Through the Spark ODBC driver,
 #'   `dbWriteTable()` fails on open-source Spark (which rejects its `CREATE
 #'   TABLE` and its parameterised `INSERT`) and has stored other rows than the
 #'   ones sent, without an error, on Databricks.
@@ -544,6 +562,29 @@ dialect_create_temp_table = function(backend, conn, name, select_sql) {
     # (a view left uncached would be recomputed by every reader). Replace
     # rather than fail, as above.
     glue("CREATE OR REPLACE TEMP TABLE {name} AS {select_sql}")
+  } else if (backend == "athena") {
+    # Athena/Presto/Trino: no temporary tables, so a regular table, dropped
+    # by dialect_drop_table(). Athena writes it to S3 and needs a location
+    # (empty, hence the random suffix) unless the workgroup has one.
+    # A workgroup that overrides client-side settings places the table itself
+    # (and rejects external_location): then retry without one, unless the
+    # location was set explicitly (fail rather than write elsewhere).
+    plain = glue("CREATE TABLE {name} AS {select_sql}")
+    location = athena_tmp_location(conn, name)
+    if (is.null(location)) {
+      plain
+    } else {
+      athena_tables[[name]] = location
+      located = glue(
+        "CREATE TABLE {name} WITH (format = 'PARQUET', ",
+        "external_location = {dialect_string_literal(backend, location)}) AS {select_sql}"
+      )
+      return(tryCatch(dbExecute(conn, located), error = function(e) {
+        rm(list = name, envir = athena_tables)
+        if (!is.null(getOption("dbreg.athena_tmp_location"))) stop(e)
+        tryCatch(dbExecute(conn, plain), error = function(e2) stop(e))
+      }))
+    }
   } else {
     glue("CREATE TEMPORARY TABLE {name} AS {select_sql}")
   }
@@ -572,6 +613,9 @@ dialect_create_temp_union = function(backend, conn, name, selects, split = !dial
 #' @rdname dialect-temp-tables
 dialect_write_temp_table = function(backend, conn, name, data, max_bytes = 4 * 1024^2) {
   backend = dialect_backend(backend)
+  if (backend == "athena") {
+    return(invisible(athena_write_temp_table(conn, name, data, max_bytes = min(max_bytes, 2e5))))
+  }
   if (backend != "spark") {
     return(invisible(dbWriteTable(conn, name, data, temporary = TRUE)))
   }
@@ -604,9 +648,74 @@ dialect_write_temp_table = function(backend, conn, name, data, max_bytes = 4 * 1
   dialect_create_temp_union(backend, conn, name, vapply(parts, select, character(1)), split = TRUE)
 }
 
+# S3 locations of the Athena tables created here, by name (for the warning
+# when they can't be deleted)
+athena_tables = new.env()
+
+# S3 location for a table Athena creates: under
+# getOption("dbreg.athena_tmp_location"), else the connection's staging
+# directory (noctua/RAthena; NULL for other Presto/Trino drivers)
+athena_tmp_location = function(conn, name) {
+  root = getOption("dbreg.athena_tmp_location")
+  if (is.null(root) && isS4(conn)) {
+    root = tryCatch(conn@info[["s3_staging"]], error = function(e) NULL)
+  }
+  if (is.null(root) || !nzchar(root)) {
+    return(NULL)
+  }
+  suffix = paste(sample(c(letters, 0:9), 8, replace = TRUE), collapse = "")
+  paste0(sub("/*$", "/", root), "dbreg_tmp/", name, "_", suffix, "/")
+}
+
+# Athena: rows as VALUES literals in a CREATE TABLE AS (DBI's dbWriteTable()
+# makes no temporary tables there, and noctua's uploads a file per table).
+# Every literal is written in exponent form, so each column is DOUBLE
+# throughout (a bare 2.5 would be DECIMAL); integer columns are cast back.
+# Queries are capped at 256 KB, so rows are split over several statements.
+athena_write_temp_table = function(conn, name, data, max_bytes) {
+  if (!all(vapply(data, function(x) is.numeric(x) && all(is.finite(x)), logical(1)))) {
+    stop("Only finite numbers can be written as SQL literals.", call. = FALSE)
+  }
+  int = vapply(data, is.integer, logical(1))
+  cols = paste0("c", seq_along(data))
+  element = ifelse(int, dialect_cast_int("athena", cols), dialect_cast_double("athena", cols))
+  head = paste0("SELECT ", paste(element, "AS", names(data), collapse = ", "), " FROM (VALUES ")
+  tail = paste0(") AS t(", paste(cols, collapse = ", "), ")")
+  if (!nrow(data)) {
+    zero = paste0("(", paste(rep("0e0", length(data)), collapse = ", "), ")")
+    return(dialect_create_temp_table("athena", conn, name, paste0(head, zero, tail, " WHERE 1 = 0")))
+  }
+  rows = paste0("(", do.call(paste, c(lapply(data, function(x) sprintf("%.17e", as.double(x))), sep = ", ")), ")")
+  parts = unname(split(rows, cumsum(nchar(rows) + 2) %/% max_bytes))
+  selects = vapply(parts, function(r) paste0(head, paste(r, collapse = ", "), tail), character(1))
+  dialect_create_temp_union("athena", conn, name, selects, split = TRUE)
+}
+
 #' @rdname dialect-temp-tables
 dialect_drop_table = function(backend, conn, name) {
   backend = dialect_backend(backend)
+  if (backend == "athena" && inherits(conn, "AthenaConnection")) {
+    # DROP TABLE leaves an Athena table's files in S3: noctua/RAthena's
+    # dbRemoveTable() deletes them too (confirm = TRUE skips its prompt).
+    # Unlike temporary tables, what it misses stays: say so. Tables never
+    # created (e.g. on early exit) are skipped quietly.
+    location = athena_tables[[name]]
+    if (!is.null(location)) rm(list = name, envir = athena_tables)
+    if (!isTRUE(tryCatch(dbExistsTable(conn, name), error = function(e) TRUE))) {
+      return(invisible(NULL))
+    }
+    return(invisible(tryCatch(
+      suppressMessages(dbRemoveTable(conn, name, delete_data = TRUE, confirm = TRUE)),
+      error = function(e) {
+        # (noctua deletes the files first: drop the table from the catalog anyway)
+        tryCatch(dbExecute(conn, glue("DROP TABLE IF EXISTS {name}")), error = function(e2) NULL)
+        warning(sprintf(
+          "[dbreg] Could not delete the S3 files of the Athena table %s (%s). They remain at %s. Deleting them needs s3:ListBucket and s3:DeleteObject there (see ?`dbreg-options`).",
+          name, conditionMessage(e), if (is.null(location)) "the workgroup's output location" else location
+        ), call. = FALSE)
+      }
+    )))
+  }
   spark_view = backend == "spark" && !dialect_spark_temp_tables(conn)
   if (spark_view) {
     # (temp views, cached by dialect_create_temp_table())

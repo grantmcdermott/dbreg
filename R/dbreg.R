@@ -1118,17 +1118,31 @@ choose_strategy = function(inputs) {
       db_query(conn, sql)[["g"]]
     }
 
+    # Rows and distinct tuples (and, for the message, FE groups) in one scan,
+    # approximately where the backend can (within about 1%: enough for the
+    # thresholds). If that query fails (e.g. a type the backend can't hash),
+    # count exactly instead
+    cols_expr = paste(key_cols, collapse = ", ")
     approx_distinct = dialect_approx_count_distinct(conn, key_cols)
+    approx_fe = if (verbose && length(fe)) dialect_approx_count_distinct(conn, fe)
+    res = NULL
     if (!is.null(approx_distinct)) {
-      # Rows and distinct tuples in one scan, the latter approximate (within
-      # a few percent: enough for the thresholds)
-      cols_expr = paste(key_cols, collapse = ", ")
-      res = db_query(conn, glue(
-        "SELECT {dialect_count(conn, alias = 'n')}, {approx_distinct} AS g ",
-        "FROM (SELECT {cols_expr} {from_statement}) t"
-      ))
+      res = tryCatch(db_query(conn, glue(
+        "SELECT {dialect_count(conn, alias = 'n')}, {approx_distinct} AS g",
+        if (!is.null(approx_fe)) glue(", {approx_fe} AS g_fe") else "",
+        " FROM (SELECT {cols_expr} {from_statement}) t"
+      )), error = function(e) NULL)
+    }
+    # unique FE groups: only reported (approximate when counted with the rest)
+    n_groups_fe = NA_integer_
+    fe_approx = FALSE
+    if (!is.null(res)) {
       total_n = res[["n"]]
       n_groups_total = res[["g"]]
+      if (!is.null(approx_fe)) {
+        n_groups_fe = res[["g_fe"]]
+        fe_approx = TRUE
+      }
       # Counted exactly near either threshold. The estimate was within 6% in
       # tests, so one below half of compress_nmax (a limit on the rows
       # fetched) is safe, and one above twice the limit only rules out
@@ -1142,19 +1156,24 @@ choose_strategy = function(inputs) {
         n_groups_total = tryCatch(count_distinct_tuples(key_cols), error = function(e) NA_integer_)
       }
     } else {
-      total_n = db_query(conn, glue(
-        "SELECT {dialect_count(conn, alias = 'n')} FROM (SELECT * {from_statement}) t"
-      ))[["n"]]
-      # count unique keys over regressors + FEs (may be multi-column)
-      n_groups_total = tryCatch(
-        count_distinct_tuples(key_cols),
-        error = function(e) NA_integer_
-      )
+      # Exactly: rows and distinct tuples from one grouped scan
+      res = tryCatch(db_query(conn, glue(
+        "SELECT {dialect_count(conn, alias = 'g')}, SUM(cnt) AS n ",
+        "FROM (SELECT {dialect_count(conn, alias = 'cnt')} {from_statement} GROUP BY {cols_expr}) t"
+      )), error = function(e) NULL)
+      if (is.null(res)) {
+        total_n = db_query(conn, glue(
+          "SELECT {dialect_count(conn, alias = 'n')} FROM (SELECT * {from_statement}) t"
+        ))[["n"]]
+        n_groups_total = NA_integer_
+      } else {
+        # (SUM is DECIMAL on some backends, and NULL over no rows)
+        n_groups_total = as.numeric(res[["g"]])
+        total_n = as.numeric(res[["n"]])
+        if (is.na(total_n)) total_n = 0
+      }
     }
-
-    # unique FE groups: only reported
-    n_groups_fe = NA_integer_
-    if (verbose && length(fe)) {
+    if (verbose && length(fe) && !fe_approx) {
       n_groups_fe = tryCatch(count_distinct_tuples(fe), error = function(e) {
         NA_integer_
       })
@@ -1171,7 +1190,7 @@ choose_strategy = function(inputs) {
           data_msg,
           " with ",
           length(fe), " FE ",
-          "(", format(n_groups_fe, big.mark = ","), " unique groups)"
+          "(", if (fe_approx) "~", format(n_groups_fe, big.mark = ","), " unique groups)"
         )
       } else if (length(fe) == 0) {
         data_msg = paste0(data_msg, " with 0 FE")
@@ -1241,16 +1260,19 @@ choose_strategy = function(inputs) {
       if (fail_compress_ratio || fail_compress_nmax) {
         chosen_strategy = "demean"
         if (length(fe) == 2) {
-          is_balanced = dbreg_is_balanced_panel(inputs)
+          # (weighted panels are never demeaned analytically: no need to check)
+          is_balanced = if (is.null(weights)) dbreg_is_balanced_panel(inputs) else NA
           if (verbose) {
-            if (isTRUE(is_balanced)) {
+            if (!is.null(weights)) {
+              message("        - weighted panel (direct FE solver, else alternating projections)")
+            } else if (isTRUE(is_balanced)) {
               message("        - panel is balanced")
             } else {
-              message("        - panel is unbalanced (direct FE solver on DuckDB, else alternating projections)")
+              message("        - panel is unbalanced (direct FE solver, else alternating projections)")
             }
           }
         } else if (length(fe) > 2 && verbose) {
-          message("        - more than 2 FEs (direct FE solver on DuckDB, else alternating projections)")
+          message("        - more than 2 FEs (direct FE solver, else alternating projections)")
         }
       } else {
         chosen_strategy = "compress"

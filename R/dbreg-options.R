@@ -113,6 +113,25 @@
 #' - `dbreg.glm_max_iter`: Maximum number of iterations, and of step halvings
 #'   within one. Default `25`.
 #'
+#' @section Athena:
+#' Athena has no temporary tables, so the intermediate tables of the direct
+#' FE solver, alternating projections, GLMs and [dbbinsreg()] are regular
+#' tables in the connection's database (its `schema_name`), written as
+#' Parquet to S3 and deleted, with their files, when done. This needs
+#' permission to create and delete tables in that database (AWS Glue
+#' `CreateTable`, `GetTable`, `DeleteTable`) and to write, list and delete
+#' objects under the S3 location (`s3:PutObject`, `s3:ListBucket`,
+#' `s3:DeleteObject`). Without the last, the tables are dropped from the
+#' catalog but their files stay, with a warning naming the location. Tables
+#' (named `dbreg_*`) and files (under `dbreg_tmp/`) also stay if R exits
+#' before **dbreg** can clean up.
+#'
+#' - `dbreg.athena_tmp_location`: S3 prefix (e.g. `"s3://bucket/tmp/"`)
+#'   under which these tables are written, in a `dbreg_tmp/` folder. Default
+#'   `NULL`: the connection's `s3_staging_dir`. Where the workgroup
+#'   overrides client-side settings, tables go to its own output location
+#'   instead; that fallback is not used when this option is set.
+#'
 #' @examples
 #' # Set an option for a block of code, then restore the previous value
 #' op = options(dbreg.ap_tol = 1e-8)
