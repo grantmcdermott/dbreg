@@ -1,0 +1,136 @@
+---
+title: "Regression tables and plots"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Regression tables and plots}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+<!-- tables.qmd is generated from tables.qmd.orig by `make vignettes`: edit the .orig file -->
+
+```{r}
+#| label: precompute
+#| include: false
+# This vignette is precomputed, so CRAN runs none of its code: edit
+# tables.qmd.orig and rebuild tables.qmd with `make vignettes VIGNETTE=tables`.
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", error = FALSE, fig.path = "figures/tables-",
+                      fig.width = 7, fig.height = 4.5, dpi = 144)
+knitr::opts_knit$set(base.dir = normalizePath(".")) # (figures next to this file)
+options(duckdb.home = tempdir())
+```
+
+**dbreg** models support the standard **broom**-style `tidy()` and `glance()`
+methods. So they work out of the box with packages built on them, like
+[**modelsummary**](https://modelsummary.com/) for regression tables and
+coefficient plots. This vignette shows a few examples.
+
+```{r}
+#| label: setup
+library(dbreg)
+library(DBI)
+library(fixest) # for the trade data
+
+con = dbConnect(duckdb::duckdb(), dbdir = tempfile(fileext = ".duckdb"))
+data("trade", package = "fixest")
+dbWriteTable(con, "trade_raw", trade)
+dbExecute(con, "CREATE VIEW trade AS SELECT *, LN(dist_km) AS log_dist FROM trade_raw")
+```
+
+We'll compare a few versions of a gravity model of trade flows on (log)
+distance: OLS with different standard errors, and a Poisson (PPML) model. The
+log-distance column comes from a database view, since `dbreg()` formulas don't
+evaluate transformations like `log(x)`.
+
+```{r}
+#| label: models
+fml = Euros ~ log_dist | Origin + Destination
+
+models = list(
+  "OLS"         = dbreg(fml, conn = con, table = "trade"),
+  "OLS (HC1)"   = dbreg(fml, conn = con, table = "trade", vcov = "hc1"),
+  "OLS (CL)"    = dbreg(fml, conn = con, table = "trade", vcov = ~Origin),
+  "PPML (CL)"   = dbreg(fml, conn = con, table = "trade", vcov = ~Origin, family = poisson)
+)
+```
+
+## Tidy summaries
+
+`tidy()` returns the coefficient table as a data frame, and `glance()` the
+model-level statistics:
+
+```{r}
+#| label: tidy
+tidy(models[["OLS (CL)"]], conf.int = TRUE)
+glance(models[["OLS (CL)"]])
+```
+
+## Regression tables
+
+Pass a (named) list of models to `modelsummary()`:
+
+```{r}
+#| label: table
+library(modelsummary)
+
+modelsummary(models, output = "markdown")
+```
+
+The usual **modelsummary** options work too. Here we rename the coefficient,
+add significance stars, keep a subset of the goodness-of-fit statistics, and
+add rows recording the fixed effects:
+
+```{r}
+#| label: table-custom
+fe_rows = data.frame(
+  term = c("Origin FE", "Destination FE"),
+  matrix("Yes", nrow = 2, ncol = length(models), dimnames = list(NULL, names(models)))
+)
+
+modelsummary(
+  models,
+  coef_rename = c(log_dist = "log(Distance)"),
+  stars = TRUE,
+  gof_map = c("nobs", "r.squared"),
+  add_rows = fe_rows,
+  output = "markdown"
+)
+```
+
+We use `output = "markdown"` here, but **modelsummary** can also write HTML,
+LaTeX, Word and other formats; see its
+[documentation](https://modelsummary.com/vignettes/modelsummary.html).
+
+## Coefficient plots
+
+`modelplot()` draws the estimates and confidence intervals. Here we compare the
+three OLS standard errors (the Poisson coefficient is on a different scale):
+
+```{r}
+#| label: modelplot
+modelplot(models[1:3])
+```
+
+Since `tidy()` returns a plain data frame, any plotting package works too. For
+example, with [**tinyplot**](https://grantmcdermott.com/tinyplot/):
+
+```{r}
+#| label: tinyplot
+library(tinyplot)
+
+coefs = do.call(rbind, lapply(names(models)[1:3], function(m) {
+  cbind(model = m, tidy(models[[m]], conf.int = TRUE))
+}))
+coefs$model = factor(coefs$model, levels = names(models)[1:3])
+
+tinyplot(
+  estimate ~ model, ymin = conf.low, ymax = conf.high, data = coefs,
+  type = "pointrange", theme = "clean",
+  xlab = NULL, ylab = "Coefficient on log(Distance), with 95% CI"
+)
+```
+
+```{r}
+#| label: cleanup
+dbDisconnect(con)
+```

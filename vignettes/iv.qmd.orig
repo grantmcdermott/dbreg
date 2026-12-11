@@ -1,0 +1,128 @@
+---
+title: "Instrumental variables"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Instrumental variables}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+<!-- iv.qmd is generated from iv.qmd.orig by `make vignettes`: edit the .orig file -->
+
+```{r}
+#| label: precompute
+#| include: false
+# This vignette is precomputed, so CRAN runs none of its code: edit
+# iv.qmd.orig and rebuild iv.qmd with `make vignettes VIGNETTE=iv`.
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", error = FALSE, fig.path = "figures/iv-",
+                      fig.width = 7, fig.height = 4.5, dpi = 144)
+knitr::opts_knit$set(base.dir = normalizePath(".")) # (figures next to this file)
+options(duckdb.home = tempdir())
+```
+
+```{r}
+#| label: setup
+library(dbreg)
+library(DBI)
+con = dbConnect(duckdb::duckdb(), dbdir = tempfile(fileext = ".duckdb"))
+library(fixest)
+```
+
+`dbivreg()` estimates linear instrumental-variables (IV) models by two-stage
+least squares (2SLS). Like OLS, 2SLS only depends on the data through
+cross-products, this time of the regressors, the instruments and the outcome.
+So the same shortcuts apply: `dbivreg()` computes those cross-products in SQL,
+by direct moments, compression or demeaning, and solves the two stages in R.
+
+## Simulated data
+
+We simulate a regressor `d` that is correlated with the error term `u`, so OLS
+is biased. Two instruments, `z1` and `z2`, shift `d` but are unrelated to `u`.
+The true effect of `d` is 1.5. We write the data to a
+[DuckDB](https://duckdb.org/) database file and run the **dbreg** models against
+that table, as you would on real data with any [DBI](https://dbi.r-dbi.org/)
+backend.
+
+```{r}
+#| label: data
+set.seed(7)
+n = 5000
+dat = data.frame(
+  x  = rnorm(n),
+  z1 = rnorm(n),
+  z2 = rnorm(n),
+  g  = sample(20, n, replace = TRUE),
+  u  = rnorm(n)
+)
+dat$d = 0.6 * dat$z1 + 0.4 * dat$z2 + 0.5 * dat$u + rnorm(n)
+dat$y = 1 + 0.5 * dat$x + 1.5 * dat$d + dat$g / 10 + dat$u
+dbWriteTable(con, "dat", dat)
+
+# OLS overstates the effect of d
+coef(dbreg(y ~ x + d, conn = con, table = "dat"))[["d"]]
+```
+
+## Two-stage least squares
+
+`dbivreg()` uses the **fixest** IV formula syntax: exogenous regressors first,
+then the endogenous regressors and their instruments in a final block,
+`y ~ x | d ~ z1 + z2`.
+
+```{r}
+#| label: iv
+iv = dbivreg(y ~ x | d ~ z1 + z2, conn = con, table = "dat", vcov = "hc1")
+iv
+```
+
+The 2SLS estimate is close to the true value of 1.5. The printout also reports
+first-stage diagnostics:
+
+- **First-stage F and Wald statistics** for each endogenous regressor, testing
+  the joint significance of the excluded instruments. Small values signal weak
+  instruments.
+- **Hansen's J** test of overidentifying restrictions, when there are more
+  instruments than endogenous regressors. A small p-value is evidence that at
+  least one instrument is invalid.
+
+Compare with **fixest** (which labels the instrumented regressor `fit_d`):
+
+```{r}
+#| label: iv-feols
+ref = feols(y ~ x | d ~ z1 + z2, data = dat, vcov = "hc1")
+all.equal(unname(coef(iv)[c("(Intercept)", "x", "d")]),
+          unname(coef(ref)[c("(Intercept)", "x", "fit_d")]))
+```
+
+## Fixed effects
+
+Absorbed fixed effects go in a middle block, `y ~ x | fe | d ~ z`, as in
+**fixest**. Here we absorb `g` and cluster by it:
+
+```{r}
+#| label: iv-fe
+iv_fe = dbivreg(y ~ x | g | d ~ z1 + z2, conn = con, table = "dat", vcov = ~g)
+iv_fe
+```
+
+```{r}
+#| label: iv-fe-feols
+ref_fe = feols(y ~ x | g | d ~ z1 + z2, data = dat, vcov = ~g)
+all.equal(unname(coef(iv_fe)[c("x", "d")]), unname(coef(ref_fe)[c("x", "fit_d")]))
+```
+
+## Strategies
+
+`dbivreg()` supports the `"moments"` (no fixed effects), `"compress"` (no fixed
+effects, discrete design) and `"demean"` (one or more fixed effects)
+strategies. As in `dbreg()`, the default `strategy = "auto"` picks one from the
+data. The Mundlak strategy is not yet available for IV.
+
+Regressors and instruments can include factors, interactions and `i()` terms,
+and `vcov` accepts `"iid"`, `"hc1"` or a cluster formula, with the same `ssc`
+options as `dbreg()`. For quick experiments, `data = df` runs on an in-memory
+data frame instead of `conn` and `table`, exactly as for `dbreg()`.
+
+```{r}
+#| label: cleanup
+dbDisconnect(con)
+```

@@ -1,4 +1,4 @@
-.PHONY: test test-backends backends-up backends-down require-runtime check document install website help
+.PHONY: test test-backends backends-up backends-down require-runtime check document install website vignettes help
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-15s\033[0m %s\n", $$1, $$2}'
@@ -56,6 +56,14 @@ document: ## Regenerate man pages
 
 install: ## Install package locally
 	R CMD INSTALL .
+
+# Precompute only some vignettes with e.g. `make vignettes VIGNETTE=intro` (or
+# VIGNETTE="intro benchmarks"); the default knits all of them
+VIGNETTE ?= *
+vignettes: ## Precompute vignettes/*.qmd.orig into static .qmd (intro, benchmarks and binscatter need nyc-taxi/; VIGNETTE=intro for one)
+	@case " $(VIGNETTE) " in *" intro "*|*" benchmarks "*|*" binscatter "*|*" * "*) \
+	  test -d nyc-taxi || { echo "error: nyc-taxi/ not found (needed by intro, benchmarks and binscatter; see CLAUDE.md)" >&2; exit 1; } ;; esac
+	Rscript -e "pkgload::load_all('.', quiet = TRUE); for (f in Sys.glob(sprintf('vignettes/%s.qmd.orig', strsplit('$(VIGNETTE)', ' ')[[1]]))) knitr::knit(f, sub('[.]orig$$', '', f))"
 
 website: ## Build docs website (altdoc)
 	Rscript -e "altdoc::render_docs(freeze = TRUE)"

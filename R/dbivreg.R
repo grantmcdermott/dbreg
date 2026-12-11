@@ -54,6 +54,24 @@
 #' @param ... Additional unused arguments.
 #'
 #' @return A list of class `"dbivreg"` and `"dbreg"`.
+#' @seealso [dbreg()] for OLS and GLMs, and the "Instrumental variables"
+#'   vignette (`vignette("iv", package = "dbreg")`).
+#' @examples
+#' # Simulated data: d is endogenous (correlated with u), z1 and z2 are
+#' # valid instruments
+#' set.seed(7)
+#' n = 2000
+#' dat = data.frame(x = rnorm(n), z1 = rnorm(n), z2 = rnorm(n),
+#'                  g = sample(10, n, replace = TRUE), u = rnorm(n))
+#' dat$d = 0.6 * dat$z1 + 0.4 * dat$z2 + 0.5 * dat$u + rnorm(n)
+#' dat$y = 1 + 0.5 * dat$x + 1.5 * dat$d + dat$g / 10 + dat$u
+#'
+#' # 2SLS, with first-stage and overidentification diagnostics
+#' dbivreg(y ~ x | d ~ z1 + z2, data = dat, vcov = "hc1")
+#'
+#' # With absorbed fixed effects and clustered standard errors
+#' dbivreg(y ~ x | g | d ~ z1 + z2, data = dat, vcov = ~g)
+#'
 #' @export
 dbivreg = function(
   fml,

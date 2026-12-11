@@ -9,7 +9,9 @@ SCRATCH/
 ^docs$
 ^altdoc$
 ^_quarto$
-vignettes/
+^vignettes/.*\.orig$
+^vignettes/benchmarks\.qmd$
+^vignettes/figures/benchmarks-
 ^.here
 ^.agents/
 README.qmd

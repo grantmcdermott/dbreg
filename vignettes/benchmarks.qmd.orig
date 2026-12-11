@@ -1,0 +1,210 @@
+---
+title: "Benchmarks"
+format: html
+---
+
+<!-- benchmarks.qmd is generated from benchmarks.qmd.orig by `make vignettes`: edit the .orig file -->
+
+```{r}
+#| label: precompute
+#| include: false
+# This vignette is precomputed (it takes several minutes and needs the NYC taxi
+# data in nyc-taxi/): edit benchmarks.qmd.orig and rebuild benchmarks.qmd with
+# `make vignettes`.
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", error = FALSE, fig.path = "figures/benchmarks-",
+                      fig.width = 8, fig.height = 5, dpi = 144)
+knitr::opts_knit$set(root.dir = normalizePath(".."), base.dir = normalizePath("."))
+options(duckdb.home = tempdir())
+```
+
+::: {.callout-note}
+These benchmarks were run ahead of time, on an Apple M4 Pro laptop (14 cores,
+48 GB RAM). Timings will differ on your machine, but the relative comparisons
+should hold.
+:::
+
+How fast is **dbreg**, and which acceleration strategy wins when? This vignette
+times the strategies against each other, and against
+[**fixest**](https://lrberge.github.io/fixest/) for data that fit in memory.
+
+```{r}
+#| label: setup
+library(dbreg)
+library(fixest)
+library(DBI)
+library(tinyplot)
+tinytheme("clean")
+
+sessioninfo = c(
+  R = R.version$version.string,
+  dbreg = as.character(packageVersion("dbreg")),
+  duckdb = as.character(packageVersion("duckdb")),
+  fixest = as.character(packageVersion("fixest"))
+)
+sessioninfo
+```
+
+## Simulated panels
+
+We simulate a two-way panel, $y_{it} = \alpha_i + \gamma_t + 0.5\, x_{1,it} -
+0.3\, x_{2,it} + \varepsilon_{it}$, with five periods and a growing number of
+units. The two regressors are discrete (four values each) and correlated with
+the unit and time effects. We look at two versions of the data:
+
+- **Non-compressible:** every unit is distinct, so grouping by (regressors,
+  unit, period) barely reduces the data. This is the typical "big panel" case.
+- **Compressible:** the same panel structure, but with 100 copies of each unit
+  (plus a little noise in $y$), so there are 100 times fewer unique cells than
+  rows. Think of many observations sharing a few discrete characteristics.
+
+```{r}
+#| label: gen
+gen_dat = function(n_units, n_periods = 5L, reps = 1L) {
+  unit_fe = rnorm(n_units)
+  time_fe = rnorm(n_periods, sd = 0.5)
+  dat = expand.grid(unit = seq_len(n_units), time = seq_len(n_periods))
+  discretize = function(v) findInterval(v, quantile(v, c(0.25, 0.5, 0.75)))
+  dat$x1 = discretize(0.6 * unit_fe[dat$unit] + 0.3 * time_fe[dat$time] + rnorm(nrow(dat), sd = 0.7))
+  dat$x2 = discretize(-0.4 * unit_fe[dat$unit] + 0.5 * time_fe[dat$time] + rnorm(nrow(dat), sd = 0.7))
+  dat$y = unit_fe[dat$unit] + time_fe[dat$time] + 0.5 * dat$x1 - 0.3 * dat$x2 + rnorm(nrow(dat), sd = 0.8)
+  if (reps > 1L) {
+    dat = dat[rep(seq_len(nrow(dat)), times = reps), ]
+    dat$y = dat$y + rnorm(nrow(dat), sd = 1e-4)
+  }
+  dat
+}
+```
+
+Each dataset is written to a DuckDB database file, and **dbreg** runs against
+that table (`conn` + `table`), as it would on real data. **fixest** runs on
+the same data in memory. We record the median of three runs.
+
+```{r}
+#| label: bench-sim
+fml = y ~ x1 + x2 | unit + time
+strategies = c("compress", "demean", "mundlak")
+
+time_med = function(f, times = 3L) {
+  median(replicate(times, system.time(f())[["elapsed"]]))
+}
+
+con = dbConnect(duckdb::duckdb(), dbdir = tempfile(fileext = ".duckdb"))
+
+res = list()
+for (n in 10^(4:7)) {
+  for (comp in c(FALSE, TRUE)) {
+    set.seed(123)
+    reps = if (comp) 100L else 1L
+    dat = gen_dat(n_units = n / 5L / reps, reps = reps)
+    dbWriteTable(con, "panel", dat, overwrite = TRUE)
+
+    ref = feols(fml, data = dat, vcov = "iid", lean = TRUE)
+    t_ref = time_med(function() feols(fml, data = dat, vcov = "iid", lean = TRUE))
+    res[[length(res) + 1]] = data.frame(
+      n = n, data = comp, strategy = "fixest", time = t_ref, diff = 0
+    )
+
+    for (s in strategies) {
+      # compress builds the FE dummies in R, which gets expensive with many
+      # FE levels: skip it where it can't pay off (as in _benchmarks/)
+      if (s == "compress" && n >= (if (comp) 5e5 else 1e4)) next
+      fit = dbreg(fml, conn = con, table = "panel", strategy = s)
+      t_s = time_med(function() dbreg(fml, conn = con, table = "panel", strategy = s))
+      res[[length(res) + 1]] = data.frame(
+        n = n, data = comp, strategy = s, time = t_s,
+        diff = max(abs(coef(fit) - coef(ref)))
+      )
+    }
+  }
+}
+dbDisconnect(con)
+
+res = do.call(rbind, res)
+res$data = ifelse(res$data, "Compressible", "Non-compressible")
+res$strategy = factor(res$strategy, levels = c("fixest", strategies))
+res$rows = factor(res$n, labels = format(sort(unique(res$n)), big.mark = ",", scientific = FALSE))
+```
+
+```{r}
+#| label: plot-sim
+plt(
+  time ~ rows | strategy,
+  facet = ~data,
+  facet.args = list(ncol = 1),
+  data = res,
+  type = "bar",
+  beside = TRUE,
+  fill = 0.8,
+  main = "Two-way fixed effects: y ~ x1 + x2 | unit + time",
+  xlab = "Number of rows",
+  ylab = "Median time (seconds)"
+)
+```
+
+```{r}
+#| label: table-sim
+reshape(
+  res[, c("n", "data", "strategy", "time")],
+  idvar = c("data", "n"), timevar = "strategy", direction = "wide"
+)
+```
+
+A few patterns stand out:
+
+- `"compress"` only helps when the compressed data are small *including the
+  fixed effects*: it groups by the regressors and every fixed effect, then
+  estimates the fixed effects as dummies on the compressed cells. With many
+  unit levels that gets expensive, so we skip it from 10k rows on the
+  non-compressible panels and from 500k rows on the compressible ones (where
+  there are 1,000+ units).
+- `"demean"` (here, analytic two-way demeaning of a balanced panel) and
+  `"mundlak"` handle the high-dimensional unit effects in a single pass on the
+  database, and scale to the largest panels.
+- **fixest** wins on small data: below about 100k rows, each **dbreg** query
+  pays a fixed overhead of around 10 milliseconds. From a million rows on, the
+  single-pass database strategies overtake it, and at 10 million rows they
+  are 3 to 8 times faster. (These timings exclude the time to get the data into
+  memory, for **fixest**, or into the database, for **dbreg**.)
+
+All strategies estimate the same model here (the panel is balanced, so Mundlak
+coincides with two-way fixed effects). The largest absolute difference from the
+**fixest** coefficients, across all runs:
+
+```{r}
+#| label: diff
+max(res$diff)
+```
+
+## 180 million taxi trips
+
+Finally, the NYC taxi regression from [Get started](intro.html), reading 8.5 GB
+of Parquet files directly from disk, with each strategy forced in turn. (One
+run each.) The fixed effects here are low-dimensional (12 months, 2 vendors)
+and the regressors are discrete, so the data compress from about 180 million
+rows to 70 thousand.
+
+```{r}
+#| label: bench-nyc
+nyc = "read_parquet('nyc-taxi/**/*.parquet')"
+nyc_fml = tip_amount ~ fare_amount + passenger_count | month + vendor_name
+
+nyc_res = do.call(rbind, lapply(c("auto", strategies), function(s) {
+  t_s = system.time(
+    fit <- dbreg(nyc_fml, path = nyc, strategy = s, vcov = "hc1")
+  )[["elapsed"]]
+  data.frame(
+    strategy = s, time = t_s,
+    fare_amount = coef(fit)[["fare_amount"]],
+    passenger_count = coef(fit)[["passenger_count"]]
+  )
+}))
+nyc_res
+```
+
+`"auto"` picks `"compress"` here, and pays a small premium for estimating the
+compression ratio first; set the strategy explicitly to skip that. `"demean"` and `"mundlak"` also work through all 180 million rows on the
+database, without loading them into R, but are slower than compressing data
+that compress this well. Mundlak's `passenger_count` estimate differs slightly
+because the panel is unbalanced (vendors have different numbers of trips each
+month), and with two fixed effects the Mundlak estimator only coincides with
+two-way fixed effects in balanced panels.

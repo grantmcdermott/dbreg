@@ -15,6 +15,31 @@ website:
     left:
       - text: Get started
         file: vignettes/intro.qmd
+      - text: Tutorials
+        menu:
+        - text: "Estimation"
+        - text: Panel models
+          file: vignettes/panel.qmd
+        - text: GLMs
+          file: vignettes/glm.qmd
+        - text: IV/2SLS
+          file: vignettes/iv.qmd
+        - text: Binscatter
+          file: vignettes/binscatter.qmd
+        - text: "---"
+        - text: "Presentation"
+        - text: Regression tables and plots
+          file: vignettes/tables.qmd
+        - text: "---"
+        - text: "Data"
+        - text: Databases & backends
+          file: vignettes/backends.qmd
+        - text: "---"
+        - text: "Performance"
+        - text: Benchmarks
+          file: vignettes/benchmarks.qmd
+      - text: Reference
+        file: man/dbreg.qmd
       - text: About
         menu:
         - text: News
@@ -23,8 +48,6 @@ website:
           file: $ALTDOC_CITATION
         - text: License
           file: $ALTDOC_LICENSE
-      - text: Reference
-        file: man/dbreg.qmd
     right:
       - icon: github
         href: https://github.com/grantmcdermott/dbreg

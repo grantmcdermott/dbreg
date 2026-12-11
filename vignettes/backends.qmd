@@ -1,0 +1,247 @@
+---
+title: "Databases & backends"
+format: html
+vignette: >
+  %\VignetteIndexEntry{Databases & backends}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+**dbreg** works with any [DBI](https://dbi.r-dbi.org/)-compliant database
+connection. The other vignettes use DuckDB, but nothing about them is specific
+to it. Swap the connection, and the same `dbreg()`, `dbivreg()` and
+`dbbinsreg()` calls run on a database server, a data warehouse or a Spark
+cluster. **dbreg** generates the SQL for each backend's dialect, runs the heavy
+aggregation where the data live, and only brings the small, summarized results
+back into R.
+
+The code on this page is not run when the vignette is built, since it needs
+access to the remote systems. Replace the placeholder names (`my-project`,
+`catalog.schema.trips`, ...) with your own.
+
+## The pattern
+
+Every backend follows the same two steps: open a DBI connection with the
+backend's driver package, then pass it as `conn`, along with a `table` name.
+
+```r
+library(DBI)
+library(dbreg)
+
+con = dbConnect(<driver>, ...) # see below
+
+dbreg(
+  tip_amount ~ fare_amount + passenger_count | month + vendor_name,
+  conn = con,
+  table = "trips",
+  vcov = ~month
+)
+
+dbDisconnect(con)
+```
+
+`table` can name a table or a view, and can be schema-qualified (e.g.
+`"analytics.trips"` or `"catalog.schema.trips"`). Since `dbreg()` formulas
+don't evaluate transformations like `log(x)`, create those columns, and any
+sample restrictions, in a view first:
+
+```r
+dbExecute(con, "
+  CREATE VIEW trips_2012q1 AS
+  SELECT *, LN(fare_amount) AS log_fare
+  FROM trips
+  WHERE year = 2012 AND month <= 3 AND fare_amount > 0
+")
+
+dbreg(tip_amount ~ log_fare | month, conn = con, table = "trips_2012q1")
+```
+
+Keep credentials out of your code: driver packages read them from environment
+variables, config files or credential profiles, as in the examples below.
+
+## Local databases
+
+[DuckDB](https://duckdb.org/) is the default backend. It's what `data = ` and
+`path = ` use under the hood, and it also works as a persistent, file-based
+database:
+
+```r
+con = dbConnect(duckdb::duckdb(), dbdir = "nyc.duckdb", read_only = TRUE)
+```
+
+SQLite works the same way, via **RSQLite**:
+
+```r
+con = dbConnect(RSQLite::SQLite(), "mydata.sqlite")
+```
+
+## Database servers
+
+PostgreSQL (via **RPostgres**, which also covers Redshift), MySQL and MariaDB
+(via **RMariaDB**), and SQL Server (via **odbc**):
+
+```r
+con = dbConnect(
+  RPostgres::Postgres(),
+  host = "db.example.com", dbname = "analytics",
+  user = Sys.getenv("PGUSER"), password = Sys.getenv("PGPASSWORD")
+)
+
+con = dbConnect(
+  RMariaDB::MariaDB(),
+  host = "db.example.com", dbname = "analytics",
+  user = Sys.getenv("MYSQL_USER"), password = Sys.getenv("MYSQL_PASSWORD")
+)
+
+con = dbConnect(
+  odbc::odbc(),
+  driver = "ODBC Driver 18 for SQL Server",
+  server = "db.example.com", database = "analytics",
+  uid = Sys.getenv("MSSQL_USER"), pwd = Sys.getenv("MSSQL_PASSWORD")
+)
+```
+
+## Spark and Databricks
+
+[**sparklyr**](https://spark.posit.co/) connections are DBI connections, so
+they work with **dbreg** directly. For Databricks, the
+[**pysparklyr**](https://github.com/mlverse/pysparklyr) extension connects via
+Databricks Connect, reading the workspace URL and token from the
+`DATABRICKS_HOST` and `DATABRICKS_TOKEN` environment variables:
+
+```r
+library(sparklyr)
+
+sc = spark_connect(
+  cluster_id = Sys.getenv("DATABRICKS_CLUSTER_ID"),
+  method = "databricks_connect" # requires the pysparklyr package
+)
+
+dbreg(
+  tip_amount ~ fare_amount + passenger_count | month + vendor_name,
+  conn = sc,
+  table = "catalog.schema.trips"
+)
+
+spark_disconnect(sc)
+```
+
+A local or self-hosted Spark cluster works the same way, e.g.
+`spark_connect(master = "local")`.
+
+Alternatively, connect to a Databricks SQL warehouse via **odbc**, which needs
+the Databricks (Simba Spark) ODBC driver:
+
+```r
+con = dbConnect(
+  odbc::databricks(),
+  httpPath = Sys.getenv("DATABRICKS_HTTP_PATH")
+)
+```
+
+## AWS Athena
+
+[**noctua**](https://dyfanjones.github.io/noctua/) connects to Athena with
+your AWS credentials (from the default credential chain, or a named profile).
+Athena writes query results to S3, so it needs a staging location:
+
+```r
+con = dbConnect(
+  noctua::athena(),
+  profile_name = "my-profile",
+  region_name = "us-east-1",
+  s3_staging_dir = "s3://my-bucket/athena-results/",
+  schema_name = "analytics"
+)
+
+dbreg(
+  tip_amount ~ fare_amount + passenger_count | month + vendor_name,
+  conn = con,
+  table = "trips"
+)
+```
+
+Presto and Trino (via **RPresto**) use the same SQL dialect.
+
+## Google BigQuery
+
+[**bigrquery**](https://bigrquery.r-dbi.org/) authenticates with your Google
+account (interactively, or via a service-account key) and bills queries to a
+project:
+
+```r
+con = dbConnect(
+  bigrquery::bigquery(),
+  project = "my-project",
+  dataset = "analytics",
+  billing = "my-billing-project"
+)
+
+dbreg(
+  tip_amount ~ fare_amount + passenger_count | month + vendor_name,
+  conn = con,
+  table = "trips"
+)
+```
+
+## dplyr and dbplyr
+
+If you prefer **dplyr** verbs to SQL, pass a [**dbplyr**](https://dbplyr.tidyverse.org/)
+lazy table as `table` instead of a name. **dbreg** takes the connection from
+the lazy table, renders its query to SQL and runs the regression on the
+database, so nothing is collected into R. This works on any backend that
+**dbplyr** supports:
+
+```r
+library(dplyr)
+
+trips = tbl(con, "trips") |>
+  filter(passenger_count > 0, fare_amount > 0) |>
+  mutate(log_fare = log(fare_amount))
+
+dbreg(tip_amount ~ log_fare + passenger_count | month, table = trips)
+```
+
+See [Get started](intro.html) for this pattern on the 180-million-row NYC taxi
+data, with output.
+
+## Permissions and capabilities
+
+Most **dbreg** models run as plain `SELECT` queries, so read-only access is
+enough. This covers the `"compress"`, `"moments"` and `"mundlak"` strategies,
+and `"demean"` with one fixed effect or a balanced two-way panel. A few cases
+iterate, and store intermediate results in temporary tables. These need
+permission to create temporary tables, and engines without session temporary
+tables (such as Athena and BigQuery) don't support them yet:
+
+- `"demean"` with two or more unbalanced fixed effects (the direct fixed
+  effects solver, and alternating projections);
+- GLMs (`family = `) with fixed effects;
+- some `dbbinsreg()` options.
+
+Where temporary tables aren't available, use one of the single-query
+strategies, e.g. `strategy = "mundlak"` for multi-way fixed effects.
+
+To see the SQL that **dbreg** would send, without running it (for example, to
+check it with your database administrator), set `sql_only = TRUE`.
+
+## Tested backends
+
+**dbreg** writes portable SQL and keeps the differences between dialects in
+one place. How well each backend is tested:
+
+| Backend | Driver package | Status |
+|---|---|---|
+| DuckDB | **duckdb** | Default; full test suite |
+| SQLite | **RSQLite** | Cross-backend tests |
+| PostgreSQL | **RPostgres** | Cross-backend tests |
+| MySQL, MariaDB | **RMariaDB** | Cross-backend tests |
+| SQL Server | **odbc** | Cross-backend tests |
+| Spark, Databricks | **odbc**, **sparklyr** | Cross-backend tests via **odbc** (open-source Spark, Databricks SQL); **sparklyr** connections are recognized but not yet tested |
+| Redshift | **RPostgres** | Postgres dialect, not yet tested |
+| Athena, Presto, Trino | **noctua**, **RPresto** | Supported dialect, not yet tested |
+| BigQuery | **bigrquery** | Supported dialect, not yet tested |
+
+The cross-backend tests fit the same models on each database and compare the
+estimates against **fixest**. If you run into problems on any backend, please
+[open an issue](https://github.com/grantmcdermott/dbreg/issues).
