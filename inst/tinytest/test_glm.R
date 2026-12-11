@@ -32,7 +32,7 @@ dat$x1b = 2 * dat$x1 # collinear with x1
 check = function(fml, family, info, dbreg_args = list(), feglm_args = list(), data = dat, tolerance = tol) {
   fit = do.call(dbreg, c(list(fml, data = data, family = family), dbreg_args))
   if (is.null(feglm_args[["ssc"]])) feglm_args[["ssc"]] = ssc_full
-  ref = suppressMessages(do.call(feglm, c(list(fml, data, family = family), tight, feglm_args)))
+  ref = suppressMessages(do.call(feglm, c(list(fml, data, family = family), modifyList(tight, feglm_args))))
   expect_equal(sort(names(coef(fit))), sort(names(coef(ref))), info = paste(info, "(names)"))
   b = coef(ref)[names(coef(fit))]
   expect_equal(coef(fit), b, tolerance = tolerance, info = paste(info, "(coef)"))
@@ -160,8 +160,10 @@ for (t in seq_len(yrs)) {
 pan = data.frame(worker, firm, year, x1 = rnorm(nw * yrs))
 pan$cnt = rpois(nrow(pan), exp(0.3 * pan$x1 + rnorm(nw, sd = 0.5)[worker] + rnorm(60, sd = 0.5)[firm]))
 pan = pan[sample(nrow(pan), 0.9 * nrow(pan)), ]
-check(cnt ~ x1 | worker + firm, poisson(), "low mobility, cluster", list(vcov = ~firm), list(vcov = ~firm), data = pan)
-check(cnt ~ x1 | worker + firm + year, poisson(), "low mobility, 3 FE", data = pan)
+# feglm() demeans these slowly: fixef.tol = 1e-11 takes ~60 s, while 1e-8
+# takes ~3 s and still agrees with dbreg to ~1e-9
+check(cnt ~ x1 | worker + firm, poisson(), "low mobility, cluster", list(vcov = ~firm), list(vcov = ~firm, fixef.tol = 1e-8), data = pan)
+check(cnt ~ x1 | worker + firm + year, poisson(), "low mobility, 3 FE", feglm_args = list(fixef.tol = 1e-8), data = pan)
 
 ## Non-canonical links: probit and cloglog ----
 # (IRLS is Fisher scoring for these links and converges linearly, so with FE

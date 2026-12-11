@@ -2,32 +2,129 @@
 
 _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg/NEWS.html)._
 
-## Development
+## v0.0.4
 
-Website
+_**dbreg** v0.0.4 greatly expands the package's scope, with many new
+features: instrumental-variables regression (`dbivreg()`), GLMs (Poisson and
+logit/probit), offsets, regression weights, `fixest`-style `i()` terms for
+event studies, and a fast direct solver for multi-way fixed effects. It also
+brings big performance improvements and many bug fixes. We welcomed
+@vincentarelbundock and @wklimowicz as core contributors to the project.
+This is one of our last planned soft releases before we submit to CRAN._
 
-- The website now includes a variety of tutorials, including a "Get started"
-  vignette. (#120)
+### New features
 
-Bug fixes
+- Added `dbivreg()` for instrumental-variables (2SLS) regression on database
+  backends. Uses `fixest`-style IV formulas, e.g. `y ~ x | d ~ z` or
+  `y ~ x | fe1 + fe2 | d ~ z`, and supports multiple endogenous regressors,
+  factors/interactions, weights, and iid, HC1, or clustered SEs (incl.
+  `ssc`). Estimation is exact via the `"moments"`, `"demean"` (any number of
+  FE), and `"compress"` (no FE) strategies. (#66)
+- Generalized linear models: `dbreg(..., family = poisson)` (also
+  `quasipoisson`, and `binomial` and `quasibinomial` with logit, probit or
+  cloglog links). They are fit by iteratively reweighted least squares, each
+  iteration a weighted least squares pass in SQL, with any number of fixed
+  effects (solved directly at each iteration), weights, and iid, HC1 or
+  clustered standard errors. Convergence, step halving and the small sample
+  correction of iid standard errors are those of `fixest::feglm()`, whose
+  results they match. `predict()` returns the response or, with
+  `type = "link"`, the linear predictor. FE levels with perfect fit are
+  dropped, and `print()` reports their rows; fitted values numerically 0
+  or 1 give a warning, as in `glm()`, but separation is not removed. (#94)
+- `dbreg()` gains an `offset` argument (a column name or one-sided formula,
+  as in `fixest`, which can apply `log()`, `exp()` or `sqrt()` to the column,
+  e.g. `~log(exposure)`): it enters the linear predictor of GLMs, and linear
+  models regress the outcome less the offset. (#94)
+- Added support for weighted regression via the new `weights` argument. Accepts
+  a column name string and is compatible with all strategies and SE types (iid,
+  HC1, clustered). (#12)
+- Formulas now support `fixest`-style `i()` terms, e.g.
+  `dbreg(y ~ i(period, treat, ref = 5) | id + period, ...)` for event studies,
+  in `dbreg()` and `dbivreg()` and across all strategies. Supports `i(f)`,
+  `i(f, x)` with numeric or logical `x`, and the `ref` and `keep` arguments.
+  Coefficients are named as in `fixest` (e.g. `period::1:treat`). (#82)
+- The `"demean"` strategy now supports three or more fixed effects via
+  alternating projections (AP). Previously this was limited to at most two FE.
+  The `"auto"` heuristic will select `"demean"` (AP) for 3+ FE when compression
+  is not viable. (#12)
+- For unbalanced two-way panels, `strategy = "auto"` now routes to `"demean"`
+  via alternating projections instead of erroring. Users no longer need to
+  explicitly choose between `"compress"` and `"mundlak"` for these cases.
+- Faster multi-way fixed effects with `strategy = "demean"`: a direct
+  solver replaces alternating projections, which were slow or failed to
+  converge on poorly connected FE. On well-connected FE, which are quick to
+  solve either way, alternating projections can still be 2-3x faster. On
+  backends other than DuckDB, the direct solver reads crosstabs of the FE
+  into R over the network, and is used only when they have at most
+  `dbreg.fe_max_crosstab` rows (default 1e7). It is tested on DuckDB and
+  Spark; elsewhere, an error in it falls back to alternating projections
+  with a warning asking for a bug report. Opt out with
+  `options(dbreg.ap_solver = "iterative")`. (#89, #104)
+- The `"moments"` strategy is much faster with factor regressors, including
+  `i()` terms and interactions with factors. Instead of expanding every factor
+  into dummies and summing the products of every pair of dummies on every row,
+  it aggregates the numeric cross-products within factor cells in a single
+  `GROUP BY` and assembles X'X in R. Same results, up to rounding. On 2e7 rows,
+  `y ~ x1 + x2 + f` with a 50-level factor `f` went from 9 s to 0.4 s, and
+  `y ~ x1 * f` from 49 s to 0.2 s. HC1 standard errors use the same
+  aggregation. See `dbreg.factor_moments_max` in `?dbreg-options`. (#92)
+- Clustered standard errors with the `"moments"` strategy and factor
+  regressors use the same factor cells: the residual-weighted sums are grouped
+  by cluster and cell, and each cluster's scores are summed from its cells
+  rather than from every row and dummy. On 5e6 rows with 1,000 clusters,
+  `y ~ x1 * f` (a 50-level `f`) went from 1.5 s to 0.5 s; the gain is
+  smaller with fewer factor columns or many more clusters. (#111)
+- `strategy = "auto"` decides faster: without fixed effects, continuous
+  regressors now go straight to `"moments"` without estimating the
+  compression; on DuckDB the compression is estimated in one scan with an
+  approximate distinct count; and the distinct fixed-effect groups are only
+  counted for `verbose` output. On 2e7 rows, this cut the overhead of the
+  decision from about 0.3 s to 0.07 s. (#92)
+- `dbbinsreg()` is much faster and lighter on memory for unconstrained
+  binscatters (`smooth = 0`, the default). Bin assignment, bin geometry and
+  the regression now all run in the database, and only aggregates return to
+  R. Previously every row was fetched into R first. Without fixed effects,
+  `strategy = "auto"` now lets `dbreg()` switch to `"moments"` when the
+  binned data don't compress well (e.g. a continuous `x` with `p > 0`).
+  On the NYC taxi data (178M rows, DuckDB), the README example drops from 76s
+  to 21s, and a degree-1 fit with a control from 714s to 6s, with peak R
+  memory falling from 15-72 GB to under 0.25 GB. (#86)
+- Alternating projections on Spark/Databricks now use sequential SQL window
+  functions (both unweighted and weighted) and batch three cycles per temporary
+  table write, controlled by the new `dbreg.ap_method` and
+  `dbreg.ap_batch_size` options. (#80)
+- Collinear regressors are detected much faster with many regressors (e.g.
+  6,500: from 40 s to about 1 s), via a blocked Cholesky factorization rather
+  than R's unblocked QR. Of collinear regressors, the later ones are still
+  dropped; collinearity is now judged relative to each regressor's own scale,
+  so a regressor is no longer dropped just because another one is on a much
+  larger scale. (#91)
+- In-memory data (including `data.table`s and tibbles) is registered with
+  DuckDB without first copying its columns, and `strategy = "auto"` counts
+  distinct values in the database, stopping as soon as a regressor is found
+  to be continuous. (#90)
+- New `?dbreg-options` help page documenting all global options.
+
+### Bug fixes
 
 - On DuckDB, HC1 and clustered standard errors no longer fail with "Overflow
   in multiplication of DECIMAL(18)" when a regressor is an integer column and
   its coefficient times its values reaches 1000 (e.g. `y ~ year`). The score
   pass wrote coefficients as decimal literals, which DuckDB multiplies with
   integer columns in fixed-point arithmetic; they are now double literals.
+  (#94)
 - Factor and `i()` levels are now ordered as by `factor()` in R, so the
   reference level matches `fixest` and `lm()`. They were ordered by the
   database, whose sort order can differ: DuckDB sorts byte-wise, so with
   levels `a` and `B`, `B` was taken as the reference, and the intercept and
   factor coefficients of the `"moments"`, `"demean"` and `"mundlak"`
   strategies differed from `fixest` (and from `"compress"`). Slopes were
-  unaffected.
+  unaffected. (#114)
 - Factor and `i()` levels that contain a backslash (MySQL, MariaDB, Spark) or
   a single quote (Spark) are now matched. These backends read such characters
   differently inside a string literal, so the level's dummy matched no row: it
   was dropped without a message and its rows were counted in the reference
-  level, which changed the other estimates.
+  level, which changed the other estimates. (#101)
 - On SQL Server, factor and `i()` levels with non-ASCII characters are now
   matched. They were written as plain literals, which SQL Server reads in the
   database's code page: a character outside it (any CJK text in a Latin1
@@ -37,11 +134,21 @@ Bug fixes
   with: `N'...'` for `NVARCHAR` columns, and converted in the column's own
   collation for `VARCHAR` ones, whose comparison rules stay those of
   `SELECT DISTINCT`. (#107)
+- With an integer outcome, `"compress"` and `"demean"` estimates are now
+  correct on PostgreSQL, SQL Server and SQLite. Averages and sums were taken
+  in integer arithmetic there, which truncates, and gave wrong estimates
+  without any error. Counts no longer use a cast that MySQL and MariaDB
+  reject, and `"compress"` and `dbbinsreg()` no longer fail on PostgreSQL
+  with "undefined columns selected". (#99)
+- Connections from native DBI drivers (RPostgres, RMariaDB, RSQLite, ...) are
+  now recognised, so they get their own SQL dialect. These drivers don't
+  report a database name to `DBI::dbGetInfo()`, and were treated as an
+  unknown backend. (#96)
 - `NaN` now counts as missing in `dbreg()`, `dbivreg()` and `dbbinsreg()` on
-  DuckDB, Spark and Postgres, like `NA` and as in R. A floating-point `NaN` is a value
-  there rather than a `NULL`, so it passed the missing-value filter and the
-  fit stopped with "missing value where TRUE/FALSE needed". This includes
-  `NaN` in a data frame passed as `data`.
+  DuckDB, Spark and Postgres, like `NA` and as in R. A floating-point `NaN`
+  is a value there rather than a `NULL`, so it passed the missing-value
+  filter and the fit stopped with "missing value where TRUE/FALSE needed".
+  This includes `NaN` in a data frame passed as `data`. (#101)
 - `strategy = "compress"` (in `dbreg()` and `dbivreg()`) no longer gives
   wrong estimates or standard errors when a regressor is named like one of
   its internal columns (`n`, `sum_w`, `sum_wy`, `sum_wy_sq`, `mean_y`, `wts`,
@@ -67,7 +174,7 @@ Bug fixes
   counts correctly when calculating standard errors, p-values, and confidence
   intervals. Large fixed-effect and cluster IDs stay distinct, and `i()` uses
   their exact values. Predictions also handle 64-bit integer regressors.
-
+  (#95)
 - With `strategy = "demean"`, regressors absorbed by the fixed effects are now
   dropped (and listed in `collin.var`) even when demeaning leaves rounding
   noise rather than exact zeros, as in `fixest`. Previously they could be kept
@@ -88,7 +195,7 @@ Bug fixes
   `(b_{i-1}, b_i]`. Results are now the same on every backend and match
   `binsreg`'s bins. The constrained (`smooth > 0`) path uses the same bins.
   Evenly spaced bins (`binspos = "es"`) and user-supplied breaks keep their
-  existing left-closed convention, `[b_{i-1}, b_i)`.
+  existing left-closed convention, `[b_{i-1}, b_i)`. (#87)
 - `dbbinsreg()` now stops with a clear message if `x` contains `Inf` (or
   `NaN`, on a backend where it does not count as missing: see above).
   Previously these values ended up in the last bin and gave it a non-finite
@@ -115,98 +222,6 @@ Bug fixes
   run on open-source Spark and Databricks clusters, which have no `CREATE
   TEMPORARY TABLE ... AS`: intermediate results are cached temporary views
   there, and session temporary tables on Databricks SQL warehouses. (#89)
-
-New features
-
-- Faster multi-way fixed effects with `strategy = "demean"`: a direct
-  solver replaces alternating projections, which were slow or failed to
-  converge on poorly connected FE. On well-connected FE, which are quick to
-  solve either way, alternating projections can still be 2-3x faster. On
-  backends other than DuckDB, the direct solver reads crosstabs of the FE
-  into R over the network, and is used only when they have at most
-  `dbreg.fe_max_crosstab` rows (default 1e7). It
-  is tested on DuckDB and Spark; elsewhere, an error in it falls back to
-  alternating projections with a warning asking for a bug report. Opt out
-  with `options(dbreg.ap_solver = "iterative")`. (#89)
-- The `"moments"` strategy is much faster with factor regressors, including
-  `i()` terms and interactions with factors. Instead of expanding every factor
-  into dummies and summing the products of every pair of dummies on every row,
-  it aggregates the numeric cross-products within factor cells in a single
-  `GROUP BY` and assembles X'X in R. Same results, up to rounding. On 2e7 rows,
-  `y ~ x1 + x2 + f` with a 50-level factor `f` went from 9 s to 0.4 s, and
-  `y ~ x1 * f` from 49 s to 0.2 s. HC1 standard errors use the same
-  aggregation. See `dbreg.factor_moments_max` in `?dbreg-options`. (#92)
-- Clustered standard errors with the `"moments"` strategy and factor
-  regressors use the same factor cells: the residual-weighted sums are grouped
-  by cluster and cell, and each cluster's scores are summed from its cells
-  rather than from every row and dummy. On 5e6 rows with 1,000 clusters,
-  `y ~ x1 * f` (a 50-level `f`) went from 1.5 s to 0.5 s; the gain is
-  smaller with fewer factor columns or many more clusters.
-- `strategy = "auto"` decides faster: without fixed effects, continuous
-  regressors now go straight to `"moments"` without estimating the
-  compression; on DuckDB the compression is estimated in one scan with an
-  approximate distinct count; and the distinct fixed-effect groups are only
-  counted for `verbose` output. On 2e7 rows, this cut the overhead of the
-  decision from about 0.3 s to 0.07 s. (#92)
-- Generalized linear models: `dbreg(..., family = poisson)` (also
-  `quasipoisson`, and `binomial` and `quasibinomial` with logit, probit or
-  cloglog links). They are fit by iteratively reweighted least squares, each
-  iteration a weighted least squares pass in SQL, with any number of fixed
-  effects (solved directly at each iteration), weights, and iid, HC1 or
-  clustered standard errors. Convergence, step halving and the small sample
-  correction of iid standard errors are those of `fixest::feglm()`, whose
-  results they match. `predict()` returns the response or, with
-  `type = "link"`, the linear predictor. FE levels with perfect fit are
-  dropped, and `print()` reports their rows; fitted values numerically 0
-  or 1 give a warning, as in `glm()`, but separation is not removed.
-- `dbreg()` gains an `offset` argument (a column name or one-sided formula,
-  as in `fixest`, which can apply `log()`, `exp()` or `sqrt()` to the column,
-  e.g. `~log(exposure)`): it enters the linear predictor of GLMs, and linear
-  models regress the outcome less the offset.
-- `dbbinsreg()` is much faster and lighter on memory for unconstrained
-  binscatters (`smooth = 0`, the default). Bin assignment, bin geometry and
-  the regression now all run in the database, and only aggregates return to
-  R. Previously every row was fetched into R first. Without fixed effects,
-  `strategy = "auto"` now lets `dbreg()` switch to `"moments"` when the
-  binned data don't compress well (e.g. a continuous `x` with `p > 0`).
-  On the NYC taxi data (178M rows, DuckDB), the README example drops from 76s
-  to 21s, and a degree-1 fit with a control from 714s to 6s, with peak R
-  memory falling from 15-72 GB to under 0.25 GB.
-- Alternating projections on Spark/Databricks now use sequential SQL window
-  functions (both unweighted and weighted) and batch three cycles per temporary
-  table write, controlled by the new `dbreg.ap_method` and
-  `dbreg.ap_batch_size` options.
-- New `?dbreg-options` help page documenting all global options.
-- Added `dbivreg()` for instrumental-variables (2SLS) regression on database
-  backends. Uses `fixest`-style IV formulas, e.g. `y ~ x | d ~ z` or
-  `y ~ x | fe1 + fe2 | d ~ z`, and supports multiple endogenous regressors,
-  factors/interactions, weights, and iid, HC1, or clustered SEs (incl.
-  `ssc`). Estimation is exact via the `"moments"`, `"demean"` (any number of
-  FE), and `"compress"` (no FE) strategies. (#66)
-- Added support for weighted regression via the new `weights` argument. Accepts
-  a column name string and is compatible with all strategies and SE types (iid,
-  HC1, clustered). (#12)
-- The `"demean"` strategy now supports three or more fixed effects via
-  alternating projections (AP). Previously this was limited to at most two FE.
-  The `"auto"` heuristic will select `"demean"` (AP) for 3+ FE when compression
-  is not viable. (#12)
-- For unbalanced two-way panels, `strategy = "auto"` now routes to `"demean"`
-  via alternating projections instead of erroring. Users no longer need to
-  explicitly choose between `"compress"` and `"mundlak"` for these cases.
-- Formulas now support `fixest`-style `i()` terms, e.g.
-  `dbreg(y ~ i(period, treat, ref = 5) | id + period, ...)` for event studies,
-  in `dbreg()` and `dbivreg()` and across all strategies. Supports `i(f)`,
-  `i(f, x)` with numeric or logical `x`, and the `ref` and `keep` arguments.
-  Coefficients are named as in `fixest` (e.g. `period::1:treat`). (#82)
-- Collinear regressors are detected much faster with many regressors (e.g.
-  6,500: from 40 s to about 1 s), via a blocked Cholesky factorization rather
-  than R's unblocked QR. Of collinear regressors, the later ones are still
-  dropped; collinearity is now judged relative to each regressor's own scale,
-  so a regressor is no longer dropped just because another one is on a much
-  larger scale. (#91)
-
-Bug fixes
-
 - `dbbinsreg()` now works on non-DuckDB backends (e.g. Spark, SQLite) for
   unconstrained binscatters. Previously it errored with "In-memory data frames
   are only supported with DuckDB connections".
@@ -216,9 +231,9 @@ Bug fixes
   single `x` value.
 - Alternating projections no longer fail with an SQL error when a fixed-effect
   or cluster variable also appears as a regressor. Invalid `dbreg.ap_max_iter`
-  and `dbreg.ap_tol` options now produce a clear error.
+  and `dbreg.ap_tol` options now produce a clear error. (#79)
 - Fixed a typo in `<dbreg.object>$coeftable` column names that was obscuring
-  some downstream functions, e.g. stars in `modelsummary::modelsummary`. (#62) 
+  some downstream functions, e.g. stars in `modelsummary::modelsummary`. (#62)
 - Fixed `dbreg_is_balanced_panel()` to correctly detect unbalanced panels with
   missing cells (previously only checked for unequal cell counts).
 - The CR1 small-sample correction for clustered SEs now uses
@@ -261,7 +276,8 @@ Bug fixes
 - Sufficient statistics and HC1/clustered scores are now computed in double
   precision on all backends. Previously, they were cast to `FLOAT`, which is
   single precision on DuckDB, MySQL, Spark and Athena, limiting the
-  `"demean"` and `"mundlak"` strategies (and robust SEs) to ~1e-8 accuracy. (#78)
+  `"demean"` and `"mundlak"` strategies (and robust SEs) to ~1e-8 accuracy.
+  (#78)
 - The `"mundlak"` strategy now includes group means of every regressor column,
   incl. factor dummies and interactions. Previously only raw numeric variables
   were averaged, so models with factors or interactions didn't match the
@@ -270,8 +286,23 @@ Bug fixes
 - Clustered SEs for the `"compress"` strategy no longer error for models with
   interaction terms.
 
-Internal
+### Documentation
 
+- The website now includes a variety of tutorials, including a "Get started"
+  vignette. (#120)
+
+### Internals
+
+- Cross-backend tests: `make test-backends` fits the same models on
+  PostgreSQL, MySQL, MariaDB, SQL Server, SQLite and Spark in containers and
+  checks them against `fixest`, and can also run against a Databricks
+  workspace. (#96, #110)
+- Everything that differs between database backends now lives in
+  `R/sql_dialect.R`. (#99)
+- HC1 and clustered standard errors use shorter queries, and fixed-effect
+  summaries need fewer round trips to the database. (#116)
+- The test suite runs much faster: GLM reference fits on poorly connected
+  fixed effects no longer use needlessly tight `fixest` tolerances.
 - Update maintainer email.
 - Added a `CLAUDE.md` context file for sharper AI-assisted development, as well
   as a `Makefile` for automating dev workflows. (#64)
@@ -289,19 +320,19 @@ Internal
   This removes a lot of duplicated code and should make it easier to add new
   estimators. (#66)
 
-## dbreg 0.0.3
+## v0.0.3
 
 _**dbreg** v0.0.3 is a big release, containing many new features and some
 important breaking changes. We have closed out most of items on our
 [TODO](https://github.com/grantmcdermott/dbreg/issues/5) list and this will
 probably be our final "beta" release before submitting to CRAN._
 
-Website
+### Website
 
 - We finally have a package website:
 [grantmcdermott.com/dbreg](https://grantmcdermott.com/dbreg/index.html) 🎉
 
-Breaking changes
+### Breaking changes
 
 - The behaviour of the `"mundlak"` strategy has been changed. (#24)
   - The old `"mundlak"` strategy is remapped to the new `"demean"` (alias
@@ -323,6 +354,8 @@ Breaking changes
   compatibility, but several minor arguments have been renamed/superseded. (#34)
   - `query_only` -> `sql_only` (in `dbreg`)
   - `fes` -> `fe` (in `print.dbreg`, `coef.dbreg`, `confint.dbreg`, etc.)
+
+### New features
 
 Major new features
 
@@ -385,7 +418,7 @@ Other new features
     also help users understand the `"auto"` strategy decision tree.
 - Enabled weights for double demean (within) specification. (#13)
 - Estimations now report some goodness-of-fit statistics like R2 and RMSE,
-  powered by the (user-facing) `gof()` function. (#21) 
+  powered by the (user-facing) `gof()` function. (#21)
 - Added support for various `*.dbreg` methods (#21, #30):
   - From **stats**: `coef()`, `confint()`, `predict()`, and `vcov()`.
   - From **broom**/**generics**: `tidy()` and `glance()`. These also enable
@@ -416,14 +449,14 @@ Bug fixes
   <2x increase in total estimation time, which seems a reasonable tradeoff for
   heteroskedastic-robust SEs. (#27)
 - Fixed a bug for in-memory `dbreg(..., data = <data>)` cases, where factor
-  variables in X could cause the `"compress"` strategy to fail. (#41) 
+  variables in X could cause the `"compress"` strategy to fail. (#41)
 
 Internals
 
 - Added unit testing framework using **tinytest**. (#16)
 - Added GitHub Actions CI. (#18)
 
-## dbreg 0.0.2
+## v0.0.2
 
 **IMPORTANT BREAKING CHANGE:**
 
@@ -434,14 +467,14 @@ Other breaking changes
 
 - The default `vcov` is now "iid". (#2 @grantmcdermott)
 
-New features 
+New features
 
 - The new `dbreg(..., strategy = <strategy>)` argument allows users to choose
   between different acceleration strategies for efficient computation of the
   regression coefficients and standard errors. This includes `"compress"` (the
-  old default), as well as `"mundlak"` or `"moments"`. The latter two strategies 
-  are newly introduced in **dbreg** v0.0.2 and offer important advantages in the 
-  case of true panel data. If an explicit strategy is not provided by the user, 
+  old default), as well as `"mundlak"` or `"moments"`. The latter two strategies
+  are newly introduced in **dbreg** v0.0.2 and offer important advantages in the
+  case of true panel data. If an explicit strategy is not provided by the user,
   then `dbreg()` will invoke some internal heuristics to determine the optimal
   strategy based on the size and structure of the data. (#2 @jamesbrandecon
   and @grantmcdermott)
@@ -450,6 +483,6 @@ Project
 
 - @jamesbrandecon has joined the project as a core contributor.
 
-## duckreg 0.0.1
+## v0.0.1
 
-* Initial GitHub release.
+* Initial GitHub release (as **duckreg**).
