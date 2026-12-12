@@ -375,6 +375,7 @@ build_fe_solver_frame = function(inputs, x_sql, x_names, tag = "dbreg", max_coll
       dialect_count(conn, alias = "n_total"),
       sprintf("%.0f AS n_fe%d", G, seq_along(fe))
     ),
+    inline_demean = TRUE,
     ap_tol = 0, # (no AP: only rounding noise left, see absorbed_regressors())
     cleanup = cleanup,
     fe_values = list(mu = mu, tables = tables, offsets = offsets, value_tables = unique(tables))
