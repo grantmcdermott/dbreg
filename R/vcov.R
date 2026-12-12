@@ -298,16 +298,19 @@ query_cluster_cells = function(inputs, from_statement, group_cols, y_shift = 0) 
   # (outcome cast to double: SUM() of an integer column overflows 32 bits on
   # SQL Server)
   y_sql = if (y_shift == 0) dialect_cast_double(conn, yvar) else sql_shift(yvar, y_shift, conn)
-  group_cols_sql = paste(group_cols, collapse = ", ")
+  # (a cluster that is also a regressor or FE listed once: BigQuery rejects
+  # a repeated column as ambiguous)
+  keys = unique(c(cluster_var, group_cols))
+  keys_sql = paste(keys, collapse = ", ")
   weights_expr = sql_weight_expr(weights)
   sql = paste0(
-    "SELECT ", cluster_var, ", ", group_cols_sql, ",\n",
+    "SELECT ", keys_sql, ",\n",
     if (is.null(weights_expr)) paste0("  ", dialect_count(conn), " AS dbreg_sum_w_gc,\n") else paste0("  SUM(", weights_expr, ") AS dbreg_sum_w_gc,\n"),
     "  ", sql_weighted_sum(y_sql, weights_expr, "dbreg_sum_wy_gc"), "\n",
     from_statement, "\n",
-    "GROUP BY ", cluster_var, ", ", group_cols_sql
+    "GROUP BY ", keys_sql
   )
-  db_query(conn, sql, keys = c(cluster_var, group_cols))
+  db_query(conn, sql, keys = keys)
 }
 
 #' Cluster meat from cluster-by-cell statistics
