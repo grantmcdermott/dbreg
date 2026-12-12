@@ -4,6 +4,7 @@
 \alias{dialect-capabilities}
 \alias{dialect_folds_case}
 \alias{dialect_reopens_temp_table}
+\alias{dialect_regular_temp_tables}
 \alias{dialect_temp_tables_hold_rows}
 \alias{dialect_ap_method}
 \alias{dialect_spark_temp_tables}
@@ -12,6 +13,8 @@
 dialect_folds_case(backend)
 
 dialect_reopens_temp_table(backend)
+
+dialect_regular_temp_tables(backend)
 
 dialect_temp_tables_hold_rows(conn)
 
@@ -45,6 +48,10 @@ open-source Spark and Databricks clusters are the reverse (see
 them, so this asks the server (\code{current_version()}, which only Databricks
 has, with a \code{dbsql_version} only on warehouses) and keeps the answer for
 the connection.
+\item \code{dialect_regular_temp_tables()}: whether temporary tables are regular
+tables, dropped when done: Athena/Presto/Trino, which have no temporary
+tables, and BigQuery, which has them only in scripts and sessions
+(bigrquery opens neither). See \link{dialect-temp-tables}.
 \item \code{dialect_temp_tables_hold_rows()}: whether a temporary table holds its
 rows, rather than a plan over the tables it was built from. Spark's cached
 temporary views (open-source Spark, Databricks clusters) keep the
