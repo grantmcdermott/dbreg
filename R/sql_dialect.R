@@ -429,7 +429,8 @@ dialect_ln = function(backend, x) {
 dialect_random = function(backend) {
   switch(dialect_backend(backend),
     "sqlserver" = "NEWID()",
-    "mysql" = "RAND()",
+    "mysql" = ,
+    "bigquery" = "RAND()",
     "RANDOM()"
   )
 }
@@ -506,7 +507,8 @@ dialect_limit = function(backend, query, n) {
 #' Temporary tables
 #'
 #' - `dialect_temp_name()`: name for a temporary table (`#` prefix for SQL
-#'   Server's local temp tables).
+#'   Server's local temp tables; on BigQuery, qualified by
+#'   `getOption("dbreg.bigquery_tmp_dataset")` when set).
 #' - `dialect_create_temp_table()`: creates one from a `SELECT` (`SELECT ...
 #'   INTO` on SQL Server, `CREATE TEMPORARY TABLE ... AS` elsewhere). On Spark
 #'   it is a session temporary table where there are some
@@ -515,9 +517,13 @@ dialect_limit = function(backend, query, n) {
 #'   the connection's database, which Athena writes as Parquet under
 #'   `getOption("dbreg.athena_tmp_location")` or else the connection's
 #'   `s3_staging_dir` (in a `dbreg_tmp/` prefix), and which
-#'   `dialect_drop_table()` removes with its S3 files.
+#'   `dialect_drop_table()` removes with its S3 files. BigQuery has temporary
+#'   tables only in scripts and sessions, which bigrquery doesn't open: it is
+#'   a regular table too, in the connection's default dataset (or the
+#'   option's), set to expire after a day in case it isn't dropped.
 #' - `dialect_write_temp_table()`: creates one from an R data frame of
-#'   numbers: [DBI::dbWriteTable()], except on Spark and Athena, where the
+#'   numbers: [DBI::dbWriteTable()] (to a regular table on BigQuery, as
+#'   above), except on Spark and Athena, where the
 #'   rows are written as literals in the SQL. Through the Spark ODBC driver,
 #'   `dbWriteTable()` fails on open-source Spark (which rejects its `CREATE
 #'   TABLE` and its parameterised `INSERT`) and has stored other rows than the
@@ -545,7 +551,15 @@ NULL
 
 #' @rdname dialect-temp-tables
 dialect_temp_name = function(backend, name) {
-  if (dialect_backend(backend) == "sqlserver") paste0("#", name) else name
+  backend = dialect_backend(backend)
+  dataset = getOption("dbreg.bigquery_tmp_dataset")
+  if (backend == "sqlserver") {
+    paste0("#", name)
+  } else if (backend == "bigquery" && !is.null(dataset)) {
+    paste0("`", dataset, ".", name, "`")
+  } else {
+    name
+  }
 }
 
 #' @rdname dialect-temp-tables
@@ -596,10 +610,33 @@ dialect_create_temp_table = function(backend, conn, name, select_sql) {
         tryCatch(dbExecute(conn, plain), error = function(e2) stop(e))
       }))
     }
+  } else if (backend == "bigquery") {
+    # BigQuery: temporary tables only in scripts and sessions, which
+    # bigrquery doesn't open. A regular table, dropped by
+    # dialect_drop_table() and expiring after a day if it isn't. Replace
+    # rather than fail, in case one was left.
+    return(bigquery_tmp_hint(dbExecute(conn, glue(
+      "CREATE OR REPLACE TABLE {name} OPTIONS ({bigquery_expiry}) AS {select_sql}"
+    ))))
   } else {
     glue("CREATE TEMPORARY TABLE {name} AS {select_sql}")
   }
   dbExecute(conn, sql)
+}
+
+# (expiry of the regular tables that stand in for temporary ones on BigQuery)
+bigquery_expiry = "expiration_timestamp = TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)"
+
+# Evaluates `expr`, adding to a permission or missing-dataset error where
+# the tables go
+bigquery_tmp_hint = function(expr) {
+  tryCatch(expr, error = function(e) {
+    if (!grepl("denied|permission|not found|dataset", conditionMessage(e), ignore.case = TRUE)) stop(e)
+    stop(conditionMessage(e), "\n[dbreg] BigQuery has no temporary tables here, so dbreg creates regular ",
+         "tables (named dbreg_*) in the connection's default dataset, or in ",
+         "options(dbreg.bigquery_tmp_dataset = \"project.dataset\"): set it to a dataset you can write to.",
+         call. = FALSE)
+  })
 }
 
 #' @rdname dialect-temp-tables
@@ -626,6 +663,14 @@ dialect_write_temp_table = function(backend, conn, name, data, max_bytes = 4 * 1
   backend = dialect_backend(backend)
   if (backend == "athena") {
     return(invisible(athena_write_temp_table(conn, name, data, max_bytes = min(max_bytes, 2e5))))
+  }
+  if (backend == "bigquery") {
+    # (a regular table, as in dialect_create_temp_table(); bigrquery reads
+    # the name without backticks)
+    return(invisible(bigquery_tmp_hint({
+      dbWriteTable(conn, gsub("`", "", name, fixed = TRUE), data, overwrite = TRUE)
+      dbExecute(conn, glue("ALTER TABLE {name} SET OPTIONS ({bigquery_expiry})"))
+    })))
   }
   if (backend != "spark") {
     return(invisible(dbWriteTable(conn, name, data, temporary = TRUE)))

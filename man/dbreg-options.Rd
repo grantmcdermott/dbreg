@@ -157,6 +157,22 @@ instead; that fallback is not used when this option is set.
 }
 }
 
+\section{BigQuery}{
+
+BigQuery has temporary tables only in scripts and sessions, which
+\strong{bigrquery} doesn't open, so the intermediate tables of the direct FE
+solver, alternating projections, GLMs and \code{\link[=dbbinsreg]{dbbinsreg()}} are regular tables
+(named \verb{dbreg_*}), deleted when done. Each is set to expire after a day,
+in case R exits before \strong{dbreg} can delete it. This needs permission to
+create and delete tables in their dataset.
+\itemize{
+\item \code{dbreg.bigquery_tmp_dataset}: dataset for these tables, as
+\code{"dataset"} or \code{"project.dataset"}. Default \code{NULL}: the connection's
+default dataset. Set it when that dataset is read-only (e.g. a public
+dataset, connected to with your own project as \code{billing}).
+}
+}
+
 \examples{
 # Set an option for a block of code, then restore the previous value
 op = options(dbreg.ap_tol = 1e-8)
