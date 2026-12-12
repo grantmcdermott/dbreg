@@ -278,7 +278,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="bug-fixes" class="level3">
 <h3 class="anchored" data-anchor-id="bug-fixes">Bug fixes</h3>
 <ul>
-<li>Athena: the direct FE solver, alternating projections, GLMs and <code>dbbinsreg()</code> failed, because Athena has no temporary tables. <strong>dbreg</strong> now creates regular Parquet tables under the connection’s <code>s3_staging_dir</code> (or <code>options(dbreg.athena_tmp_location)</code>) and deletes them, with their S3 files, when done.</li>
+<li>Athena and BigQuery: the direct FE solver, alternating projections, GLMs and <code>dbbinsreg()</code> failed, because Athena has no temporary tables and BigQuery has them only in multi-statement scripts and sessions (and <strong>bigrquery</strong> runs each query as a job of its own). <strong>dbreg</strong> now creates regular tables and deletes them when done.
+<ul>
+<li>On Athena, Parquet tables under the connection’s <code>s3_staging_dir</code> (or <code>options(dbreg.athena_tmp_location)</code>), deleted with their S3 files.</li>
+<li>On BigQuery, tables in the connection’s default dataset (or <code>options(dbreg.bigquery_tmp_dataset)</code>), which also expire after a day in case R exits before they are deleted.</li>
+</ul></li>
+<li>BigQuery: factor and <code>i()</code> levels containing a quote or a backslash caused a syntax error, and floating-point <code>NaN</code> passed as a value (<a href="https://github.com/grantmcdermott/dbreg/issues/106">#106</a>). Clustering by a regressor or FE under <code>strategy = "compress"</code> (e.g. <code>y ~ x | year, vcov = ~year</code>) and factor columns named <code>lvl</code> also failed there, and <code>dbbinsreg()</code> sampling used <code>RANDOM()</code>, which BigQuery spells <code>RAND()</code>.</li>
 </ul>
 </section>
 </section>

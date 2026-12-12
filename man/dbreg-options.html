@@ -386,7 +386,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#centering" id="toc-centering" class="nav-link" data-scroll-target="#centering">Centering</a></li>
   <li><a href="#alternating-projections" id="toc-alternating-projections" class="nav-link" data-scroll-target="#alternating-projections">Alternating projections</a></li>
   <li><a href="#generalized-linear-models" id="toc-generalized-linear-models" class="nav-link" data-scroll-target="#generalized-linear-models">Generalized linear models</a></li>
-  <li><a href="#athena" id="toc-athena" class="nav-link" data-scroll-target="#athena">Athena</a></li>
+  <li><a href="#athena-and-bigquery" id="toc-athena-and-bigquery" class="nav-link" data-scroll-target="#athena-and-bigquery">Athena and BigQuery</a></li>
   <li><a href="#examples" id="toc-examples" class="nav-link" data-scroll-target="#examples">Examples</a></li>
   </ul></li>
   </ul>
@@ -482,12 +482,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
 </ul>
 </section>
-<section id="athena" class="level3">
-<h3 class="anchored" data-anchor-id="athena">Athena</h3>
-<p>Athena has no temporary tables, so the intermediate tables of the direct FE solver, alternating projections, GLMs and <code>dbbinsreg()</code> are regular tables in the connection’s database (its <code>schema_name</code>), written as Parquet to S3 and deleted, with their files, when done. This needs permission to create and delete tables in that database (AWS Glue <code>CreateTable</code>, <code>GetTable</code>, <code>DeleteTable</code>) and to write, list and delete objects under the S3 location (<code>s3:PutObject</code>, <code>s3:ListBucket</code>, <code>s3:DeleteObject</code>). Without the last, the tables are dropped from the catalog but their files stay, with a warning naming the location. Tables (named <code style="white-space: pre;">dbreg_*</code>) and files (under <code style="white-space: pre;">dbreg_tmp/</code>) also stay if R exits before <strong>dbreg</strong> can clean up.</p>
+<section id="athena-and-bigquery" class="level3">
+<h3 class="anchored" data-anchor-id="athena-and-bigquery">Athena and BigQuery</h3>
+<p>Neither has temporary tables <strong>dbreg</strong> can use: Athena has none, and BigQuery has them only in scripts and sessions, which <strong>bigrquery</strong> doesn’t open. So the intermediate tables of the direct FE solver, alternating projections, GLMs and <code>dbbinsreg()</code> are regular tables (named <code style="white-space: pre;">dbreg_*</code>), deleted when done. This needs permission to create and delete tables where they go. Tables also stay if R exits before <strong>dbreg</strong> can delete them; on BigQuery each expires after a day.</p>
 <ul>
 <li>
-<p><code>dbreg.athena_tmp_location</code>: S3 prefix (e.g.&nbsp;<code>“s3://bucket/tmp/”</code>) under which these tables are written, in a <code style="white-space: pre;">dbreg_tmp/</code> folder. Default <code>NULL</code>: the connection’s <code>s3_staging_dir</code>. Where the workgroup overrides client-side settings, tables go to its own output location instead; that fallback is not used when this option is set.</p>
+<p><code>dbreg.athena_tmp_location</code>: S3 prefix (e.g.&nbsp;<code>“s3://bucket/tmp/”</code>) under which Athena writes these tables, as Parquet in a <code style="white-space: pre;">dbreg_tmp/</code> folder, in the connection’s database (its <code>schema_name</code>). Default <code>NULL</code>: the connection’s <code>s3_staging_dir</code>. Where the workgroup overrides client-side settings, tables go to its own output location instead; that fallback is not used when this option is set. Deleting a table deletes its files, which needs <code>s3:ListBucket</code> and <code>s3:DeleteObject</code> besides AWS Glue <code>CreateTable</code>, <code>GetTable</code> and <code>DeleteTable</code> and <code>s3:PutObject</code>; without them the files stay, with a warning naming the location.</p>
+</li>
+<li>
+<p><code>dbreg.bigquery_tmp_dataset</code>: BigQuery dataset for these tables, as <code>“dataset”</code> or <code>“project.dataset”</code>. Default <code>NULL</code>: the connection’s default dataset. Set it when that dataset is read-only (e.g.&nbsp;a public dataset, connected to with your own project as <code>billing</code>).</p>
 </li>
 </ul>
 </section>
