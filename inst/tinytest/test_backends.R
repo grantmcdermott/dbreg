@@ -45,6 +45,7 @@ expect_equal(lit("postgres", strings), lit("duckdb", strings))
 expect_equal(lit("spark", strings),
              c("'a'", "CONCAT('b', CHAR(92), 'c')", "CONCAT('d', CHAR(39), 'e')", "CHAR(92)", "''"), info = "Spark")
 expect_equal(lit("mysql", strings), c("'a'", "_utf8mb4 X'625C63'", "'d''e'", "_utf8mb4 X'5C'", "''"), info = "MySQL")
+expect_equal(lit("bigquery", c(strings, "x\ny")), c("'a'", "'b\\\\c'", "'d\\'e'", "'\\\\'", "''", "'x\\ny'"), info = "BigQuery")
 expect_equal(lit("spark", "it's a\\b"), "CONCAT('it', CHAR(39), 's a', CHAR(92), 'b')")
 expect_equal(lit(fake("spark_connection"), "d'e"), "CONCAT('d', CHAR(39), 'e')", info = "from a connection")
 # SQL Server reads a plain literal in the database's code page, so non-ASCII

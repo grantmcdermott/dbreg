@@ -239,6 +239,8 @@ dialect_cast_string = function(backend, x) {
 #' characters are written without them: on Spark as the concatenation of the
 #' other pieces and of `CHAR()` codes, on MySQL as a hexadecimal literal
 #' (which, unlike `CHAR()`, compares under the column's collation there).
+#' BigQuery reads only backslash escapes (no doubled quote): there a
+#' backslash, quote, newline or carriage return is escaped with a backslash.
 #'
 #' SQL Server reads a plain literal in the database's code page, so a
 #' character outside it became `?` or a near match (an accented letter as its
@@ -271,6 +273,14 @@ dialect_string_literal = function(backend, x, column = NULL) {
       out[wide] = sprintf("CAST(%s COLLATE %s AS VARCHAR(MAX))", out[wide], collation)
     }
     return(out)
+  }
+  if (backend == "bigquery") {
+    # Backslash escapes, no doubled quote and no raw newline in a literal
+    x = gsub("\\", "\\\\", x, fixed = TRUE)
+    x = gsub("'", "\\'", x, fixed = TRUE)
+    x = gsub("\n", "\\n", x, fixed = TRUE)
+    x = gsub("\r", "\\r", x, fixed = TRUE)
+    return(paste0("'", x, "'"))
   }
   special = switch(backend, spark = "[\\\\']", mysql = "\\\\", NULL)
   if (is.null(special)) {
