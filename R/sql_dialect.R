@@ -105,6 +105,10 @@ dialect_backend = function(backend) {
 #'   them, so this asks the server (`current_version()`, which only Databricks
 #'   has, with a `dbsql_version` only on warehouses) and keeps the answer for
 #'   the connection.
+#' - `dialect_regular_temp_tables()`: whether temporary tables are regular
+#'   tables, dropped when done: Athena/Presto/Trino, which have no temporary
+#'   tables, and BigQuery, which has them only in scripts and sessions
+#'   (bigrquery opens neither). See [dialect-temp-tables].
 #' - `dialect_temp_tables_hold_rows()`: whether a temporary table holds its
 #'   rows, rather than a plan over the tables it was built from. Spark's cached
 #'   temporary views (open-source Spark, Databricks clusters) keep the
@@ -126,6 +130,11 @@ dialect_folds_case = function(backend) {
 #' @rdname dialect-capabilities
 dialect_reopens_temp_table = function(backend) {
   dialect_backend(backend) != "mysql"
+}
+
+#' @rdname dialect-capabilities
+dialect_regular_temp_tables = function(backend) {
+  dialect_backend(backend) %in% c("athena", "bigquery")
 }
 
 #' @rdname dialect-capabilities
@@ -239,6 +248,8 @@ dialect_cast_string = function(backend, x) {
 #' characters are written without them: on Spark as the concatenation of the
 #' other pieces and of `CHAR()` codes, on MySQL as a hexadecimal literal
 #' (which, unlike `CHAR()`, compares under the column's collation there).
+#' BigQuery reads only backslash escapes (no doubled quote): there a
+#' backslash, quote, newline or carriage return is escaped with a backslash.
 #'
 #' SQL Server reads a plain literal in the database's code page, so a
 #' character outside it became `?` or a near match (an accented letter as its
@@ -271,6 +282,14 @@ dialect_string_literal = function(backend, x, column = NULL) {
       out[wide] = sprintf("CAST(%s COLLATE %s AS VARCHAR(MAX))", out[wide], collation)
     }
     return(out)
+  }
+  if (backend == "bigquery") {
+    # Backslash escapes, no doubled quote and no raw newline in a literal
+    x = gsub("\\", "\\\\", x, fixed = TRUE)
+    x = gsub("'", "\\'", x, fixed = TRUE)
+    x = gsub("\n", "\\n", x, fixed = TRUE)
+    x = gsub("\r", "\\r", x, fixed = TRUE)
+    return(paste0("'", x, "'"))
   }
   special = switch(backend, spark = "[\\\\']", mysql = "\\\\", NULL)
   if (is.null(special)) {
@@ -331,12 +350,12 @@ dialect_string_columns = function(conn, query, vars) {
 
 #' NaN test
 #'
-#' On DuckDB, Spark and Postgres a floating-point NaN is a value, not a
+#' On DuckDB, Spark, Postgres and BigQuery a floating-point NaN is a value, not a
 #' `NULL`: it passes `IS NOT NULL`, sorts above every number (so a NaN weight
 #' passes `> 0`) and turns every sum it enters into NaN. Postgres has no
 #' `isnan()`, but there NaN equals NaN (also for `NUMERIC`). SQL Server, MySQL
 #' and SQLite store no NaN. `NULL` is returned for those and for the backends
-#' where NaN is not handled yet (e.g. BigQuery, Athena).
+#' where NaN is not handled yet (e.g. Athena).
 #' @inheritParams dialect_cast_double
 #' @return SQL predicate(s), or `NULL`.
 #' @keywords internal
@@ -346,6 +365,7 @@ dialect_is_nan = function(backend, x) {
     duckdb = ,
     spark = sprintf("isnan(%s)", dialect_cast_double(backend, x)),
     postgres = sprintf("(%s = %s)", dialect_cast_double(backend, x), dialect_cast_double(backend, "'NaN'")),
+    bigquery = sprintf("IS_NAN(%s)", dialect_cast_double(backend, x)),
     NULL
   )
 }
@@ -418,7 +438,8 @@ dialect_ln = function(backend, x) {
 dialect_random = function(backend) {
   switch(dialect_backend(backend),
     "sqlserver" = "NEWID()",
-    "mysql" = "RAND()",
+    "mysql" = ,
+    "bigquery" = "RAND()",
     "RANDOM()"
   )
 }
@@ -495,18 +516,22 @@ dialect_limit = function(backend, query, n) {
 #' Temporary tables
 #'
 #' - `dialect_temp_name()`: name for a temporary table (`#` prefix for SQL
-#'   Server's local temp tables).
+#'   Server's local temp tables; on BigQuery, qualified by
+#'   `getOption("dbreg.bigquery_tmp_dataset")` when set).
 #' - `dialect_create_temp_table()`: creates one from a `SELECT` (`SELECT ...
 #'   INTO` on SQL Server, `CREATE TEMPORARY TABLE ... AS` elsewhere). On Spark
 #'   it is a session temporary table where there are some
 #'   ([dialect_spark_temp_tables()]) and a cached temporary view otherwise.
-#'   Athena/Presto/Trino have no temporary tables: it is a regular table in
-#'   the connection's database, which Athena writes as Parquet under
+#'   Athena/Presto/Trino and BigQuery have no temporary tables dbreg can use
+#'   ([dialect_regular_temp_tables()]): it is a regular table, which
+#'   `dialect_drop_table()` removes. Athena writes it as Parquet under
 #'   `getOption("dbreg.athena_tmp_location")` or else the connection's
-#'   `s3_staging_dir` (in a `dbreg_tmp/` prefix), and which
-#'   `dialect_drop_table()` removes with its S3 files.
+#'   `s3_staging_dir` (in a `dbreg_tmp/` prefix), and it is dropped with its
+#'   S3 files; on BigQuery it goes to the connection's default dataset (or
+#'   `getOption("dbreg.bigquery_tmp_dataset")`) and expires after a day.
 #' - `dialect_write_temp_table()`: creates one from an R data frame of
-#'   numbers: [DBI::dbWriteTable()], except on Spark and Athena, where the
+#'   numbers: [DBI::dbWriteTable()] (to a regular table on BigQuery), except
+#'   on Spark and Athena, where the
 #'   rows are written as literals in the SQL. Through the Spark ODBC driver,
 #'   `dbWriteTable()` fails on open-source Spark (which rejects its `CREATE
 #'   TABLE` and its parameterised `INSERT`) and has stored other rows than the
@@ -534,7 +559,15 @@ NULL
 
 #' @rdname dialect-temp-tables
 dialect_temp_name = function(backend, name) {
-  if (dialect_backend(backend) == "sqlserver") paste0("#", name) else name
+  backend = dialect_backend(backend)
+  dataset = getOption("dbreg.bigquery_tmp_dataset")
+  if (backend == "sqlserver") {
+    paste0("#", name)
+  } else if (backend == "bigquery" && !is.null(dataset)) {
+    paste0("`", dataset, ".", name, "`")
+  } else {
+    name
+  }
 }
 
 #' @rdname dialect-temp-tables
@@ -562,33 +595,58 @@ dialect_create_temp_table = function(backend, conn, name, select_sql) {
     # (a view left uncached would be recomputed by every reader). Replace
     # rather than fail, as above.
     glue("CREATE OR REPLACE TEMP TABLE {name} AS {select_sql}")
-  } else if (backend == "athena") {
-    # Athena/Presto/Trino: no temporary tables, so a regular table, dropped
-    # by dialect_drop_table(). Athena writes it to S3 and needs a location
-    # (empty, hence the random suffix) unless the workgroup has one.
-    # A workgroup that overrides client-side settings places the table itself
-    # (and rejects external_location): then retry without one, unless the
-    # location was set explicitly (fail rather than write elsewhere).
-    plain = glue("CREATE TABLE {name} AS {select_sql}")
-    location = athena_tmp_location(conn, name)
-    if (is.null(location)) {
-      plain
-    } else {
-      athena_tables[[name]] = location
-      located = glue(
-        "CREATE TABLE {name} WITH (format = 'PARQUET', ",
-        "external_location = {dialect_string_literal(backend, location)}) AS {select_sql}"
-      )
-      return(tryCatch(dbExecute(conn, located), error = function(e) {
-        rm(list = name, envir = athena_tables)
-        if (!is.null(getOption("dbreg.athena_tmp_location"))) stop(e)
-        tryCatch(dbExecute(conn, plain), error = function(e2) stop(e))
-      }))
-    }
+  } else if (dialect_regular_temp_tables(backend)) {
+    return(create_regular_table(backend, conn, name, select_sql))
   } else {
     glue("CREATE TEMPORARY TABLE {name} AS {select_sql}")
   }
   dbExecute(conn, sql)
+}
+
+# Athena/Presto/Trino and BigQuery: no temporary tables dbreg can use (none
+# on Athena; on BigQuery only in scripts and sessions, which bigrquery
+# doesn't open). A regular table instead, dropped by dialect_drop_table(),
+# with a clause that places it (Athena: S3, which needs an empty location,
+# hence the random suffix, unless the workgroup has one) or expires it after
+# a day in case it isn't dropped (BigQuery, where an existing one is
+# replaced rather than fail).
+create_regular_table = function(backend, conn, name, select_sql) {
+  sql = function(clause) paste(c(
+    if (backend == "bigquery") "CREATE OR REPLACE TABLE" else "CREATE TABLE",
+    name, clause, "AS", select_sql
+  ), collapse = " ")
+  if (backend == "bigquery") {
+    return(regular_table_hint(backend, dbExecute(conn, sql(paste0("OPTIONS (", bigquery_expiry, ")")))))
+  }
+  location = athena_tmp_location(conn, name)
+  if (is.null(location)) {
+    return(regular_table_hint(backend, dbExecute(conn, sql(NULL))))
+  }
+  # A workgroup that overrides client-side settings places the table itself
+  # (and rejects external_location): then retry without one, unless the
+  # location was set explicitly (fail rather than write elsewhere).
+  athena_tables[[name]] = location
+  located = paste0("WITH (format = 'PARQUET', external_location = ", dialect_string_literal(backend, location), ")")
+  tryCatch(dbExecute(conn, sql(located)), error = function(e) {
+    rm(list = name, envir = athena_tables)
+    if (!is.null(getOption("dbreg.athena_tmp_location"))) stop(e)
+    regular_table_hint(backend, tryCatch(dbExecute(conn, sql(NULL)), error = function(e2) stop(e)))
+  })
+}
+
+# (the expiry of BigQuery's regular tables)
+bigquery_expiry = "expiration_timestamp = TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)"
+
+# Evaluates `expr`, adding to a permission or missing-location error where
+# the regular tables go
+regular_table_hint = function(backend, expr) {
+  where = list(athena = c("Athena", "dbreg.athena_tmp_location"), bigquery = c("BigQuery", "dbreg.bigquery_tmp_dataset"))[[backend]]
+  tryCatch(expr, error = function(e) {
+    if (!grepl("denied|permission|not found|dataset|database|schema|location", conditionMessage(e), ignore.case = TRUE)) stop(e)
+    stop(conditionMessage(e), "\n[dbreg] ", where[1], " has no temporary tables dbreg can use, so it creates regular ",
+         "tables (named dbreg_*), which needs permission to create them where they go: see ?`dbreg-options` (",
+         "options(", where[2], ")).", call. = FALSE)
+  })
 }
 
 #' @rdname dialect-temp-tables
@@ -615,6 +673,14 @@ dialect_write_temp_table = function(backend, conn, name, data, max_bytes = 4 * 1
   backend = dialect_backend(backend)
   if (backend == "athena") {
     return(invisible(athena_write_temp_table(conn, name, data, max_bytes = min(max_bytes, 2e5))))
+  }
+  if (backend == "bigquery") {
+    # (a regular table, as in dialect_create_temp_table(); bigrquery reads
+    # the name without backticks)
+    return(invisible(regular_table_hint(backend, {
+      dbWriteTable(conn, gsub("`", "", name, fixed = TRUE), data, overwrite = TRUE)
+      dbExecute(conn, glue("ALTER TABLE {name} SET OPTIONS ({bigquery_expiry})"))
+    })))
   }
   if (backend != "spark") {
     return(invisible(dbWriteTable(conn, name, data, temporary = TRUE)))

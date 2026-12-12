@@ -65,7 +65,8 @@ expect_equal(as.numeric(fit[["nobs_orig"]]), as.numeric(nobs(ref)), info = "IV (
 
 # Backends without a NaN (or where it isn't handled yet): no clause
 expect_null(dbreg:::dialect_is_nan("sqlserver", "x"))
-expect_null(dbreg:::dialect_is_nan("bigquery", "x"))
+# BigQuery has IS_NAN()
+expect_equal(dbreg:::dialect_is_nan("bigquery", "x"), "IS_NAN(CAST(x AS FLOAT64))")
 # Postgres has no isnan(), but NaN = NaN there
 expect_equal(dbreg:::dialect_is_nan("postgres", "x"), "(CAST(x AS DOUBLE PRECISION) = CAST('NaN' AS DOUBLE PRECISION))")
 expect_equal(dbreg:::dialect_is_nan("spark", c("x", "y")), c("isnan(CAST(x AS DOUBLE))", "isnan(CAST(y AS DOUBLE))"))

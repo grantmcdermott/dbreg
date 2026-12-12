@@ -113,24 +113,29 @@
 #' - `dbreg.glm_max_iter`: Maximum number of iterations, and of step halvings
 #'   within one. Default `25`.
 #'
-#' @section Athena:
-#' Athena has no temporary tables, so the intermediate tables of the direct
-#' FE solver, alternating projections, GLMs and [dbbinsreg()] are regular
-#' tables in the connection's database (its `schema_name`), written as
-#' Parquet to S3 and deleted, with their files, when done. This needs
-#' permission to create and delete tables in that database (AWS Glue
-#' `CreateTable`, `GetTable`, `DeleteTable`) and to write, list and delete
-#' objects under the S3 location (`s3:PutObject`, `s3:ListBucket`,
-#' `s3:DeleteObject`). Without the last, the tables are dropped from the
-#' catalog but their files stay, with a warning naming the location. Tables
-#' (named `dbreg_*`) and files (under `dbreg_tmp/`) also stay if R exits
-#' before **dbreg** can clean up.
+#' @section Athena and BigQuery:
+#' Neither has temporary tables **dbreg** can use: Athena has none, and
+#' BigQuery has them only in scripts and sessions, which **bigrquery**
+#' doesn't open. So the intermediate tables of the direct FE solver,
+#' alternating projections, GLMs and [dbbinsreg()] are regular tables (named
+#' `dbreg_*`), deleted when done. This needs permission to create and delete
+#' tables where they go. Tables also stay if R exits before **dbreg** can
+#' delete them; on BigQuery each expires after a day.
 #'
 #' - `dbreg.athena_tmp_location`: S3 prefix (e.g. `"s3://bucket/tmp/"`)
-#'   under which these tables are written, in a `dbreg_tmp/` folder. Default
+#'   under which Athena writes these tables, as Parquet in a `dbreg_tmp/`
+#'   folder, in the connection's database (its `schema_name`). Default
 #'   `NULL`: the connection's `s3_staging_dir`. Where the workgroup
 #'   overrides client-side settings, tables go to its own output location
-#'   instead; that fallback is not used when this option is set.
+#'   instead; that fallback is not used when this option is set. Deleting a
+#'   table deletes its files, which needs `s3:ListBucket` and
+#'   `s3:DeleteObject` besides AWS Glue `CreateTable`, `GetTable` and
+#'   `DeleteTable` and `s3:PutObject`; without them the files stay, with a
+#'   warning naming the location.
+#' - `dbreg.bigquery_tmp_dataset`: BigQuery dataset for these tables, as
+#'   `"dataset"` or `"project.dataset"`. Default `NULL`: the connection's
+#'   default dataset. Set it when that dataset is read-only (e.g. a public
+#'   dataset, connected to with your own project as `billing`).
 #'
 #' @examples
 #' # Set an option for a block of code, then restore the previous value

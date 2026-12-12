@@ -45,6 +45,7 @@ expect_equal(lit("postgres", strings), lit("duckdb", strings))
 expect_equal(lit("spark", strings),
              c("'a'", "CONCAT('b', CHAR(92), 'c')", "CONCAT('d', CHAR(39), 'e')", "CHAR(92)", "''"), info = "Spark")
 expect_equal(lit("mysql", strings), c("'a'", "_utf8mb4 X'625C63'", "'d''e'", "_utf8mb4 X'5C'", "''"), info = "MySQL")
+expect_equal(lit("bigquery", c(strings, "x\ny")), c("'a'", "'b\\\\c'", "'d\\'e'", "'\\\\'", "''", "'x\\ny'"), info = "BigQuery")
 expect_equal(lit("spark", "it's a\\b"), "CONCAT('it', CHAR(39), 's a', CHAR(92), 'b')")
 expect_equal(lit(fake("spark_connection"), "d'e"), "CONCAT('d', CHAR(39), 'e')", info = "from a connection")
 # SQL Server reads a plain literal in the database's code page, so non-ASCII
@@ -133,6 +134,35 @@ for (conn in list(cluster, open_source)) {
     info = "other Spark: cached temporary views"
   )
 }
+
+## Regular tables for temporary ones: Athena and BigQuery (no databases needed) ----
+
+# A fake connection records the statements it is sent, and rejects those
+# matching `fail`. `info`: noctua's connection info (its S3 staging dir)
+setClass("FakeRegularConnection", representation(fail = "character", info = "list"))
+setMethod("dbExecute", "FakeRegularConnection", function(conn, statement, ...) {
+  sent[["sql"]] = c(sent[["sql"]], as.character(statement))
+  if (nzchar(conn@fail) && grepl(conn@fail, statement)) stop("Access Denied")
+  0L
+})
+regular = function(fail = "") new("FakeRegularConnection", fail = fail, info = list(s3_staging = "s3://b/stage/"))
+create = function(backend, conn, name) dbreg:::dialect_create_temp_table(backend, conn, name, "SELECT 1 AS a")
+
+athena = statements(create("athena", regular(), "t1"))
+expect_true(grepl("^CREATE TABLE t1 WITH \\(format = 'PARQUET', external_location = 's3://b/stage/dbreg_tmp/t1_[a-z0-9]{8}/'\\) AS SELECT 1 AS a$", athena),
+            info = "Athena: Parquet under the staging dir")
+expect_equal(statements(create("athena", regular("external_location"), "t2"))[2], "CREATE TABLE t2 AS SELECT 1 AS a",
+             info = "Athena: workgroup location when external_location is rejected")
+op = options(dbreg.athena_tmp_location = "s3://b/mine/")
+expect_error(create("athena", regular("external_location"), "t3"), "Access Denied", info = "Athena: no fallback from a set location")
+options(op)
+expect_equal(statements(create("bigquery", regular(), "t4")),
+             "CREATE OR REPLACE TABLE t4 OPTIONS (expiration_timestamp = TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)) AS SELECT 1 AS a",
+             info = "BigQuery: expiring table")
+expect_error(create("bigquery", regular("CREATE"), "t5"), "dbreg.bigquery_tmp_dataset", info = "BigQuery: where the tables go")
+op = options(dbreg.bigquery_tmp_dataset = "p.d")
+expect_equal(dbreg:::dialect_temp_name("bigquery", "t6"), "`p.d.t6`", info = "BigQuery: dataset from the option")
+options(op)
 
 # R numbers go to Spark as literals (its ODBC driver miswrites data frames),
 # in several statements past max_bytes

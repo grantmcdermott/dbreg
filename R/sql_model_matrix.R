@@ -171,7 +171,7 @@ get_column_info = function(conn, table, vars, level_vars = character()) {
     types[[v]] = if (is_cat) "factor" else "numeric"
     if (is_cat || v %in% level_vars) {
       # All distinct levels (a sample could miss rare levels)
-      lvl_query = glue("SELECT DISTINCT {v} FROM (SELECT {v} {from_sql}) lvl WHERE {v} IS NOT NULL ORDER BY {v}")
+      lvl_query = glue("SELECT DISTINCT {v} FROM (SELECT {v} {from_sql}) dbreg_lvl WHERE {v} IS NOT NULL ORDER BY {v}")
       # Sorted in R, as factor() does (and so fixest and lm()), not in the
       # database's collation: DuckDB sorts byte-wise ("B" before "a"), so
       # the reference level, and every factor coefficient, would differ.

@@ -135,25 +135,30 @@ within one. Default \code{25}.
 }
 }
 
-\section{Athena}{
+\section{Athena and BigQuery}{
 
-Athena has no temporary tables, so the intermediate tables of the direct
-FE solver, alternating projections, GLMs and \code{\link[=dbbinsreg]{dbbinsreg()}} are regular
-tables in the connection's database (its \code{schema_name}), written as
-Parquet to S3 and deleted, with their files, when done. This needs
-permission to create and delete tables in that database (AWS Glue
-\code{CreateTable}, \code{GetTable}, \code{DeleteTable}) and to write, list and delete
-objects under the S3 location (\code{s3:PutObject}, \code{s3:ListBucket},
-\code{s3:DeleteObject}). Without the last, the tables are dropped from the
-catalog but their files stay, with a warning naming the location. Tables
-(named \verb{dbreg_*}) and files (under \verb{dbreg_tmp/}) also stay if R exits
-before \strong{dbreg} can clean up.
+Neither has temporary tables \strong{dbreg} can use: Athena has none, and
+BigQuery has them only in scripts and sessions, which \strong{bigrquery}
+doesn't open. So the intermediate tables of the direct FE solver,
+alternating projections, GLMs and \code{\link[=dbbinsreg]{dbbinsreg()}} are regular tables (named
+\verb{dbreg_*}), deleted when done. This needs permission to create and delete
+tables where they go. Tables also stay if R exits before \strong{dbreg} can
+delete them; on BigQuery each expires after a day.
 \itemize{
 \item \code{dbreg.athena_tmp_location}: S3 prefix (e.g. \code{"s3://bucket/tmp/"})
-under which these tables are written, in a \verb{dbreg_tmp/} folder. Default
+under which Athena writes these tables, as Parquet in a \verb{dbreg_tmp/}
+folder, in the connection's database (its \code{schema_name}). Default
 \code{NULL}: the connection's \code{s3_staging_dir}. Where the workgroup
 overrides client-side settings, tables go to its own output location
-instead; that fallback is not used when this option is set.
+instead; that fallback is not used when this option is set. Deleting a
+table deletes its files, which needs \code{s3:ListBucket} and
+\code{s3:DeleteObject} besides AWS Glue \code{CreateTable}, \code{GetTable} and
+\code{DeleteTable} and \code{s3:PutObject}; without them the files stay, with a
+warning naming the location.
+\item \code{dbreg.bigquery_tmp_dataset}: BigQuery dataset for these tables, as
+\code{"dataset"} or \code{"project.dataset"}. Default \code{NULL}: the connection's
+default dataset. Set it when that dataset is read-only (e.g. a public
+dataset, connected to with your own project as \code{billing}).
 }
 }
 

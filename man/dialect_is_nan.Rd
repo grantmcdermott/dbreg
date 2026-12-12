@@ -15,11 +15,11 @@ dialect_is_nan(backend, x)
 SQL predicate(s), or \code{NULL}.
 }
 \description{
-On DuckDB, Spark and Postgres a floating-point NaN is a value, not a
+On DuckDB, Spark, Postgres and BigQuery a floating-point NaN is a value, not a
 \code{NULL}: it passes \verb{IS NOT NULL}, sorts above every number (so a NaN weight
 passes \verb{> 0}) and turns every sum it enters into NaN. Postgres has no
 \code{isnan()}, but there NaN equals NaN (also for \code{NUMERIC}). SQL Server, MySQL
 and SQLite store no NaN. \code{NULL} is returned for those and for the backends
-where NaN is not handled yet (e.g. BigQuery, Athena).
+where NaN is not handled yet (e.g. Athena).
 }
 \keyword{internal}

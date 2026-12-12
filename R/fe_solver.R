@@ -409,11 +409,15 @@ fe_key_sql = function(fe, from_statement) {
 #' @param tables Tables of `fe_key_sql()`, one per FE.
 #' @return `fe_index()`: list(tables, G), G the numbers of levels.
 fe_index = function(conn, tables) {
-  sizes = lapply(tables, function(tb) dbGetQuery(conn, paste0("SELECT COUNT(*) AS g, COUNT(*) - COUNT(dbreg_key) AS nulls FROM ", tb)))
-  if (any(vapply(sizes, function(x) as.numeric(x[["nulls"]]) > 0, logical(1)))) {
+  # (one query, each table read once)
+  sizes = dbGetQuery(conn, paste(sprintf(
+    "SELECT %d AS k, COUNT(*) AS g, COUNT(*) - COUNT(dbreg_key) AS n_null FROM %s", seq_along(tables), tables
+  ), collapse = " UNION ALL "))
+  sizes = sizes[order(sizes[["k"]]), ]
+  if (any(as.numeric(sizes[["n_null"]]) > 0)) {
     fe_unsolved("missing fixed effect values")
   }
-  list(tables = tables, G = vapply(sizes, function(x) as.numeric(x[["g"]]), numeric(1)))
+  list(tables = tables, G = as.numeric(sizes[["g"]]))
 }
 
 #' Columns of the rows of a direct FE solve

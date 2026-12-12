@@ -17,11 +17,22 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 ### Bug fixes
 
-- Athena: the direct FE solver, alternating projections, GLMs and
-  `dbbinsreg()` failed, because Athena has no temporary tables. **dbreg** now
-  creates regular Parquet tables under the connection's `s3_staging_dir`
-  (or `options(dbreg.athena_tmp_location)`) and deletes them, with their S3
-  files, when done.
+- Athena and BigQuery: the direct FE solver, alternating projections, GLMs
+  and `dbbinsreg()` failed, because Athena has no temporary tables and
+  BigQuery has them only in multi-statement scripts and sessions (and
+  **bigrquery** runs each query as a job of its own). **dbreg** now creates
+  regular tables and deletes them when done.
+  - On Athena, Parquet tables under the connection's `s3_staging_dir` (or
+    `options(dbreg.athena_tmp_location)`), deleted with their S3 files.
+  - On BigQuery, tables in the connection's default dataset (or
+    `options(dbreg.bigquery_tmp_dataset)`), which also expire after a day in
+    case R exits before they are deleted.
+- BigQuery: factor and `i()` levels containing a quote or a backslash caused
+  a syntax error, and floating-point `NaN` passed as a value (#106).
+  Clustering by a regressor or FE under `strategy = "compress"` (e.g.
+  `y ~ x | year, vcov = ~year`) and factor columns named `lvl` also failed
+  there, and `dbbinsreg()` sampling used `RANDOM()`, which BigQuery spells
+  `RAND()`.
 
 ## v0.0.4
 

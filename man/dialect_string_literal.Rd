@@ -27,6 +27,8 @@ matched no row. Server settings change both rules, so strings with these
 characters are written without them: on Spark as the concatenation of the
 other pieces and of \code{CHAR()} codes, on MySQL as a hexadecimal literal
 (which, unlike \code{CHAR()}, compares under the column's collation there).
+BigQuery reads only backslash escapes (no doubled quote): there a
+backslash, quote, newline or carriage return is escaped with a backslash.
 }
 \details{
 SQL Server reads a plain literal in the database's code page, so a
