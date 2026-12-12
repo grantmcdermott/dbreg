@@ -409,8 +409,8 @@ fe_key_sql = function(fe, from_statement) {
 #' @param tables Tables of `fe_key_sql()`, one per FE.
 #' @return `fe_index()`: list(tables, G), G the numbers of levels.
 fe_index = function(conn, tables) {
-  sizes = lapply(tables, function(tb) dbGetQuery(conn, paste0("SELECT COUNT(*) AS g, COUNT(*) - COUNT(dbreg_key) AS nulls FROM ", tb)))
-  if (any(vapply(sizes, function(x) as.numeric(x[["nulls"]]) > 0, logical(1)))) {
+  sizes = lapply(tables, function(tb) dbGetQuery(conn, paste0("SELECT COUNT(*) AS g, COUNT(*) - COUNT(dbreg_key) AS n_null FROM ", tb)))
+  if (any(vapply(sizes, function(x) as.numeric(x[["n_null"]]) > 0, logical(1)))) {
     fe_unsolved("missing fixed effect values")
   }
   list(tables = tables, G = vapply(sizes, function(x) as.numeric(x[["g"]]), numeric(1)))
