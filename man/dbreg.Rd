@@ -120,9 +120,9 @@ With \code{"nested"}, fixed effects that are nested within a cluster variable
 (any of them, with multiway clustering) are excluded from K in the CR1
 correction, matching the default of \code{fixest::feols()} (\code{K.fixef = "nonnested"}). As there, a fixed effect that is also a cluster variable
 (e.g. \verb{y ~ x | firm, vcov = ~firm}) is nested without a check; other fixed
-effects are checked with one query each, unless every cluster variable is
+effects are checked in one extra query, unless every cluster variable is
 a fixed effect. With \code{"full"}, all parameters (including fixed effect
-dummies) are counted in K, which skips those queries. Only applies to
+dummies) are counted in K, which skips that query. Only applies to
 strategies with fixed effects (Mundlak uses explicit group mean regressors,
 not FE dummies). The difference only matters with few observations per FE
 level.}
