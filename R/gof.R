@@ -2,7 +2,10 @@
 #'
 #' @param object A `dbreg` object.
 #' @param ... Additional arguments (currently unused)
-#' @return Named vector with r2, adj_r2, and rmse (for GLMs, the deviance)
+#' @return Named vector with r2, adj_r2, and rmse (for GLMs, the deviance).
+#'   Models fit by demeaning (`strategy = "demean"`) see only the demeaned
+#'   outcome, so they report the within R2 and adjusted within R2 instead
+#'   (`within_r2`, `adj_within_r2`), as fixest's `wr2` and `war2`.
 #' @examples
 #' mod = dbreg(Temp ~ Wind | Month, data = airquality)
 #' gof(mod)
@@ -23,8 +26,12 @@ gof = function(object, ...) {
   }
   
   r2_val = 1 - rss / tss
-  adj_r2_val = 1 - (rss / df_res) / (tss / (nobs - 1))
   rmse_val = sqrt(rss / nobs)
-  
+  within_df = attr(object[["vcov"]], "within_df")
+  if (!is.null(within_df)) {
+    return(c(within_r2 = r2_val, adj_within_r2 = 1 - (rss / df_res) / (tss / within_df), rmse = rmse_val))
+  }
+  adj_r2_val = 1 - (rss / df_res) / (tss / (nobs - 1))
+
   c(r2 = r2_val, adj_r2 = adj_r2_val, rmse = rmse_val)
 }

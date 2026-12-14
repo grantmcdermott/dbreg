@@ -67,6 +67,8 @@ glance.dbreg = function(x, ...) {
   data.frame(
     r.squared = gof_vals["r2"],
     adj.r.squared = gof_vals["adj_r2"],
+    within.r.squared = gof_vals["within_r2"],
+    adj.within.r.squared = gof_vals["adj_within_r2"],
     rmse = gof_vals["rmse"],
     nobs = x[["nobs_orig"]],
     df.residual = x[["df_residual"]],

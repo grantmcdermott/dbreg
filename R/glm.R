@@ -288,7 +288,7 @@ glm_strategy = function(inputs) {
 execute_glm_strategy = function(inputs, chosen_strategy) {
   env2env(inputs, environment(), c(
     "conn", "fml", "fe", "yvar", "xvars", "weights", "intercept", "family",
-    "from_statement", "vcov_type_req", "ssc", "verbose", "offset"
+    "from_statement", "vcov_type_req", "verbose", "offset"
   ))
   fsql = glm_family_sql(family, conn)
   binomial = fsql[["binomial"]]
@@ -696,10 +696,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   p = length(fit[["x"]])
   df_fe = if (length(fe)) sum(n_fe_levels) - (length(fe) - 1) else 0
   df_res = max(n_total - p - df_fe, 1)
-  n_params = p + df_fe
-  if (vcov_type_req == "cluster" && ssc == "nested") {
-    n_params = n_params - nested_fe_df(inputs, from_statement)
-  }
+  n_params = p + df_fe - nested_fe_df(inputs, n_fe_levels, from_statement)
   fixed_dispersion = glm_fixed_dispersion(family)
   # iid, as fixest: the dispersion (1, or the Pearson statistic over df_res,
   # i.e. the last step's RSS over it) times (n - 1) / (n - K). Recompute
@@ -723,7 +720,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   est[["vcov"]] = fix_multiway_vcov(est[["vcov"]])
 
   list(
-    coeftable = gen_coeftable(est[["coef"]], est[["vcov"]], if (fixed_dispersion) Inf else df_res),
+    coeftable = gen_coeftable(est[["coef"]], est[["vcov"]], df_res, family),
     vcov = est[["vcov"]],
     fml = fml,
     yvar = yvar,

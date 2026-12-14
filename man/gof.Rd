@@ -12,7 +12,10 @@ gof(object, ...)
 \item{...}{Additional arguments (currently unused)}
 }
 \value{
-Named vector with r2, adj_r2, and rmse (for GLMs, the deviance)
+Named vector with r2, adj_r2, and rmse (for GLMs, the deviance).
+Models fit by demeaning (\code{strategy = "demean"}) see only the demeaned
+outcome, so they report the within R2 and adjusted within R2 instead
+(\code{within_r2}, \code{adj_within_r2}), as fixest's \code{wr2} and \code{war2}.
 }
 \description{
 Calculate goodness-of-fit metrics for dbreg objects

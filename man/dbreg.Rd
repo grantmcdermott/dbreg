@@ -16,7 +16,7 @@ dbreg(
   compress_ratio = NULL,
   compress_nmax = 1e+06,
   cluster = NULL,
-  ssc = c("full", "nested"),
+  ssc = c("nested", "full"),
   sql_only = FALSE,
   data_only = FALSE,
   drop_missings = TRUE,
@@ -78,6 +78,9 @@ be mixed, e.g. \code{~firm^product + year}, up to four-way. Multiway clustered
 SEs use the smallest number of clusters G in the G/(G-1) correction and,
 when the variance matrix is not positive semi-definite, set its negative
 eigenvalues to zero (with a warning), matching \code{fixest::feols()} defaults.
+Clustered p-values and confidence intervals use G - 1 degrees of freedom
+(the smallest G with multiway clustering), as \strong{fixest} does by default,
+rather than the residual degrees of freedom.
 Note that \code{"hc1"} and clustered SEs require a second pass over the data
 unless \code{strategy = "compress"} to construct the residuals.}
 
@@ -112,16 +115,17 @@ vector (e.g., \code{c("firm", "year")} for two-way or \code{"firm^year"} for
 interacted clustering).}
 
 \item{ssc}{Character string controlling the small-sample correction for
-clustered standard errors. Options are \code{"full"} (default) or \code{"nested"}.
-With \code{"full"}, all parameters (including fixed effect dummies) are counted
-in K for the CR1 correction. With \code{"nested"}, fixed effects that are nested
-within the cluster variable (any of them, with multiway clustering) are
-excluded from K, matching the default
-behavior of \code{fixest::feols}. Only applies to \code{"compress"} and \code{"demean"}
-strategies (Mundlak uses explicit group mean regressors, not FE dummies).
-This distinction only matters for small samples. For large datasets
-(\code{dbreg}'s target use case), the difference is negligible and hence we
-default to the simple \code{"full"} option.}
+clustered standard errors. Options are \code{"nested"} (default) or \code{"full"}.
+With \code{"nested"}, fixed effects that are nested within a cluster variable
+(any of them, with multiway clustering) are excluded from K in the CR1
+correction, matching the default of \code{fixest::feols()} (\code{K.fixef = "nonnested"}). As there, a fixed effect that is also a cluster variable
+(e.g. \verb{y ~ x | firm, vcov = ~firm}) is nested without a check; other fixed
+effects are checked in one extra query, unless every cluster variable is
+a fixed effect. With \code{"full"}, all parameters (including fixed effect
+dummies) are counted in K, which skips that query. Only applies to
+strategies with fixed effects (Mundlak uses explicit group mean regressors,
+not FE dummies). The difference only matters with few observations per FE
+level.}
 
 \item{sql_only}{Logical indicating whether only the underlying compression
 SQL query should be returned (i.e., no computation will be performed).

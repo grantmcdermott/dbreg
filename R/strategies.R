@@ -126,7 +126,7 @@ execute_demean_strategy = function(inputs) {
     c(
       "from_statement", "conn", "sql_only", "data_only",
       "vcov_type_req", "fml", "fe", "xvars", "yvar", "verbose", "weights",
-      "compression_ratio_est", "ssc"
+      "compression_ratio_est"
     )
   )
   # Expand factors and interactions to SQL expressions (numeric terms pass
@@ -185,13 +185,7 @@ execute_demean_strategy = function(inputs) {
   
   # Compute meat matrix if needed (HC1 or cluster)
   meat = fit_meat(fit, frame, yvar, inputs)
-  n_params_cluster = p_kept + df_fe  # K for CR1 correction
-  if (vcov_type_req == "cluster") {
-    # For ssc = "nested", exclude nested FE levels from K
-    if (ssc == "nested") {
-      n_params_cluster = p_kept + df_fe - nested_fe_df(inputs)
-    }
-  }
+  n_params_cluster = p_kept + df_fe - nested_fe_df(inputs, n_fe_levels)  # K for CR1
   
   vcov_mat = compute_vcov(
     vcov_type = vcov_type_req,
@@ -205,6 +199,7 @@ execute_demean_strategy = function(inputs) {
   )
   attr(vcov_mat, "rss") = rss
   attr(vcov_mat, "tss") = moment_tss(S, yvar)
+  attr(vcov_mat, "within_df") = n_total - df_fe  # TSS is of demeaned y
 
   vcov_mat = fix_multiway_vcov(vcov_mat)
   coeftable = gen_coeftable(betahat, vcov_mat, df_res)
@@ -434,7 +429,7 @@ execute_compress_strategy = function(inputs) {
     c(
       "has_interactions", "conn", "sql_only", "data_only", "vcov_type_req",
       "fml", "fe", "xvars", "weights", "yvar", "verbose", "intercept",
-      "compression_ratio_est", "ssc"
+      "compression_ratio_est"
     )
   )
   from_statement = inputs[["from_statement"]]
@@ -546,6 +541,13 @@ execute_compress_strategy = function(inputs) {
   if (ncol(X) == 0) {
     stop("Design matrix has zero columns.")
   }
+  term_labels = c("(Intercept)", attr(terms(reformulate(c(design_vars, fe))), "term.labels"))
+  fe_cols = colnames(X)[term_labels[attr(X, "assign") + 1] %in% fe]
+  # FE dummies first, so that the collinearity check drops a regressor the FE
+  # absorb rather than a dummy, as demean and fixest do (the formula's column
+  # order is restored after the solve)
+  x_cols = colnames(X)
+  if (length(fe)) X = X[, order(!x_cols %in% c("(Intercept)", fe_cols)), drop = FALSE]
   # Variables far from zero are centered (#97): the regressors here, and the
   # outcome in a second pass over the data. The fit is on the shifted
   # variables until uncenter_fit().
@@ -589,6 +591,12 @@ execute_compress_strategy = function(inputs) {
     betahat = matrix(betahat, ncol = 1)
   }
   rownames(betahat) = colnames(X)
+  if (length(fe)) {
+    o = order(match(colnames(X), x_cols))
+    X = X[, o, drop = FALSE]
+    betahat = betahat[o, , drop = FALSE]
+    XtX_inv = XtX_inv[o, o, drop = FALSE]
+  }
   # Fitted values of the shifted outcome
   yhat = as.numeric(X %*% betahat) - if (has_const) 0 else y_center
 
@@ -597,7 +605,16 @@ execute_compress_strategy = function(inputs) {
   sum_wy_sq = compressed_dat[["dbreg_sum_wy_sq"]]
   rss_g = sum_wy_sq - 2 * yhat * sum_wy + sum_w * (yhat^2)
   rss_total = sum(rss_g)
-  df_res = max(nobs_orig - ncol(X), 1)
+  # Parameters as fixest and the demean strategy count them (fixest's
+  # K.exact = FALSE): the kept slopes plus sum(levels) - (n_fe - 1) for the
+  # FE and intercept, however many FE dummies were dropped as collinear
+  fe_levels = vapply(fe, function(f) length(unique(model_data[[f]])), numeric(1))
+  n_params = if (length(fe)) {
+    sum(!colnames(X) %in% c(fe_cols, "(Intercept)")) + sum(fe_levels) - (length(fe) - 1)
+  } else {
+    ncol(X)
+  }
+  df_res = max(nobs_orig - n_params, 1)
 
   # Calculate TSS for R2
   sum_wy_total = sum(compressed_dat[["dbreg_sum_wy"]])
@@ -607,7 +624,7 @@ execute_compress_strategy = function(inputs) {
   
   # For clustered SEs, need to query cluster-by-cell stats
   meat = NULL
-  n_params_cluster = ncol(X)  # K for CR1 correction
+  n_params_cluster = n_params - nested_fe_df(inputs, fe_levels, from_statement)  # K for CR1
   if (vcov_type_req == "hc1" && !is.null(weights)) {
     sum_w2 = compressed_dat[["dbreg_sum_w2"]]
     sum_w2y = compressed_dat[["dbreg_sum_w2y"]]
@@ -630,10 +647,6 @@ execute_compress_strategy = function(inputs) {
       compute_meat_cluster_compress_sql(inputs, cells_from, group_cols, compressed_dat[["dbreg_cell"]], X, list(yhat), y_shift = y_center)[[1]]
     } else {
       compute_meat_cluster_compress(inputs, cells_from, group_cols, compressed_dat, X, yhat, y_shift = y_center)
-    }
-    # For ssc = "nested", exclude nested FE levels from K
-    if (ssc == "nested") {
-      n_params_cluster = ncol(X) - nested_fe_df(inputs, from_statement)
     }
   }
   
@@ -662,7 +675,7 @@ execute_compress_strategy = function(inputs) {
   is_coef = all_coef_names != "(Intercept)" & grepl(design_pattern, all_coef_names)
   coef_names = all_coef_names[is_coef]
   vcov_mat = fix_multiway_vcov(vcov_mat, if (length(fe)) is_coef else TRUE)
-  coeftable = gen_coeftable(betahat, vcov_mat, max(nobs_orig - ncol(X), 1))
+  coeftable = gen_coeftable(betahat, vcov_mat, df_res)
 
   return(
     list(
@@ -682,58 +695,57 @@ execute_compress_strategy = function(inputs) {
       strategy = "compress",
       compression_ratio = compression_ratio,
       compression_ratio_est = compression_ratio_est,
-      df_residual = max(nobs_orig - ncol(X), 1)
+      df_residual = df_res
     )
   )
 }
 
-#' Degrees of freedom of FE variables nested within cluster variable
-#' 
-#' For ssc = "nested", we exclude an FE's parameters from K if the FE is nested
-#' within the cluster variable (i.e., each FE value belongs to exactly one
-#' cluster). Matching fixest, each nested FE contributes G - 1 parameters (its
-#' levels less one for the absorbed intercept), so the result is
-#' sum(G_j - 1) over nested FEs. With multiway clustering an FE counts as
-#' nested if it is nested in any cluster dimension; in an interacted one
-#' (`a^b`) if it is nested in each of its variables.
-#' 
+#' Degrees of freedom of FE nested in the clusters
+#'
+#' Under `ssc = "nested"` with clustered SEs, the FE parameters left out of K
+#' for the CR1 correction, as fixest's default `K.fixef = "nonnested"`: the
+#' levels less one, summed over the FE nested in a cluster dimension (each FE
+#' value in a single cluster; in an interacted one, `a^b`, in a single value
+#' of each variable). As fixest, an FE that is itself a cluster dimension is
+#' nested without a check, and if every cluster dimension is an FE the other
+#' FE are not checked. The rest are checked in one scan, which groups the
+#' rows by the FE and cluster columns.
+#'
+#' @param fe_levels Number of levels of each FE, in the order of `fe`.
+#' @return 0 unless `ssc = "nested"` with clustered SEs.
 #' @keywords internal
-nested_fe_df = function(inputs, from_statement = inputs[["from_statement"]]) {
-  env2env(inputs, environment(), c("conn", "fe", "cluster_var", "cluster_dims"))
-  if (is.null(fe) || length(fe) == 0 || is.null(cluster_var)) {
-    return(0L)
+nested_fe_df = function(inputs, fe_levels, from_statement = inputs[["from_statement"]]) {
+  env2env(inputs, environment(), c("conn", "fe", "cluster_var", "cluster_dims", "ssc", "vcov_type_req"))
+  if (!identical(vcov_type_req, "cluster") || !identical(ssc, "nested") || !length(fe)) {
+    return(0)
   }
-  backend = detect_backend(conn)
-  nested_df = 0L
-  for (f in fe) {
-    # Nested iff no FE value spans more than one cluster of some dimension
-    nested_sql = function(dim) dialect_limit(
-      backend,
-      glue(
-        "SELECT {f} FROM (SELECT * {from_statement}) t GROUP BY {f} HAVING ",
-        paste(sprintf("COUNT(DISTINCT %s) > 1", dim), collapse = " OR ")
-      ),
-      1
+  dims = vapply(cluster_dims, paste, character(1), collapse = "^")
+  nested = fe %in% dims
+  if (!all(nested) && !all(dims %in% fe)) {
+    check = which(!nested)
+    cols = paste(unique(c(fe[check], cluster_var)), collapse = ", ")
+    # (FE i is nested in dimension j if none of its levels spans two clusters)
+    ij = expand.grid(i = check, j = seq_along(cluster_dims))
+    parts = sprintf(
+      "SELECT %d AS dbreg_fe, COUNT(*) AS dbreg_bad FROM (SELECT %s FROM dbreg_nest GROUP BY %s HAVING %s) dbreg_n%d",
+      ij[["i"]], fe[ij[["i"]]], fe[ij[["i"]]],
+      vapply(cluster_dims[ij[["j"]]], function(d) paste(sprintf("COUNT(DISTINCT %s) > 1", d), collapse = " OR "), character(1)),
+      seq_len(nrow(ij))
     )
-    count_sql = glue("SELECT COUNT(DISTINCT {f}) AS n FROM (SELECT * {from_statement}) t")
-    is_nested = function() {
-      for (dim in cluster_dims) if (nrow(dbGetQuery(conn, nested_sql(dim))) == 0) return(TRUE)
+    with = paste0("WITH dbreg_nest AS (SELECT ", cols, " FROM (SELECT * ", from_statement, ") t GROUP BY ", cols, ")\n")
+    nested[check] = tryCatch({
+      res = db_query_union(conn, with, parts)
+      check %in% res[["dbreg_fe"]][as.numeric(res[["dbreg_bad"]]) == 0]
+    }, error = function(e) {
+      # Fall back to keeping the FE in K (larger, conservative SEs), but say so
+      warning(
+        "[dbreg] Could not check whether the fixed effects are nested in '",
+        paste(cluster_var, collapse = "', '"), "' (", conditionMessage(e), "). Treating them as not nested ",
+        "for the ssc = \"nested\" correction.",
+        call. = FALSE
+      )
       FALSE
-    }
-    n_levels = tryCatch(
-      if (is_nested()) db_query(conn, count_sql)[["n"]] else 0L,
-      error = function(e) {
-        # Fall back to keeping the FE in K (larger, conservative SEs), but say so
-        warning(
-          "[dbreg] Could not check whether fixed effect '", f, "' is nested in '",
-          paste(cluster_var, collapse = "', '"), "' (", conditionMessage(e), "). Treating it as not nested ",
-          "for the ssc = \"nested\" correction.",
-          call. = FALSE
-        )
-        0L
-      }
-    )
-    nested_df = nested_df + max(as.integer(n_levels) - 1L, 0L)
+    })
   }
-  nested_df
+  sum(pmax(fe_levels[nested] - 1, 0))
 }

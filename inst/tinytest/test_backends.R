@@ -237,6 +237,7 @@ dat = data.frame(
 )
 dat$cl = sample.int(15L, n, TRUE)
 dat$fec = sprintf("f%02d", dat$fe1) # 30-level factor regressor
+dat$fe1g = sprintf("g%d", (dat$fe1 - 1) %/% 5) # fe1 is nested in it
 dat$z = dat$x1 + rnorm(n)
 dat$d = 0.5 * dat$z + rnorm(n)
 dat$y = 1 + 0.7 * dat$x1 - 0.3 * dat$x2 + 0.4 * dat$d + 0.2 * dat$d1 + sin(dat$fe1) + dat$fe2 / 10 + rnorm(n)
@@ -304,6 +305,9 @@ cases = list(
   list(label = "demean 1 FE",
        db = function(conn) dbreg(y ~ x1 + x2 | fe1, conn = conn, table = "dat", strategy = "demean", vcov = ~cl),
        ref = fx(y ~ x1 + x2 | fe1, vcov = ~cl)),
+  list(label = "demean 2 FE, one nested in a multiway cluster (ssc nested)",
+       db = function(conn) dbreg(y ~ x1 + x2 | fe1 + fe2, conn = conn, table = "dat", strategy = "demean", vcov = ~fe1g + cl),
+       ref = fx(y ~ x1 + x2 | fe1 + fe2, vcov = ~fe1g + cl), tol = tol_ap),
   list(label = "demean 2 FE",
        db = function(conn) dbreg(y ~ x1 + x2 | fe1 + fe2, conn = conn, table = "dat", strategy = "demean"),
        ref = fx(y ~ x1 + x2 | fe1 + fe2, vcov = "iid"), tol = tol_ap, solvers = TRUE),

@@ -1,8 +1,7 @@
 library(fixest)
 library(dbreg)
 
-# Multiway (~a + b) and interacted (~a^b) clustering, against fixest. As in
-# test_trade.R, ssc(K.fixef = "full") matches dbreg's default ssc = "full".
+# Multiway (~a + b) and interacted (~a^b) clustering, against fixest.
 
 data("trade", package = "fixest")
 trade$ld = log(trade$dist_km)
@@ -14,7 +13,7 @@ ses = function(x) setNames(x$coeftable[, "std.error"], rownames(x$coeftable))
 fse = function(x) {s = se(x); setNames(as.numeric(s), names(s))}
 check = function(fml, vcov, strategy = "auto", weights = NULL) {
   db = dbreg(fml, data = trade, vcov = vcov, strategy = strategy, weights = weights)
-  fx = feols(fml, data = trade, vcov = vcov, ssc = ssc(K.fixef = "full"), fixef.rm = "none",
+  fx = feols(fml, data = trade, vcov = vcov, fixef.rm = "none",
     weights = if (!is.null(weights)) reformulate(weights))
   expect_equal(ses(db)[names(fse(fx))], fse(fx), tolerance = tol, info = paste(deparse(fml), deparse(vcov), strategy))
 }
@@ -50,10 +49,10 @@ expect_equal(ses(db)[["ld"]], fse(fx)[["ld"]], tolerance = tol)
 
 # Poisson and IV
 db = dbreg(Euros ~ ld | Year, data = trade, family = "poisson", vcov = twoway)
-fx = fepois(Euros ~ ld | Year, data = trade, vcov = twoway, ssc = ssc(K.fixef = "full"))
+fx = fepois(Euros ~ ld | Year, data = trade, vcov = twoway)
 expect_equal(ses(db)[["ld"]], fse(fx)[["ld"]], tolerance = tol)
 db = dbivreg(ly ~ 1 | Year | ld ~ Euros, data = trade, vcov = twoway)
-fx = feols(ly ~ 1 | Year | ld ~ Euros, data = trade, vcov = twoway, ssc = ssc(K.fixef = "full"))
+fx = feols(ly ~ 1 | Year | ld ~ Euros, data = trade, vcov = twoway)
 expect_equal(ses(db)[["ld"]], fse(fx)[["fit_ld"]], tolerance = tol)
 
 # Equivalent specifications, and the number of clusters per dimension

@@ -2,17 +2,24 @@
 % Please edit documentation in R/strategies.R
 \name{nested_fe_df}
 \alias{nested_fe_df}
-\title{Degrees of freedom of FE variables nested within cluster variable}
+\title{Degrees of freedom of FE nested in the clusters}
 \usage{
-nested_fe_df(inputs, from_statement = inputs[["from_statement"]])
+nested_fe_df(inputs, fe_levels, from_statement = inputs[["from_statement"]])
+}
+\arguments{
+\item{fe_levels}{Number of levels of each FE, in the order of \code{fe}.}
+}
+\value{
+0 unless \code{ssc = "nested"} with clustered SEs.
 }
 \description{
-For ssc = "nested", we exclude an FE's parameters from K if the FE is nested
-within the cluster variable (i.e., each FE value belongs to exactly one
-cluster). Matching fixest, each nested FE contributes G - 1 parameters (its
-levels less one for the absorbed intercept), so the result is
-sum(G_j - 1) over nested FEs. With multiway clustering an FE counts as
-nested if it is nested in any cluster dimension; in an interacted one
-(\code{a^b}) if it is nested in each of its variables.
+Under \code{ssc = "nested"} with clustered SEs, the FE parameters left out of K
+for the CR1 correction, as fixest's default \code{K.fixef = "nonnested"}: the
+levels less one, summed over the FE nested in a cluster dimension (each FE
+value in a single cluster; in an interacted one, \code{a^b}, in a single value
+of each variable). As fixest, an FE that is itself a cluster dimension is
+nested without a check, and if every cluster dimension is an FE the other
+FE are not checked. The rest are checked in one scan, which groups the
+rows by the FE and cluster columns.
 }
 \keyword{internal}

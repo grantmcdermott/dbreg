@@ -184,7 +184,8 @@ compute_score_meat = function(
         r, pairs[, 1], pairs[, 2]
       )
     }))
-    sql = paste0(cte_sql, ",\nmeat AS (SELECT ", paste(terms, collapse = ", "), " FROM ", rows_sql, ")\nSELECT * FROM meat")
+    prefix = paste0(cte_sql, ",\nmeat AS (SELECT ", paste(terms, collapse = ", "), " FROM ", rows_sql, ")\n")
+    parts = "SELECT * FROM meat"
   } else {
     w = if (is.null(weights_expr)) NULL else as_double(weights_expr)
     u = outer(idx, seq_along(resid), function(i, r) sprintf("score_%d_%d", r, i))
@@ -194,14 +195,14 @@ compute_score_meat = function(
       u
     )
     cl = paste(cluster_var, collapse = ", ")
-    sql = paste0(
+    prefix = paste0(
       cte_sql,
       ",\ndbreg_cl_fine AS (\n  SELECT ", cl, ", ", paste(terms, collapse = ", "),
-      "\n  FROM ", cte_name, "\n  GROUP BY ", cl, "\n)\n",
-      sql_cluster_meats("dbreg_cl_fine", cluster_var, c(u), cluster_meat_products(u), inputs)
+      "\n  FROM ", cte_name, "\n  GROUP BY ", cl, "\n)\n"
     )
+    parts = sql_cluster_meats("dbreg_cl_fine", cluster_var, c(u), cluster_meat_products(u), inputs)
   }
-  res = db_query(conn, sql)
+  res = db_query_union(conn, prefix, parts)
 
   meats = lapply(seq_along(resid), function(r) {
     if (vcov_type == "hc1") {
@@ -243,6 +244,8 @@ compute_score_meat = function(
 #' @param u Names of the score sum columns of `fine`.
 #' @param prods Named character vector of products of `u`, by alias.
 #' @param in_sql Sum the products in SQL?
+#' @return One `SELECT` per set, to run after the caller's `WITH` clause with
+#'   [db_query_union()].
 #' @keywords internal
 sql_cluster_meats = function(fine, cluster_var, u, prods, inputs, in_sql = length(inputs[["cluster_dims"]]) > 1) {
   sets = cluster_sets(inputs[["cluster_dims"]])
@@ -261,7 +264,7 @@ sql_cluster_meats = function(fine, cluster_var, u, prods, inputs, in_sql = lengt
     }
     sprintf("SELECT %d AS dbreg_set, %s FROM %s", s, select, from)
   }, character(1))
-  paste(parts, collapse = "\nUNION ALL\n")
+  parts
 }
 
 #' @rdname sql_cluster_meats
@@ -386,7 +389,7 @@ compute_meat_cluster_compress_sql = function(inputs, cells_from, group_cols, cel
   u = matrix(sprintf("u%d_%d", fk[["f"]], fk[["k"]]), length(k))
   gc = paste(group_cols, collapse = ", ")
   cl = paste0("s.", cluster_var)
-  sql = paste0(
+  prefix = paste0(
     "WITH fitted AS (\n", fitted_sql, "\n),\n",
     "cells AS (\n  SELECT ", gc, ", ROW_NUMBER() OVER (ORDER BY ", gc, ") AS dbreg_cell\n",
     "  FROM (SELECT ", gc, " ", cells_from, " GROUP BY ", gc, ") dbreg_d\n),\n",
@@ -395,10 +398,10 @@ compute_meat_cluster_compress_sql = function(inputs, cells_from, group_cols, cel
     "  FROM (SELECT * ", cells_from, ") s\n",
     "  JOIN cells c ON ", paste(sprintf("s.%s = c.%s", group_cols, group_cols), collapse = " AND "), "\n",
     "  JOIN fitted f ON c.dbreg_cell = f.dbreg_cell\n",
-    "  GROUP BY ", paste(cl, collapse = ", "), "\n)\n",
-    sql_cluster_meats("scores", cluster_var, c(u), cluster_meat_products(u), inputs, in_sql = TRUE)
+    "  GROUP BY ", paste(cl, collapse = ", "), "\n)\n"
   )
-  res = db_query(conn, sql)
+  parts = sql_cluster_meats("scores", cluster_var, c(u), cluster_meat_products(u), inputs, in_sql = TRUE)
+  res = db_query_union(conn, prefix, parts)
   lapply(fits, function(f) read_cluster_meat(res, u[, f], colnames(Z), inputs))
 }
 

@@ -4,13 +4,31 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 ## Development version
 
+### Breaking changes
+
+- `ssc = "nested"` is now the default of `dbreg()` and `dbivreg()`, as in
+  `fixest::feols()` (`K.fixef = "nonnested"`), so that clustered SEs match
+  **fixest** by default: FE nested in a cluster variable are left out of K
+  in the CR1 correction. As in **fixest**, an FE that is also a cluster
+  variable (e.g. `y ~ x | firm, vcov = ~firm`) is nested without a check;
+  the other FE are checked in one extra scan of the data, which
+  `ssc = "full"` (the old default) skips. Only clustered SEs with FE change,
+  and only noticeably with few observations per FE level. (#127)
+- Models fit by demeaning (`strategy = "demean"`, including `dbivreg()` with
+  FE) now report their R2 as what it is, the within R2: `gof()` returns
+  `within_r2` and `adj_within_r2`, `glance()` fills the new
+  `within.r.squared` and `adj.within.r.squared` columns (leaving `r.squared`
+  `NA`), and `print()` shows "Within Adj. R2". The adjusted value now uses
+  the within degrees of freedom, so it matches fixest's `war2`; it was
+  previously neither fixest's `ar2` nor `war2`. (#127)
+
 ### New features
 
 - Multiway and interacted clustering, with **fixest**-style syntax, e.g.
   `vcov = ~firm + year` give twoway clustering _a la_ Cameron, Gelbach and
   Miller (2011), while `vcov = ~firm^year` interacts the clusters. Also
   available via `cluster = c("firm", "year")`. Supported in both `dbreg()` and
-  `dbivreg()`. (#125)
+  `dbivreg()`. (#125, #127)
 - The `weights` argument of `dbreg()` and `dbivreg()` now also accept a
   one-sided formula argument, e.g. `weights = ~w`. (#126)
 
@@ -27,6 +45,15 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 ### Bug fixes
 
+- Degrees of freedom now match **fixest** defaults throughout (#117, #127):
+  - Clustered p-values and confidence intervals use G - 1 degrees of freedom
+    (the smallest G with multiway clustering), not the residual df. With few
+    clusters, the old p-values were much too small.
+  - `strategy = "compress"` with FE counts the FE parameters as
+    `strategy = "demean"` does, and drops a regressor absorbed by the FE
+    rather than an FE dummy.
+  - `dbivreg()`'s first-stage Wald test excludes nested FE from its df2
+    under `ssc = "nested"`.
 - Athena and BigQuery: the direct FE solver, alternating projections, GLMs
   and `dbbinsreg()` failed, because Athena has no temporary tables and
   BigQuery has them only in multi-statement scripts and sessions (and

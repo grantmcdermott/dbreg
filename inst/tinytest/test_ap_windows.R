@@ -47,7 +47,6 @@ old = options(
   dbreg.ap_method = NULL, dbreg.ap_batch_size = NULL,
   dbreg.ap_tol = 1e-11, dbreg.ap_max_iter = 1000L
 )
-ssc_full = fixest::ssc(K.fixef = "full")
 
 fit_with = function(method, batch, f, table, vcov, weights = NULL, ivreg = FALSE) {
   options(dbreg.ap_method = method, dbreg.ap_batch_size = batch)
@@ -73,7 +72,7 @@ for (case in cases) {
   join = fit_with("join", 1L, case$f, table, case$vcov, case$weights, ivreg)
   ref_args = list(
     case$f, data = data, vcov = if (identical(case$vcov, "hc1")) "hetero" else case$vcov,
-    fixef.rm = "none", ssc = ssc_full
+    fixef.rm = "none"
   )
   if (!is.null(case$weights)) ref_args$weights = stats::reformulate(case$weights)
   ref = suppressMessages(do.call(fixest::feols, ref_args))

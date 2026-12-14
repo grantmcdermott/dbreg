@@ -16,7 +16,7 @@ dbivreg(
   compress_ratio = NULL,
   compress_nmax = 1e+06,
   cluster = NULL,
-  ssc = c("full", "nested"),
+  ssc = c("nested", "full"),
   sql_only = FALSE,
   data_only = FALSE,
   drop_missings = TRUE,
@@ -42,7 +42,8 @@ a one-sided formula (e.g. \code{~w}).}
 
 \item{vcov}{Character string or one-sided clustering formula. Character
 options are \code{"iid"} and \code{"hc1"}. Multiway (\code{~a + b}) and interacted
-(\code{~a^b}) clustering are supported, as in \code{\link[=dbreg]{dbreg()}}.}
+(\code{~a^b}) clustering are supported, as in \code{\link[=dbreg]{dbreg()}}, with clustered tests
+on G - 1 degrees of freedom.}
 
 \item{strategy}{Character string selecting the IV backend. Supported values
 are \code{"auto"} (default), \code{"moments"}, \code{"demean"} (alias \code{"within"}),
@@ -62,10 +63,10 @@ maximum compressed rows) that decide whether \code{strategy = "auto"} chooses
 formula or character vector (see \code{\link[=dbreg]{dbreg()}}).}
 
 \item{ssc}{Character string controlling the small-sample correction for
-clustered standard errors. Options are \code{"full"} (default) or \code{"nested"}.
-With \code{"nested"}, fixed effects nested within the cluster variable are
-excluded from K, matching the default behavior of \code{fixest::feols}. See
-\code{\link[=dbreg]{dbreg()}} for details.}
+clustered standard errors. Options are \code{"nested"} (default) or \code{"full"}.
+With \code{"nested"}, fixed effects nested within a cluster variable are
+excluded from K, matching the default of \code{fixest::feols()}. See \code{\link[=dbreg]{dbreg()}}
+for details.}
 
 \item{sql_only}{Logical indicating whether to return only the underlying SQL
 query.}

@@ -157,18 +157,23 @@ rbind(
 ```
 
 For clustered standard errors, the `ssc` argument controls the small-sample
-correction. The default `"full"` counts every fixed effect in the number of
-parameters; `"nested"` drops fixed effects nested within the clusters (like
-`Origin` here), matching the **fixest** default. The difference only matters in
-small samples.
+correction. The default `"nested"` drops fixed effects nested within the
+clusters (like `Origin` here) from the number of parameters, as **fixest** does
+by default; `"full"` counts every fixed effect. The difference only matters with
+few observations per fixed-effect level. Clustered p-values and confidence
+intervals use G - 1 degrees of freedom, also as in **fixest**.
 
 ```{r}
 #| label: ssc
-fit_nested = dbreg(
+fit_full = dbreg(
   Euros ~ dist_km | Origin + Destination, conn = con, table = "trade",
-  vcov = ~Origin, ssc = "nested"
+  vcov = ~Origin, ssc = "full"
 )
-all.equal(as.numeric(tidy(fit_nested)$std.error), as.numeric(se(ref_cl)))
+ref_full = feols(
+  Euros ~ dist_km | Origin + Destination, data = trade,
+  vcov = ~Origin, ssc = ssc(K.fixef = "full")
+)
+all.equal(as.numeric(tidy(fit_full)$std.error), as.numeric(se(ref_full)))
 ```
 
 ## Interactions and factors

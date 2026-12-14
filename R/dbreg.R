@@ -61,6 +61,9 @@
 #' SEs use the smallest number of clusters G in the G/(G-1) correction and,
 #' when the variance matrix is not positive semi-definite, set its negative
 #' eigenvalues to zero (with a warning), matching `fixest::feols()` defaults.
+#' Clustered p-values and confidence intervals use G - 1 degrees of freedom
+#' (the smallest G with multiway clustering), as **fixest** does by default,
+#' rather than the residual degrees of freedom.
 #' Note that `"hc1"` and clustered SEs require a second pass over the data
 #' unless `strategy = "compress"` to construct the residuals.
 #' @param strategy Character string indicating the preferred acceleration
@@ -90,16 +93,18 @@
 #' vector (e.g., `c("firm", "year")` for two-way or `"firm^year"` for
 #' interacted clustering).
 #' @param ssc Character string controlling the small-sample correction for
-#' clustered standard errors. Options are `"full"` (default) or `"nested"`.
-#' With `"full"`, all parameters (including fixed effect dummies) are counted
-#' in K for the CR1 correction. With `"nested"`, fixed effects that are nested
-#' within the cluster variable (any of them, with multiway clustering) are
-#' excluded from K, matching the default
-#' behavior of `fixest::feols`. Only applies to `"compress"` and `"demean"`
-#' strategies (Mundlak uses explicit group mean regressors, not FE dummies).
-#' This distinction only matters for small samples. For large datasets
-#' (`dbreg`'s target use case), the difference is negligible and hence we
-#' default to the simple `"full"` option.
+#' clustered standard errors. Options are `"nested"` (default) or `"full"`.
+#' With `"nested"`, fixed effects that are nested within a cluster variable
+#' (any of them, with multiway clustering) are excluded from K in the CR1
+#' correction, matching the default of `fixest::feols()` (`K.fixef =
+#' "nonnested"`). As there, a fixed effect that is also a cluster variable
+#' (e.g. `y ~ x | firm, vcov = ~firm`) is nested without a check; other fixed
+#' effects are checked in one extra query, unless every cluster variable is
+#' a fixed effect. With `"full"`, all parameters (including fixed effect
+#' dummies) are counted in K, which skips that query. Only applies to
+#' strategies with fixed effects (Mundlak uses explicit group mean regressors,
+#' not FE dummies). The difference only matters with few observations per FE
+#' level.
 #' @param sql_only Logical indicating whether only the underlying compression
 #'   SQL query should be returned (i.e., no computation will be performed).
 #'   Default is `FALSE`.
@@ -388,7 +393,7 @@ dbreg = function(
   compress_ratio = NULL,
   compress_nmax = 1e6,
   cluster = NULL,
-  ssc = c("full", "nested"),
+  ssc = c("nested", "full"),
   sql_only = FALSE,
   data_only = FALSE,
   drop_missings = TRUE,

@@ -2,13 +2,12 @@ library(dbreg)
 library(fixest)
 
 # GLMs by IRLS (R/glm.R). References: glm() without FE, and feglm() with
-# tight tolerances and dbreg's conventions: perfect-fit FE levels dropped,
-# ssc(K.fixef = "full"). iid standard errors carry fixest's small sample
+# tight tolerances and dbreg's conventions: perfect-fit FE levels dropped.
+# iid standard errors carry fixest's small sample
 # correction (n - 1) / (n - K), which glm() doesn't: `adj()`.
 tol = 1e-7
 tight = list(glm.tol = 3e-13, glm.iter = 100, fixef.tol = 1e-11, fixef.iter = 1e5, fixef.rm = "perfect_fit")
 glm_tight = glm.control(epsilon = 1e-14, maxit = 100)
-ssc_full = ssc(K.fixef = "full")
 adj = function(m) (nobs(m) - 1) / (nobs(m) - length(coef(m)))
 options(dbreg.glm_tol = 1e-14)
 
@@ -31,7 +30,6 @@ dat$x1b = 2 * dat$x1 # collinear with x1
 
 check = function(fml, family, info, dbreg_args = list(), feglm_args = list(), data = dat, tolerance = tol) {
   fit = do.call(dbreg, c(list(fml, data = data, family = family), dbreg_args))
-  if (is.null(feglm_args[["ssc"]])) feglm_args[["ssc"]] = ssc_full
   ref = suppressMessages(do.call(feglm, c(list(fml, data, family = family), modifyList(tight, feglm_args))))
   expect_equal(sort(names(coef(fit))), sort(names(coef(ref))), info = paste(info, "(names)"))
   b = coef(ref)[names(coef(fit))]
@@ -209,7 +207,7 @@ dat$y_lin = dat$x1 - dat$x2 + 0.5 * dat$lexp + sin(dat$fe1) + rnorm(n)
 for (s in c("compress", "moments", "demean")) {
   fml = if (s == "moments") y_lin ~ x1 + x2 else y_lin ~ x1 + x2 | fe1
   fit = dbreg(fml, data = dat, offset = "lexp", strategy = s, vcov = "hc1")
-  ref = feols(fml, dat, offset = ~lexp, vcov = "hetero", ssc = ssc_full)
+  ref = feols(fml, dat, offset = ~lexp, vcov = "hetero")
   expect_equal(coef(fit), coef(ref)[names(coef(fit))], tolerance = tol, info = paste("OLS offset", s, "(coef)"))
   nm = names(coef(fit))
   expect_equal(c(as.matrix(vcov(fit))[nm, nm]), c(vcov(ref)[nm, nm]), tolerance = tol, info = paste("OLS offset", s, "(vcov)"))
@@ -245,7 +243,7 @@ fit = dbreg(cnt_exp ~ x1 + x2, data = dat, family = poisson, offset = ~sqrt(sexp
 ref = glm(cnt_exp ~ x1 + x2, poisson, dat, offset = sqrt(sexp), control = glm_tight)
 check_glm(fit, ref, "offset ~sqrt()")
 fit = dbreg(y_lin ~ x1 + x2 | fe1, data = dat, offset = ~exp(x2))
-ref = feols(y_lin ~ x1 + x2 | fe1, dat, offset = ~exp(x2), ssc = ssc_full)
+ref = feols(y_lin ~ x1 + x2 | fe1, dat, offset = ~exp(x2))
 expect_equal(coef(fit), coef(ref), tolerance = tol, info = "OLS offset ~exp()")
 dat$exposure0 = dat$exposure
 dat$exposure0[5] = 0
@@ -275,7 +273,7 @@ expect_equal(sqrt(vcov(fit)["x1_far", "x1_far"]), sqrt(adj(ref) * vcov(ref)["x1"
 for (case in list(list(fml = cnt ~ x1_far + x2 + f, fam = poisson(), vc = "iid"), list(fml = bin ~ x1_far + x2, fam = binomial(), vc = "hc1"))) {
   info = paste("regressor far from zero,", case[["fam"]][["family"]])
   fit = dbreg(case[["fml"]], data = dat, family = case[["fam"]], vcov = case[["vc"]])
-  ref = feglm(update(case[["fml"]], . ~ . - x1_far + x1), dat, case[["fam"]], vcov = if (case[["vc"]] == "hc1") "hetero" else "iid", ssc = ssc_full, glm.tol = 3e-13, glm.iter = 100)
+  ref = feglm(update(case[["fml"]], . ~ . - x1_far + x1), dat, case[["fam"]], vcov = if (case[["vc"]] == "hc1") "hetero" else "iid", glm.tol = 3e-13, glm.iter = 100)
   b = coef(ref)
   b[["(Intercept)"]] = b[["(Intercept)"]] - 1e8 * b[["x1"]]
   names(b)[names(b) == "x1"] = "x1_far"
