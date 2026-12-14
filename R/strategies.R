@@ -546,6 +546,8 @@ execute_compress_strategy = function(inputs) {
   if (ncol(X) == 0) {
     stop("Design matrix has zero columns.")
   }
+  term_labels = c("(Intercept)", attr(terms(reformulate(c(design_vars, fe))), "term.labels"))
+  fe_cols = colnames(X)[term_labels[attr(X, "assign") + 1] %in% fe]
   # Variables far from zero are centered (#97): the regressors here, and the
   # outcome in a second pass over the data. The fit is on the shifted
   # variables until uncenter_fit().
@@ -597,7 +599,16 @@ execute_compress_strategy = function(inputs) {
   sum_wy_sq = compressed_dat[["dbreg_sum_wy_sq"]]
   rss_g = sum_wy_sq - 2 * yhat * sum_wy + sum_w * (yhat^2)
   rss_total = sum(rss_g)
-  df_res = max(nobs_orig - ncol(X), 1)
+  # Parameters as fixest and the demean strategy count them (fixest's
+  # K.exact = FALSE): the kept slopes plus sum(levels) - (n_fe - 1) for the
+  # FE and intercept, however many FE dummies were dropped as collinear
+  n_params = if (length(fe)) {
+    sum(!colnames(X) %in% c(fe_cols, "(Intercept)")) +
+      sum(vapply(fe, function(f) length(unique(model_data[[f]])), numeric(1))) - (length(fe) - 1)
+  } else {
+    ncol(X)
+  }
+  df_res = max(nobs_orig - n_params, 1)
 
   # Calculate TSS for R2
   sum_wy_total = sum(compressed_dat[["dbreg_sum_wy"]])
@@ -607,7 +618,7 @@ execute_compress_strategy = function(inputs) {
   
   # For clustered SEs, need to query cluster-by-cell stats
   meat = NULL
-  n_params_cluster = ncol(X)  # K for CR1 correction
+  n_params_cluster = n_params  # K for CR1 correction
   if (vcov_type_req == "hc1" && !is.null(weights)) {
     sum_w2 = compressed_dat[["dbreg_sum_w2"]]
     sum_w2y = compressed_dat[["dbreg_sum_w2y"]]
@@ -633,7 +644,7 @@ execute_compress_strategy = function(inputs) {
     }
     # For ssc = "nested", exclude nested FE levels from K
     if (ssc == "nested") {
-      n_params_cluster = ncol(X) - nested_fe_df(inputs, from_statement)
+      n_params_cluster = n_params - nested_fe_df(inputs, from_statement)
     }
   }
   
@@ -662,7 +673,7 @@ execute_compress_strategy = function(inputs) {
   is_coef = all_coef_names != "(Intercept)" & grepl(design_pattern, all_coef_names)
   coef_names = all_coef_names[is_coef]
   vcov_mat = fix_multiway_vcov(vcov_mat, if (length(fe)) is_coef else TRUE)
-  coeftable = gen_coeftable(betahat, vcov_mat, max(nobs_orig - ncol(X), 1))
+  coeftable = gen_coeftable(betahat, vcov_mat, df_res)
 
   return(
     list(
@@ -682,7 +693,7 @@ execute_compress_strategy = function(inputs) {
       strategy = "compress",
       compression_ratio = compression_ratio,
       compression_ratio_est = compression_ratio_est,
-      df_residual = max(nobs_orig - ncol(X), 1)
+      df_residual = df_res
     )
   )
 }

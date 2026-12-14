@@ -42,14 +42,29 @@ format_vcov_label = function(vcov_type, n_clusters = NULL) {
   )
 }
 
+#' Degrees of freedom of coefficient tests
+#'
+#' As fixest's default `t.df = "min"`: G - 1 for clustered vcovs (the smallest
+#' G of multiway clusters), the residual df otherwise, and `Inf` (z tests) for
+#' fixed-dispersion GLMs.
+#' @param vcov_mat Vcov, with an `n_clusters` attribute if clustered.
+#' @param df_residual Residual degrees of freedom.
+#' @param family GLM family, or `NULL`.
+#' @keywords internal
+test_df = function(vcov_mat, df_residual, family = NULL) {
+  if (glm_fixed_dispersion(family)) return(Inf)
+  G = attr(vcov_mat, "n_clusters")
+  if (is.null(G)) df_residual else max(min(G) - 1, 1)
+}
+
 #' Generate coefficient table from estimates and vcov matrix
 #' @keywords internal
-gen_coeftable = function(betahat, vcov_mat, df_residual) {
+gen_coeftable = function(betahat, vcov_mat, df_residual, family = NULL) {
   coefs = as.numeric(betahat)
   names(coefs) = standardize_coef_names(rownames(betahat))
   ses = sqrt(Matrix::diag(vcov_mat))
   tstats = coefs / ses
-  pvals = 2 * pt(-abs(tstats), df_residual)
+  pvals = 2 * pt(-abs(tstats), test_df(vcov_mat, df_residual, family))
   cbind(estimate = coefs, std.error = ses, statistic = tstats, p.value = pvals)
 }
 

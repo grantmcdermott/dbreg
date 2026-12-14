@@ -27,6 +27,17 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 ### Bug fixes
 
+- Clustered p-values and confidence intervals (coefficient tables,
+  `confint()`, `tidy()`, `predict()` intervals and `dbivreg()`) use G - 1
+  degrees of freedom, the smallest G with multiway clustering, as
+  **fixest** does by default, instead of the residual degrees of freedom.
+  With few clusters, the old p-values were much too small (#117).
+- `strategy = "compress"` with FE counted only the FE dummies left after
+  dropping collinear ones, so with FE nested in each other or disconnected
+  its residual degrees of freedom, iid and HC1 SEs differed from those of
+  `strategy = "demean"` and **fixest**. It now counts them as they do.
+- `dbivreg()`: the first-stage Wald test's df2 excludes FE nested in the
+  cluster under `ssc = "nested"`, as in **fixest**.
 - Athena and BigQuery: the direct FE solver, alternating projections, GLMs
   and `dbbinsreg()` failed, because Athena has no temporary tables and
   BigQuery has them only in multi-statement scripts and sessions (and

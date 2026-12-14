@@ -316,7 +316,8 @@ predict.dbreg = function(
       ses = sqrt(Matrix::rowSums((mm %*% vcovm) * mm) + sig2)
     }
     a = (1 - level) / 2
-    t_crit = qt(1 - a, dof)
+    # (the noise variance uses the residual df, the critical value the test df)
+    t_crit = qt(1 - a, test_df(object[["vcov"]], dof))
     lwr = fit - t_crit * ses
     upr = fit + t_crit * ses
     fit = data.frame(fit = fit, lwr = lwr, upr = upr)
@@ -374,9 +375,7 @@ confint.dbreg = function(object, parm, level = 0.95, fe = FALSE, ...) {
   
   cf = ct[, "estimate"]
   ses = ct[, "std.error"]
-  # (normal quantiles for binomial and Poisson GLMs, whose coefficient table
-  # reports z statistics)
-  df = if (glm_fixed_dispersion(object[["family"]])) Inf else object[["df_residual"]]
+  df = test_df(object[["vcov"]], object[["df_residual"]], object[["family"]])
   
   a = (1 - level) / 2
   t_crit = qt(1 - a, df)

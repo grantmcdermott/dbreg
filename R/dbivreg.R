@@ -25,7 +25,8 @@
 #'   a one-sided formula (e.g. `~w`).
 #' @param vcov Character string or one-sided clustering formula. Character
 #'   options are `"iid"` and `"hc1"`. Multiway (`~a + b`) and interacted
-#'   (`~a^b`) clustering are supported, as in [dbreg()].
+#'   (`~a^b`) clustering are supported, as in [dbreg()], with clustered tests
+#'   on G - 1 degrees of freedom.
 #' @param strategy Character string selecting the IV backend. Supported values
 #'   are `"auto"` (default), `"moments"`, `"demean"` (alias `"within"`),
 #'   `"compress"`, and `"mundlak"`. The latter currently errors because it is
@@ -929,17 +930,20 @@ compute_dbivreg_first_stage_wald = function(
 
   unrestricted = c(if (has_intercept) "(Intercept)", exog_names, excluded)
   q = length(excluded)
-  df2 = max(n_total - length(unrestricted) - df_fe, 1)
+  df_res = max(n_total - length(unrestricted) - df_fe, 1)
   vcov_type = vcov_type_req
+  n_params = length(unrestricted) + df_fe - if (vcov_type == "cluster") nested_levels else 0L
+  # (as fixest, the F test's df2 is N - K of the vcov, so excludes nested FE)
+  df2 = max(n_total - n_params, 1)
   out = Map(function(fit_u, meat_u) {
     vcov_u = compute_vcov(
       vcov_type = vcov_type,
       strategy = if (has_intercept) "moments" else "demean",
       XtX_inv = fit_u[["bread"]],
       rss = fit_u[["rss"]],
-      df_res = df2,
+      df_res = df_res,
       nobs_orig = n_total,
-      n_params = length(unrestricted) + df_fe - if (vcov_type == "cluster") nested_levels else 0L,
+      n_params = n_params,
       meat = meat_u
     )
     beta_q = fit_u[["coef"]][excluded, , drop = FALSE]

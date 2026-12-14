@@ -42,7 +42,8 @@ a one-sided formula (e.g. \code{~w}).}
 
 \item{vcov}{Character string or one-sided clustering formula. Character
 options are \code{"iid"} and \code{"hc1"}. Multiway (\code{~a + b}) and interacted
-(\code{~a^b}) clustering are supported, as in \code{\link[=dbreg]{dbreg()}}.}
+(\code{~a^b}) clustering are supported, as in \code{\link[=dbreg]{dbreg()}}, with clustered tests
+on G - 1 degrees of freedom.}
 
 \item{strategy}{Character string selecting the IV backend. Supported values
 are \code{"auto"} (default), \code{"moments"}, \code{"demean"} (alias \code{"within"}),

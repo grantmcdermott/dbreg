@@ -78,6 +78,9 @@ be mixed, e.g. \code{~firm^product + year}, up to four-way. Multiway clustered
 SEs use the smallest number of clusters G in the G/(G-1) correction and,
 when the variance matrix is not positive semi-definite, set its negative
 eigenvalues to zero (with a warning), matching \code{fixest::feols()} defaults.
+Clustered p-values and confidence intervals use G - 1 degrees of freedom
+(the smallest G with multiway clustering), as \strong{fixest} does by default,
+rather than the residual degrees of freedom.
 Note that \code{"hc1"} and clustered SEs require a second pass over the data
 unless \code{strategy = "compress"} to construct the residuals.}
 

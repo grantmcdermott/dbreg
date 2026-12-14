@@ -723,7 +723,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
   est[["vcov"]] = fix_multiway_vcov(est[["vcov"]])
 
   list(
-    coeftable = gen_coeftable(est[["coef"]], est[["vcov"]], if (fixed_dispersion) Inf else df_res),
+    coeftable = gen_coeftable(est[["coef"]], est[["vcov"]], df_res, family),
     vcov = est[["vcov"]],
     fml = fml,
     yvar = yvar,

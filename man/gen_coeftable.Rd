@@ -4,7 +4,7 @@
 \alias{gen_coeftable}
 \title{Generate coefficient table from estimates and vcov matrix}
 \usage{
-gen_coeftable(betahat, vcov_mat, df_residual)
+gen_coeftable(betahat, vcov_mat, df_residual, family = NULL)
 }
 \description{
 Generate coefficient table from estimates and vcov matrix

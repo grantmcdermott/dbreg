@@ -61,6 +61,9 @@
 #' SEs use the smallest number of clusters G in the G/(G-1) correction and,
 #' when the variance matrix is not positive semi-definite, set its negative
 #' eigenvalues to zero (with a warning), matching `fixest::feols()` defaults.
+#' Clustered p-values and confidence intervals use G - 1 degrees of freedom
+#' (the smallest G with multiway clustering), as **fixest** does by default,
+#' rather than the residual degrees of freedom.
 #' Note that `"hc1"` and clustered SEs require a second pass over the data
 #' unless `strategy = "compress"` to construct the residuals.
 #' @param strategy Character string indicating the preferred acceleration
