@@ -548,6 +548,11 @@ execute_compress_strategy = function(inputs) {
   }
   term_labels = c("(Intercept)", attr(terms(reformulate(c(design_vars, fe))), "term.labels"))
   fe_cols = colnames(X)[term_labels[attr(X, "assign") + 1] %in% fe]
+  # FE dummies first, so that the collinearity check drops a regressor the FE
+  # absorb rather than a dummy, as demean and fixest do (the formula's column
+  # order is restored after the solve)
+  x_cols = colnames(X)
+  if (length(fe)) X = X[, order(!x_cols %in% c("(Intercept)", fe_cols)), drop = FALSE]
   # Variables far from zero are centered (#97): the regressors here, and the
   # outcome in a second pass over the data. The fit is on the shifted
   # variables until uncenter_fit().
@@ -591,6 +596,12 @@ execute_compress_strategy = function(inputs) {
     betahat = matrix(betahat, ncol = 1)
   }
   rownames(betahat) = colnames(X)
+  if (length(fe)) {
+    o = order(match(colnames(X), x_cols))
+    X = X[, o, drop = FALSE]
+    betahat = betahat[o, , drop = FALSE]
+    XtX_inv = XtX_inv[o, o, drop = FALSE]
+  }
   # Fitted values of the shifted outcome
   yhat = as.numeric(X %*% betahat) - if (has_const) 0 else y_center
 

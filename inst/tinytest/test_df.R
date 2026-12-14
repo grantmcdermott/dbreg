@@ -54,10 +54,11 @@ for (i in c("confidence", "prediction")) {
 # with FE that are nested, or dummies dropped as collinear
 d2 = d[!(d$g <= 6 & d$cl == 1), ]
 d2$g2 = ifelse(d2$g <= 6, d2$cl, d2$cl + 10) # disconnected from g
-for (fml in list(y ~ x | g + st, y ~ x | g + g2)) for (v in list("iid", ~cl)) {
+d2$xg = d2$g %% 5 # absorbed by g: dropped, not a g dummy
+for (fml in list(y ~ x | g + st, y ~ x | g + g2, y ~ x + xg | g)) for (v in list("iid", ~cl)) {
   fx = feols(fml, d2, vcov = v, ssc = ssc(K.fixef = "full"), fixef.rm = "none")
   for (s in c("compress", "demean")) {
-    db = dbreg(fml, data = d2, strategy = s, vcov = v)
+    db = suppressMessages(dbreg(fml, data = d2, strategy = s, vcov = v))
     info = paste(deparse(fml), deparse(v), s)
     expect_equal(db$df_residual, degrees_freedom(fx, "resid"), info = info)
     expect_equal(db$coeftable["x", "std.error"], as.numeric(se(fx)), tolerance = tol, info = info)
