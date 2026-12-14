@@ -658,6 +658,7 @@ dbivreg_finalize_fit = function(inputs, S, n_total, n_fe_levels, meats_fn, query
   vcov_mat = est[["vcov"]]
   attr(vcov_mat, "rss") = rss
   attr(vcov_mat, "tss") = tss
+  if (n_fe > 0) attr(vcov_mat, "within_df") = n_total - df_fe  # TSS is of demeaned y
 
   vcov_mat = fix_multiway_vcov(vcov_mat)
   coeftable = gen_coeftable(betahat, vcov_mat, df_res)

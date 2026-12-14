@@ -153,7 +153,7 @@ dbreg(weight ~ Time | Chick, conn = con, table = "ChickWeight", verbose = TRUE)
 #> Time  8.71519    0.17593  49.538 < 2.2e-16 ***
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-#> RMSE: 27.0                  Adj. R2: 0.806441
+#> RMSE: 27.0                  Within Adj. R2: 0.822879
 ```
 
 See the *Acceleration Strategies* section of `?dbreg` for the full decision
@@ -222,7 +222,7 @@ dbreg(weight ~ Time * Diet | Chick, conn = con, table = "ChickWeight")
 #> Time:Diet4  2.96531   0.435005  6.81674 2.5702e-11 ***
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-#> RMSE: 24.2                Adj. R2: 0.844227
+#> RMSE: 24.2                Within Adj. R2: 0.857456
 #> 3 variables were removed because of collinearity (Diet2, Diet3, Diet4)
 ```
 
@@ -269,7 +269,7 @@ did
 #> treat:post 4.850645   0.455222 10.6556 < 2.2e-16 ***
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-#> RMSE: 3.9                 Adj. R2: 0.291190
+#> RMSE: 3.9                 Within Adj. R2: 0.367392
 ```
 
 
@@ -311,7 +311,7 @@ es
 #> period::10:treat  6.606229   1.120494  5.895817 4.4031e-08 ***
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-#> RMSE: 3.8                 Adj. R2: 0.308928
+#> RMSE: 3.8                 Within Adj. R2: 0.383223
 ```
 
 The same model in **fixest** gives identical estimates:
@@ -364,8 +364,8 @@ tidy(fit, conf.int = TRUE)
 #> 4       Diet3 36.499407 4.0858416  8.933143  5.628378e-18 28.474354 44.524461
 #> 5       Diet4 30.233456 4.1074850  7.360576  6.391748e-13 22.165893 38.301020
 glance(fit)
-#>   r.squared adj.r.squared     rmse nobs df.residual
-#> 1 0.7453004     0.7435224 35.83739  578         573
+#>   r.squared adj.r.squared within.r.squared adj.within.r.squared     rmse nobs df.residual
+#> 1 0.7453004     0.7435224               NA                   NA 35.83739  578         573
 head(predict(fit, newdata = ChickWeight))
 #> [1] 10.92439 28.42537 45.92636 63.42734 80.92833 98.42931
 ```

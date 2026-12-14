@@ -167,14 +167,16 @@ print_coeftable = function(
   # Print goodness-of-fit metrics if available
   if (!is.null(gof_vals) && !all(is.na(gof_vals))) {
     rmse = gof_vals["rmse"]
-    adj_r2 = gof_vals["adj_r2"]
+    within = !is.na(gof_vals["adj_within_r2"])
+    adj_r2 = if (within) gof_vals["adj_within_r2"] else gof_vals["adj_r2"]
 
     # Format RMSE and Adj R2 on same line like fixest
     if (!is.na(rmse) && !is.na(adj_r2)) {
       cat(sprintf(
-        "RMSE: %s%sAdj. R2: %s\n",
+        "RMSE: %s%s%s: %s\n",
         format(round(rmse, 1), big.mark = ",", nsmall = 1),
         strrep(" ", max(1, 20 - nchar(format(round(rmse, 1), big.mark = ",")))),
+        if (within) "Within Adj. R2" else "Adj. R2",
         format(round(adj_r2, 6), nsmall = 6)
       ))
     }

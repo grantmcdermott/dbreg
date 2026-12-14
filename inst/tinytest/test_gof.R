@@ -54,3 +54,13 @@ expect_equal(rownames(ci_nofe), "Wind")
 ci_fe = confint(mod_nofe, fe = TRUE)
 expect_true(nrow(ci_fe) > 1)
 expect_true("Wind" %in% rownames(ci_fe))
+
+# Demeaning sees only the demeaned outcome: within R2 (fixest's wr2, war2)
+trade$yr = log(trade$Year)
+f = Euros ~ dist_km + yr | Destination + Origin
+fe_stats = fitstat(feols(f, trade, fixef.rm = "none"), ~ wr2 + war2 + r2 + ar2, simplify = TRUE, verbose = FALSE)
+g = gof(dbreg(f, data = trade, strategy = "demean"))
+expect_equal(as.numeric(g[c("within_r2", "adj_within_r2")]), as.numeric(c(fe_stats$wr2, fe_stats$war2)), tolerance = 1e-6)
+expect_true(is.na(glance(dbreg(f, data = trade, strategy = "demean"))[["r.squared"]]))
+g = gof(dbreg(f, data = trade, strategy = "compress"))
+expect_equal(as.numeric(g[c("r2", "adj_r2")]), as.numeric(c(fe_stats$r2, fe_stats$ar2)), tolerance = 1e-6)

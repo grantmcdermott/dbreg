@@ -14,6 +14,13 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
   the other FE are checked in one extra scan of the data, which
   `ssc = "full"` (the old default) skips. Only clustered SEs with FE change,
   and only noticeably with few observations per FE level.
+- Models fit by demeaning (`strategy = "demean"`, including `dbivreg()` with
+  FE) now report their R2 as what it is, the within R2: `gof()` returns
+  `within_r2` and `adj_within_r2`, `glance()` fills the new
+  `within.r.squared` and `adj.within.r.squared` columns (leaving `r.squared`
+  `NA`), and `print()` shows "Within Adj. R2". The adjusted value now uses
+  the within degrees of freedom, so it matches fixest's `war2`; it was
+  previously neither fixest's `ar2` nor `war2`.
 
 - Multiway and interacted clustering, with **fixest**-style syntax, e.g.
   `vcov = ~firm + year` give twoway clustering _a la_ Cameron, Gelbach and

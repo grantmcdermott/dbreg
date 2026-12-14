@@ -199,6 +199,7 @@ execute_demean_strategy = function(inputs) {
   )
   attr(vcov_mat, "rss") = rss
   attr(vcov_mat, "tss") = moment_tss(S, yvar)
+  attr(vcov_mat, "within_df") = n_total - df_fe  # TSS is of demeaned y
 
   vcov_mat = fix_multiway_vcov(vcov_mat)
   coeftable = gen_coeftable(betahat, vcov_mat, df_res)
