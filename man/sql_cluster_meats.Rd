@@ -33,6 +33,10 @@ combine_cluster_meats(meats, n_clusters, inputs)
 
 \item{in_sql}{Sum the products in SQL?}
 }
+\value{
+One \code{SELECT} per set, to run after the caller's \code{WITH} clause with
+\code{\link[=db_query_union]{db_query_union()}}.
+}
 \description{
 Clustering by several dimensions (\code{~a + b}) sums signed one-way meats, each
 clustered by an intersection of the dimensions (see \code{\link[=cluster_sets]{cluster_sets()}}); an

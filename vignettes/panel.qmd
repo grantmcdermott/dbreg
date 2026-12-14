@@ -83,7 +83,7 @@ Under the hood, **dbreg** can run this regression in several ways. The default
 ``` r
 fit = dbreg(Euros ~ dist_km | Origin + Destination, conn = con, table = "trade", verbose = TRUE)
 #> [dbreg] Auto strategy:
-#>         - data has 38,325 rows with 2 FE (210 unique groups)
+#>         - data has 38,325 rows with 2 FE (~215 unique groups)
 #>         - compression ratio (0.01) satisfies threshold (0.6)
 #>         - decision: compress
 #> [dbreg] Executing compress strategy SQL
@@ -142,7 +142,7 @@ the compression ratio:
 ``` r
 dbreg(weight ~ Time | Chick, conn = con, table = "ChickWeight", verbose = TRUE)
 #> [dbreg] Auto strategy:
-#>         - data has 578 rows with 1 FE (50 unique groups)
+#>         - data has 578 rows with 1 FE (~47 unique groups)
 #>         - compression ratio (1.03) exceeds threshold (0.6)
 #>         - decision: demean
 #> [dbreg] Executing demean SQL
@@ -177,24 +177,29 @@ rbind(
   dbreg  = c(hc1 = tidy(fit_hc1)$std.error, cluster = tidy(fit_cl)$std.error),
   fixest = c(se(ref_hc1), se(ref_cl))
 )
-#>            hc1  cluster
-#> dbreg  1195.84 10802.37
-#> fixest 1195.84 10800.40
+#>            hc1 cluster
+#> dbreg  1195.84 10800.4
+#> fixest 1195.84 10800.4
 ```
 
 For clustered standard errors, the `ssc` argument controls the small-sample
-correction. The default `"full"` counts every fixed effect in the number of
-parameters; `"nested"` drops fixed effects nested within the clusters (like
-`Origin` here), matching the **fixest** default. The difference only matters in
-small samples.
+correction. The default `"nested"` drops fixed effects nested within the
+clusters (like `Origin` here) from the number of parameters, as **fixest** does
+by default; `"full"` counts every fixed effect. The difference only matters with
+few observations per fixed-effect level. Clustered p-values and confidence
+intervals use G - 1 degrees of freedom, also as in **fixest**.
 
 
 ``` r
-fit_nested = dbreg(
+fit_full = dbreg(
   Euros ~ dist_km | Origin + Destination, conn = con, table = "trade",
-  vcov = ~Origin, ssc = "nested"
+  vcov = ~Origin, ssc = "full"
 )
-all.equal(as.numeric(tidy(fit_nested)$std.error), as.numeric(se(ref_cl)))
+ref_full = feols(
+  Euros ~ dist_km | Origin + Destination, data = trade,
+  vcov = ~Origin, ssc = ssc(K.fixef = "full")
+)
+all.equal(as.numeric(tidy(fit_full)$std.error), as.numeric(se(ref_full)))
 #> [1] TRUE
 ```
 
@@ -260,8 +265,8 @@ did
 #> Observations.: 1,080 
 #> Standard Errors: Clustered (108 clusters) 
 #>            Estimate Std. Error t value  Pr(>|t|)    
-#> x1         0.972166   0.048464 20.0595 < 2.2e-16 ***
-#> treat:post 4.850645   0.479896 10.1077 < 2.2e-16 ***
+#> x1         0.972166   0.045972 21.1468 < 2.2e-16 ***
+#> treat:post 4.850645   0.455222 10.6556 < 2.2e-16 ***
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 #> RMSE: 3.9                 Adj. R2: 0.291190
@@ -294,16 +299,16 @@ es
 #> Observations.: 1,080 
 #> Standard Errors: Clustered (108 clusters) 
 #>                   Estimate Std. Error   t value   Pr(>|t|)    
-#> x1                0.973490   0.048174 20.207614  < 2.2e-16 ***
-#> period::1:treat  -1.403045   1.170938 -1.198224 2.3113e-01    
-#> period::2:treat  -1.247511   1.152880 -1.082082 2.7949e-01    
-#> period::3:treat  -0.273206   1.167424 -0.234025 8.1502e-01    
-#> period::4:treat  -1.795721   1.147427 -1.564998 1.1792e-01    
-#> period::6:treat   0.784452   1.084585  0.723274 4.6969e-01    
-#> period::7:treat   3.598897   1.161759  3.097801 2.0067e-03 ** 
-#> period::8:treat   3.811766   1.315672  2.897200 3.8513e-03 ** 
-#> period::9:treat   4.731426   1.157065  4.089162 4.6947e-05 ***
-#> period::10:treat  6.606229   1.181724  5.590330 2.9590e-08 ***
+#> x1                0.973490   0.045678 21.311868  < 2.2e-16 ***
+#> period::1:treat  -1.403045   1.110267 -1.263701 2.0908e-01    
+#> period::2:treat  -1.247511   1.093145 -1.141213 2.5633e-01    
+#> period::3:treat  -0.273206   1.106935 -0.246813 8.0553e-01    
+#> period::4:treat  -1.795721   1.087974 -1.650518 1.0177e-01    
+#> period::6:treat   0.784452   1.028388  0.762798 4.4726e-01    
+#> period::7:treat   3.598897   1.101563  3.267081 1.4609e-03 ** 
+#> period::8:treat   3.811766   1.247502  3.055519 2.8366e-03 ** 
+#> period::9:treat   4.731426   1.097113  4.312617 3.6041e-05 ***
+#> period::10:treat  6.606229   1.120494  5.895817 4.4031e-08 ***
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 #> RMSE: 3.8                 Adj. R2: 0.308928

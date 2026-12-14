@@ -62,7 +62,10 @@ test_df = function(vcov_mat, df_residual, family = NULL) {
 gen_coeftable = function(betahat, vcov_mat, df_residual, family = NULL) {
   coefs = as.numeric(betahat)
   names(coefs) = standardize_coef_names(rownames(betahat))
-  ses = sqrt(Matrix::diag(vcov_mat))
+  # (NA for a negative variance: an FE dummy outside the block that
+  # fix_multiway_vcov() made positive semi-definite)
+  v = Matrix::diag(vcov_mat)
+  ses = sqrt(replace(v, v < 0, NA))
   tstats = coefs / ses
   pvals = 2 * pt(-abs(tstats), test_df(vcov_mat, df_residual, family))
   cbind(estimate = coefs, std.error = ses, statistic = tstats, p.value = pvals)
@@ -824,6 +827,19 @@ cluster_sets = function(cluster_dims) {
 db_query = function(conn, sql, keys = character()) {
   res = dbGetQuery(conn, sql)
   integer64_to_double(res, setdiff(names(res), keys))
+}
+
+#' Run the parts of a UNION ALL query
+#'
+#' As one query, or one query per part where the backend can't read a
+#' temporary table twice in one query (see [dialect_reopens_temp_table()]),
+#' as the parts of a query on a temporary table may each read it.
+#' @param prefix SQL before each part, e.g. a `WITH` clause.
+#' @param parts `SELECT` statements with the same columns.
+#' @keywords internal
+db_query_union = function(conn, prefix, parts) {
+  if (dialect_reopens_temp_table(detect_backend(conn))) parts = paste(parts, collapse = "\nUNION ALL\n")
+  do.call(rbind, lapply(parts, function(part) db_query(conn, paste0(prefix, part))))
 }
 
 #' Keys of FE levels, for matching them in R

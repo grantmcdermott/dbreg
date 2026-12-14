@@ -42,10 +42,10 @@
 #' @param cluster Optional clustering variables, supplied as a one-sided
 #'   formula or character vector (see [dbreg()]).
 #' @param ssc Character string controlling the small-sample correction for
-#'   clustered standard errors. Options are `"full"` (default) or `"nested"`.
-#'   With `"nested"`, fixed effects nested within the cluster variable are
-#'   excluded from K, matching the default behavior of `fixest::feols`. See
-#'   [dbreg()] for details.
+#'   clustered standard errors. Options are `"nested"` (default) or `"full"`.
+#'   With `"nested"`, fixed effects nested within a cluster variable are
+#'   excluded from K, matching the default of `fixest::feols()`. See [dbreg()]
+#'   for details.
 #' @param sql_only Logical indicating whether to return only the underlying SQL
 #'   query.
 #' @param data_only Logical indicating whether to return only the aggregated
@@ -88,7 +88,7 @@ dbivreg = function(
   compress_ratio = NULL,
   compress_nmax = 1e6,
   cluster = NULL,
-  ssc = c("full", "nested"),
+  ssc = c("nested", "full"),
   sql_only = FALSE,
   data_only = FALSE,
   drop_missings = TRUE,
@@ -615,7 +615,7 @@ dbivreg_finalize_fit = function(inputs, S, n_total, n_fe_levels, meats_fn, query
   env2env(inputs, environment(), c(
     "x_all_names", "z_all_names", "vcov_type_req", "instr_names",
     "endog_names", "structural_fml", "endog_vars", "instr_vars", "yvar", "fe",
-    "weights", "ssc"
+    "weights"
   ))
   has_intercept = "(Intercept)" %in% rownames(S)
   x_names_full = c(if (has_intercept) "(Intercept)", x_all_names)
@@ -627,11 +627,7 @@ dbivreg_finalize_fit = function(inputs, S, n_total, n_fe_levels, meats_fn, query
   n_fe = length(n_fe_levels)
   df_fe = if (n_fe == 0) 0 else sum(n_fe_levels) - (n_fe - 1)
   df_res = max(n_total - length(x_names_full) - df_fe, 1)
-  # For ssc = "nested", exclude nested FE parameters from the CR1 K
-  nested_levels = 0L
-  if (vcov_type_req == "cluster" && ssc == "nested") {
-    nested_levels = nested_fe_df(inputs)
-  }
+  nested_levels = nested_fe_df(inputs, n_fe_levels)
   n_params = length(x_names_full) + df_fe - nested_levels
 
   tss = moment_tss(S, yvar)
@@ -932,7 +928,7 @@ compute_dbivreg_first_stage_wald = function(
   q = length(excluded)
   df_res = max(n_total - length(unrestricted) - df_fe, 1)
   vcov_type = vcov_type_req
-  n_params = length(unrestricted) + df_fe - if (vcov_type == "cluster") nested_levels else 0L
+  n_params = length(unrestricted) + df_fe - nested_levels
   # (as fixest, the F test's df2 is N - K of the vcov, so excludes nested FE)
   df2 = max(n_total - n_params, 1)
   out = Map(function(fit_u, meat_u) {

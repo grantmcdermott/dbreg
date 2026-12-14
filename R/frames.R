@@ -460,12 +460,12 @@ factor_meat_cluster = function(plan, fit, inputs) {
   s = sprintf("dbreg_s%d", seq_along(x))
   scores = sprintf("SUM((%s) * dbreg_t%d) AS %s", plan[["exprs"]][x], key[x], s)
   cl = paste(cluster_var, collapse = ", ")
-  sql = paste0(
+  prefix = paste0(
     factor_cells_cte(plan, inputs, factor_weighted_resid(plan, fit, inputs), sums, by = cluster_var),
-    ",\ndbreg_cl_fine AS (SELECT ", cl, ", ", paste(scores, collapse = ", "), " FROM design GROUP BY ", cl, ")\n",
-    sql_cluster_meats("dbreg_cl_fine", cluster_var, s, cluster_meat_products(s), inputs)
+    ",\ndbreg_cl_fine AS (SELECT ", cl, ", ", paste(scores, collapse = ", "), " FROM design GROUP BY ", cl, ")\n"
   )
-  read_cluster_meat(db_query(conn, sql), s, x, inputs)
+  parts = sql_cluster_meats("dbreg_cl_fine", cluster_var, s, cluster_meat_products(s), inputs)
+  read_cluster_meat(db_query_union(conn, prefix, parts), s, x, inputs)
 }
 
 # SQL of w e, the weighted residual of each row

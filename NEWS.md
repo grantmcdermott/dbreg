@@ -4,7 +4,16 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 ## Development version
 
-### New features
+### Breaking changes
+
+- `ssc = "nested"` is now the default of `dbreg()` and `dbivreg()`, as in
+  `fixest::feols()` (`K.fixef = "nonnested"`), so that clustered SEs match
+  **fixest** by default: FE nested in a cluster variable are left out of K
+  in the CR1 correction. As in **fixest**, an FE that is also a cluster
+  variable (e.g. `y ~ x | firm, vcov = ~firm`) is nested without a check;
+  the other FE are checked in one extra scan of the data, which
+  `ssc = "full"` (the old default) skips. Only clustered SEs with FE change,
+  and only noticeably with few observations per FE level.
 
 - Multiway and interacted clustering, with **fixest**-style syntax, e.g.
   `vcov = ~firm + year` give twoway clustering _a la_ Cameron, Gelbach and
@@ -38,6 +47,12 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
   `strategy = "demean"` and **fixest**. It now counts them as they do.
 - `dbivreg()`: the first-stage Wald test's df2 excludes FE nested in the
   cluster under `ssc = "nested"`, as in **fixest**.
+- `strategy = "compress"` with FE kept a regressor absorbed by the FE (with
+  a meaningless coefficient) and dropped an FE dummy instead. It now drops
+  the regressor, as `strategy = "demean"` and **fixest** do.
+- Multiway clustering with `strategy = "compress"` and FE: an FE dummy whose
+  variance came out negative gave a `NaN` standard error and a warning; it
+  is now `NA`.
 - Athena and BigQuery: the direct FE solver, alternating projections, GLMs
   and `dbbinsreg()` failed, because Athena has no temporary tables and
   BigQuery has them only in multi-statement scripts and sessions (and

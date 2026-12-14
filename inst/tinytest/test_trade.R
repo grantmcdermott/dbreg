@@ -127,10 +127,6 @@ for (i in seq_along(dict_db)) {
 #
 ## Test clustered standard errors ----
 
-# Note: we use feols(..., ssc = ssc(K.fixef = "full")) since dbreg does not
-# exclude nested FEs from K by default (ssc = "full"); this is very unlikely to
-# matter/bind for the large datasets that dbreg is intended for
-
 # Test with compress strategy (default for this data)
 trade_cluster_compress = dbreg(
   trade_fml,
@@ -142,7 +138,6 @@ trade_cluster_feols = feols(
   trade_fml,
   data = trade,
   vcov = ~Destination,
-  ssc = ssc(K.fixef = "full"),
   lean = TRUE
 )
 
@@ -153,7 +148,7 @@ expect_equal(
   tolerance = 1e-6
 )
 
-# Check SEs match (dbreg uses K.fixef="full" equivalent)
+# Check SEs match
 expect_equal(
   trade_cluster_compress$coeftable[trade_coefs, "std.error"],
   trade_cluster_feols$coeftable[trade_coefs, "Std. Error"],
@@ -206,7 +201,6 @@ trade_cluster_demean_feols = feols(
   trade_fml1,
   data = trade,
   vcov = ~Destination,
-  ssc = ssc(K.fixef = "full"),
   lean = TRUE
 )
 

@@ -28,8 +28,15 @@ for (s in c("moments", "compress")) for (v in list(~cl, ~cl + g)) {
 }
 for (s in c("demean", "compress")) {
   check(dbreg(y ~ x + z | g, data = d, strategy = s, vcov = ~cl), feols(y ~ x + z | g, d, vcov = ~cl), s)
-  # (FE nested in the cluster: fixest's default excludes it from K)
-  check(dbreg(y ~ x + z | g, data = d, strategy = s, vcov = ~st, ssc = "nested"), feols(y ~ x + z | g, d, vcov = ~st), paste(s, "nested"))
+  # ssc = "nested" (the default), as fixest's K.fixef = "nonnested": an FE
+  # nested in a cluster (checked), an FE that is a cluster (not checked), and
+  # FE not checked because every cluster is an FE (st nests g, but fixest
+  # doesn't look)
+  for (cs in list(list(y ~ x | g, ~st), list(y ~ x | g, ~st^cl), list(y ~ x | g + cl, ~st + cl),
+    list(y ~ x | g + cl, ~g), list(y ~ x | g + st, ~st))) {
+    check(dbreg(cs[[1]], data = d, strategy = s, vcov = cs[[2]]), feols(cs[[1]], d, vcov = cs[[2]]),
+      paste(s, deparse(cs[[1]]), deparse(cs[[2]])))
+  }
 }
 check(dbreg(y ~ x + z, data = d, vcov = "iid"), feols(y ~ x + z, d), "iid")
 check(dbreg(y ~ x + z | g, data = d, vcov = "hc1"), feols(y ~ x + z | g, d, vcov = "hetero"), "hc1")
@@ -56,9 +63,9 @@ d2 = d[!(d$g <= 6 & d$cl == 1), ]
 d2$g2 = ifelse(d2$g <= 6, d2$cl, d2$cl + 10) # disconnected from g
 d2$xg = d2$g %% 5 # absorbed by g: dropped, not a g dummy
 for (fml in list(y ~ x | g + st, y ~ x | g + g2, y ~ x + xg | g)) for (v in list("iid", ~cl)) {
-  fx = feols(fml, d2, vcov = v, ssc = ssc(K.fixef = "full"), fixef.rm = "none")
+  fx = feols(fml, d2, vcov = v, ssc = ssc(K.fixef = "full"), fixef.rm = "none") # (K as counted for df_residual)
   for (s in c("compress", "demean")) {
-    db = suppressMessages(dbreg(fml, data = d2, strategy = s, vcov = v))
+    db = suppressMessages(dbreg(fml, data = d2, strategy = s, vcov = v, ssc = "full"))
     info = paste(deparse(fml), deparse(v), s)
     expect_equal(db$df_residual, degrees_freedom(fx, "resid"), info = info)
     expect_equal(db$coeftable["x", "std.error"], as.numeric(se(fx)), tolerance = tol, info = info)

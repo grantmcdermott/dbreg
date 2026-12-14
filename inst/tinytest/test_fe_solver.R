@@ -3,8 +3,7 @@ library(fixest)
 
 # Direct FE solver (R/fe_solver.R): the default for strategy = "demean" on
 # DuckDB when the FE can't be demeaned analytically. References: feols() with
-# dbreg's conventions (fixef.rm = "none", ssc(K.fixef = "full")).
-ssc_full = ssc(K.fixef = "full")
+# dbreg's conventions (fixef.rm = "none").
 tol = 1e-8
 # "moments": an error of the direct solver fails the test instead of falling
 # back to alternating projections silently
@@ -24,7 +23,6 @@ dat = dat[-sample.int(n, 300), ] # unbalanced
 
 check = function(fml, info, data = dat, dbreg_args = list(), feols_args = list()) {
   fit = do.call(dbreg, c(list(fml, data = data, strategy = "demean"), dbreg_args))
-  if (is.null(feols_args[["ssc"]])) feols_args[["ssc"]] = ssc_full
   ref = suppressMessages(do.call(feols, c(list(fml, data, fixef.rm = "none"), feols_args)))
   b = coef(ref)[names(coef(fit))]
   expect_equal(coef(fit), b, tolerance = tol, info = paste(info, "(coef)"))
@@ -59,14 +57,14 @@ check(y ~ x1 + fe3 | fe1 + fe2, "cluster identifier also a regressor",
 
 # FE identifier also a regressor: absorbed (collinear), not an SQL error
 fit = dbreg(y ~ x1 + fe1 | fe1 + fe2, data = dat, strategy = "demean")
-ref = suppressMessages(feols(y ~ x1 + fe1 | fe1 + fe2, dat, fixef.rm = "none", ssc = ssc_full, vcov = "iid"))
+ref = suppressMessages(feols(y ~ x1 + fe1 | fe1 + fe2, dat, fixef.rm = "none", vcov = "iid"))
 expect_equal(coef(fit)[["x1"]], coef(ref)[["x1"]], tolerance = tol, info = "FE var in RHS")
 
 # A column named like an internal one is not confused with it
 dat$`__z0` = dat$cl2
 dat$dbreg_fes_z0 = dat$cl2
 fit = dbreg(y ~ x1 + x2 | fe1 + fe2, data = dat, strategy = "demean", vcov = ~dbreg_fes_z0)
-ref = feols(y ~ x1 + x2 | fe1 + fe2, dat, vcov = ~cl2, fixef.rm = "none", ssc = ssc_full)
+ref = feols(y ~ x1 + x2 | fe1 + fe2, dat, vcov = ~cl2, fixef.rm = "none")
 expect_equal(coef(fit), coef(ref), tolerance = tol, info = "cluster column named like an internal one")
 expect_equal(c(vcov(fit)), c(vcov(ref)), tolerance = tol)
 
@@ -74,7 +72,7 @@ expect_equal(c(vcov(fit)), c(vcov(ref)), tolerance = tol)
 # failed solve (its reduced right-hand side is rounding noise)
 dat$zi = rnorm(200)[dat$fe1 %% 200 + 1]
 fit = dbreg(y ~ x1 + x2 + zi | fe1 + fe2, data = dat, strategy = "demean")
-ref = feols(y ~ x1 + x2 | fe1 + fe2, dat, fixef.rm = "none", ssc = ssc_full, vcov = "iid")
+ref = feols(y ~ x1 + x2 | fe1 + fe2, dat, fixef.rm = "none", vcov = "iid")
 expect_equal(coef(fit)[c("x1", "x2")], coef(ref), tolerance = tol, info = "regressor absorbed by FE 1")
 expect_equal(fit$collin.var, "zi", info = "regressor absorbed by FE 1 is dropped")
 
@@ -157,7 +155,7 @@ dat$z = dat$x1 + rnorm(nrow(dat))
 dat$d = 0.5 * dat$z + rnorm(nrow(dat))
 dat$y2 = dat$y + dat$d
 fit = dbivreg(y2 ~ x2 | fe1 + fe2 | d ~ z, data = dat, vcov = ~cl2)
-ref = feols(y2 ~ x2 | fe1 + fe2 | d ~ z, dat, vcov = ~cl2, fixef.rm = "none", ssc = ssc_full)
+ref = feols(y2 ~ x2 | fe1 + fe2 | d ~ z, dat, vcov = ~cl2, fixef.rm = "none")
 # (fixest names the instrumented coefficient fit_d)
 expect_equal(unname(coef(fit)[c("d", "x2")]), unname(coef(ref)[c("fit_d", "x2")]), tolerance = tol, info = "IV (coef)")
 expect_equal(unname(sqrt(diag(vcov(fit)))[c("d", "x2")]), unname(se(ref)[c("fit_d", "x2")]), tolerance = 1e-6,

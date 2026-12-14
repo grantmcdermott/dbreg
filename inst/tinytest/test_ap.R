@@ -13,7 +13,6 @@ dat = data.frame(
 )
 dat$y = 0.5 * dat$x1 + sin(dat$fe1) + cos(dat$fe2) + dat$fe3 / 10 + rnorm(n)
 old = options(dbreg.ap_tol = 1e-10, dbreg.ap_max_iter = 500L)
-ssc_full = fixest::ssc(K.fixef = "full")
 expect_message(
   dbreg(y ~ x1 | fe1 + fe2, data = dat, strategy = "demean", verbose = TRUE),
   "alternating projections", info = "Fixture exercises AP"
@@ -21,14 +20,14 @@ expect_message(
 
 # Cluster identifier that is also a regressor (previously an SQL binder error).
 fit = dbreg(y ~ x1 + fe3 | fe1 + fe2, data = dat, strategy = "demean", vcov = ~fe3)
-ref = fixest::feols(y ~ x1 + fe3 | fe1 + fe2, dat, vcov = ~fe3, fixef.rm = "none", ssc = ssc_full)
+ref = fixest::feols(y ~ x1 + fe3 | fe1 + fe2, dat, vcov = ~fe3, fixef.rm = "none")
 expect_equal(coef(fit), coef(ref), tolerance = 1e-7, info = "AP: cluster var in RHS (coef)")
 expect_true(max(abs(vcov(fit) - vcov(ref))) < 1e-7, info = "AP: cluster var in RHS (vcov)")
 
 # FE identifier that is also a regressor: absorbed as collinear, not an SQL error.
 fit = dbreg(y ~ x1 + fe1 | fe1 + fe2, data = dat, strategy = "demean", vcov = "hc1")
 ref = suppressMessages(fixest::feols(
-  y ~ x1 + fe1 | fe1 + fe2, dat, vcov = "hetero", fixef.rm = "none", ssc = ssc_full
+  y ~ x1 + fe1 | fe1 + fe2, dat, vcov = "hetero", fixef.rm = "none"
 ))
 expect_equal(coef(fit)[["x1"]], coef(ref)[["x1"]], tolerance = 1e-7, info = "AP: FE var in RHS (coef)")
 expect_equal(vcov(fit)["x1", "x1"], vcov(ref)["x1", "x1"], tolerance = 1e-7, info = "AP: FE var in RHS (vcov)")
