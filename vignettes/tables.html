@@ -285,10 +285,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p><code>tidy()</code> returns the coefficient table as a data frame, and <code>glance()</code> the model-level statistics:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="fu">tidy</span>(models[[<span class="st">"OLS (CL)"</span>]], <span class="at">conf.int =</span> <span class="cn">TRUE</span>)</span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;       term  estimate std.error statistic      p.value  conf.low conf.high</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; 1 log_dist -64801061  14319381 -4.525409 6.045978e-06 -92867419 -36734703</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; 1 log_dist -64801061  14316764 -4.526237 0.0004747618 -95507466 -34094656</span></span>
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="fu">glance</span>(models[[<span class="st">"OLS (CL)"</span>]])</span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;   r.squared adj.r.squared      rmse  nobs df.residual</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; 1 0.2337572     0.2331769 122797777 38325       38295</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;   r.squared adj.r.squared within.r.squared adj.within.r.squared      rmse  nobs df.residual</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; 1 0.2337572     0.2331769               NA                   NA 122797777 38325       38295</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="regression-tables" class="level2">
 <h2 class="anchored" data-anchor-id="regression-tables">Regression tables</h2>
@@ -325,7 +325,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td></td>
 <td>(1472808.660)</td>
 <td>(1655558.723)</td>
-<td>(14319380.804)</td>
+<td>(14316764.060)</td>
 <td>(0.113)</td>
 </tr>
 <tr class="odd">
@@ -401,7 +401,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td></td>
 <td>(1472808.660)</td>
 <td>(1655558.723)</td>
-<td>(14319380.804)</td>
+<td>(14316764.060)</td>
 <td>(0.113)</td>
 </tr>
 <tr class="odd">

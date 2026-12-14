@@ -236,6 +236,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul class="collapse">
   <li><a href="#development-version" id="toc-development-version" class="nav-link" data-scroll-target="#development-version">Development version</a>
   <ul class="collapse">
+  <li><a href="#breaking-changes" id="toc-breaking-changes" class="nav-link" data-scroll-target="#breaking-changes">Breaking changes</a></li>
   <li><a href="#new-features" id="toc-new-features" class="nav-link" data-scroll-target="#new-features">New features</a></li>
   <li><a href="#performance" id="toc-performance" class="nav-link" data-scroll-target="#performance">Performance</a></li>
   <li><a href="#bug-fixes" id="toc-bug-fixes" class="nav-link" data-scroll-target="#bug-fixes">Bug fixes</a></li>
@@ -250,7 +251,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#v0.0.3" id="toc-v0.0.3" class="nav-link" data-scroll-target="#v0.0.3">v0.0.3</a>
   <ul class="collapse">
   <li><a href="#website" id="toc-website" class="nav-link" data-scroll-target="#website">Website</a></li>
-  <li><a href="#breaking-changes" id="toc-breaking-changes" class="nav-link" data-scroll-target="#breaking-changes">Breaking changes</a></li>
+  <li><a href="#breaking-changes-1" id="toc-breaking-changes-1" class="nav-link" data-scroll-target="#breaking-changes-1">Breaking changes</a></li>
   <li><a href="#new-features-2" id="toc-new-features-2" class="nav-link" data-scroll-target="#new-features-2">New features</a></li>
   </ul></li>
   <li><a href="#v0.0.2" id="toc-v0.0.2" class="nav-link" data-scroll-target="#v0.0.2">v0.0.2</a></li>
@@ -270,10 +271,17 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p><em>This NEWS file is best viewed on our <a href="https://grantmcdermott.com/dbreg/NEWS.html">website</a>.</em></p>
 <section id="development-version" class="level2">
 <h2 class="anchored" data-anchor-id="development-version">Development version</h2>
+<section id="breaking-changes" class="level3">
+<h3 class="anchored" data-anchor-id="breaking-changes">Breaking changes</h3>
+<ul>
+<li><code>ssc = "nested"</code> is now the default of <code>dbreg()</code> and <code>dbivreg()</code>, as in <code>fixest::feols()</code> (<code>K.fixef = "nonnested"</code>), so that clustered SEs match <strong>fixest</strong> by default: FE nested in a cluster variable are left out of K in the CR1 correction. As in <strong>fixest</strong>, an FE that is also a cluster variable (e.g.&nbsp;<code>y ~ x | firm, vcov = ~firm</code>) is nested without a check; the other FE are checked in one extra scan of the data, which <code>ssc = "full"</code> (the old default) skips. Only clustered SEs with FE change, and only noticeably with few observations per FE level. (<a href="https://github.com/grantmcdermott/dbreg/issues/127">#127</a>)</li>
+<li>Models fit by demeaning (<code>strategy = "demean"</code>, including <code>dbivreg()</code> with FE) now report their R2 as what it is, the within R2: <code>gof()</code> returns <code>within_r2</code> and <code>adj_within_r2</code>, <code>glance()</code> fills the new <code>within.r.squared</code> and <code>adj.within.r.squared</code> columns (leaving <code>r.squared</code> <code>NA</code>), and <code>print()</code> shows “Within Adj. R2”. The adjusted value now uses the within degrees of freedom, so it matches fixest’s <code>war2</code>; it was previously neither fixest’s <code>ar2</code> nor <code>war2</code>. (<a href="https://github.com/grantmcdermott/dbreg/issues/127">#127</a>)</li>
+</ul>
+</section>
 <section id="new-features" class="level3">
 <h3 class="anchored" data-anchor-id="new-features">New features</h3>
 <ul>
-<li>Multiway and interacted clustering, with <strong>fixest</strong>-style syntax, e.g. <code>vcov = ~firm + year</code> give twoway clustering <em>a la</em> Cameron, Gelbach and Miller (2011), while <code>vcov = ~firm^year</code> interacts the clusters. Also available via <code>cluster = c("firm", "year")</code>. Supported in both <code>dbreg()</code> and <code>dbivreg()</code>. (<a href="https://github.com/grantmcdermott/dbreg/issues/125">#125</a>)</li>
+<li>Multiway and interacted clustering, with <strong>fixest</strong>-style syntax, e.g. <code>vcov = ~firm + year</code> give twoway clustering <em>a la</em> Cameron, Gelbach and Miller (2011), while <code>vcov = ~firm^year</code> interacts the clusters. Also available via <code>cluster = c("firm", "year")</code>. Supported in both <code>dbreg()</code> and <code>dbivreg()</code>. (<a href="https://github.com/grantmcdermott/dbreg/issues/125">#125</a>, <a href="https://github.com/grantmcdermott/dbreg/issues/127">#127</a>)</li>
 <li>The <code>weights</code> argument of <code>dbreg()</code> and <code>dbivreg()</code> now also accept a one-sided formula argument, e.g.&nbsp;<code>weights = ~w</code>. (<a href="https://github.com/grantmcdermott/dbreg/issues/126">#126</a>)</li>
 </ul>
 </section>
@@ -286,6 +294,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="bug-fixes" class="level3">
 <h3 class="anchored" data-anchor-id="bug-fixes">Bug fixes</h3>
 <ul>
+<li>Degrees of freedom now match <strong>fixest</strong> defaults throughout (<a href="https://github.com/grantmcdermott/dbreg/issues/117">#117</a>, <a href="https://github.com/grantmcdermott/dbreg/issues/127">#127</a>):
+<ul>
+<li>Clustered p-values and confidence intervals use G - 1 degrees of freedom (the smallest G with multiway clustering), not the residual df. With few clusters, the old p-values were much too small.</li>
+<li><code>strategy = "compress"</code> with FE counts the FE parameters as <code>strategy = "demean"</code> does, and drops a regressor absorbed by the FE rather than an FE dummy.</li>
+<li><code>dbivreg()</code>’s first-stage Wald test excludes nested FE from its df2 under <code>ssc = "nested"</code>.</li>
+</ul></li>
 <li>Athena and BigQuery: the direct FE solver, alternating projections, GLMs and <code>dbbinsreg()</code> failed, because Athena has no temporary tables and BigQuery has them only in multi-statement scripts and sessions (and <strong>bigrquery</strong> runs each query as a job of its own). <strong>dbreg</strong> now creates regular tables and deletes them when done. (<a href="https://github.com/grantmcdermott/dbreg/issues/122">#122</a>, <a href="https://github.com/grantmcdermott/dbreg/issues/123">#123</a>)
 <ul>
 <li>On Athena, Parquet tables under the connection’s <code>s3_staging_dir</code> (or <code>options(dbreg.athena_tmp_location)</code>), deleted with their S3 files.</li>
@@ -394,8 +408,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li>We finally have a package website: <a href="https://grantmcdermott.com/dbreg/index.html">grantmcdermott.com/dbreg</a> 🎉</li>
 </ul>
 </section>
-<section id="breaking-changes" class="level3">
-<h3 class="anchored" data-anchor-id="breaking-changes">Breaking changes</h3>
+<section id="breaking-changes-1" class="level3">
+<h3 class="anchored" data-anchor-id="breaking-changes-1">Breaking changes</h3>
 <ul>
 <li>The behaviour of the <code>"mundlak"</code> strategy has been changed. (<a href="https://github.com/grantmcdermott/dbreg/issues/24">#24</a>)
 <ul>

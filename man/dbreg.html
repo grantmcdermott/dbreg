@@ -447,7 +447,7 @@ window.Quarto = {
   compress_ratio = NULL,
   compress_nmax = 1e+06,
   cluster = NULL,
-  ssc = c("full", "nested"),
+  ssc = c("nested", "full"),
   sql_only = FALSE,
   data_only = FALSE,
   drop_missings = TRUE,
@@ -509,7 +509,7 @@ Column to use as observation weights, given as a character string or a one-sided
 <code id="vcov">vcov</code>
 </td>
 <td>
-Character string or formula denoting the desired type of variance- covariance correction / standard errors. Options are <code>“iid”</code> (default), <code>“hc1”</code> (heteroskedasticity-consistent), or a one-sided formula like <code>~cluster_var</code> for cluster-robust standard errors. As in <strong>fixest</strong>, use <code>~firm + year</code> for multiway clustering (Cameron, Gelbach and Miller, 2011) and <code>~firm^year</code> to cluster by the combinations of two variables; terms can be mixed, e.g.&nbsp;<code>~firm^product + year</code>, up to four-way. Multiway clustered SEs use the smallest number of clusters G in the G/(G-1) correction and, when the variance matrix is not positive semi-definite, set its negative eigenvalues to zero (with a warning), matching <code>fixest::feols()</code> defaults. Note that <code>“hc1”</code> and clustered SEs require a second pass over the data unless <code>strategy = “compress”</code> to construct the residuals.
+Character string or formula denoting the desired type of variance- covariance correction / standard errors. Options are <code>“iid”</code> (default), <code>“hc1”</code> (heteroskedasticity-consistent), or a one-sided formula like <code>~cluster_var</code> for cluster-robust standard errors. As in <strong>fixest</strong>, use <code>~firm + year</code> for multiway clustering (Cameron, Gelbach and Miller, 2011) and <code>~firm^year</code> to cluster by the combinations of two variables; terms can be mixed, e.g.&nbsp;<code>~firm^product + year</code>, up to four-way. Multiway clustered SEs use the smallest number of clusters G in the G/(G-1) correction and, when the variance matrix is not positive semi-definite, set its negative eigenvalues to zero (with a warning), matching <code>fixest::feols()</code> defaults. Clustered p-values and confidence intervals use G - 1 degrees of freedom (the smallest G with multiway clustering), as <strong>fixest</strong> does by default, rather than the residual degrees of freedom. Note that <code>“hc1”</code> and clustered SEs require a second pass over the data unless <code>strategy = “compress”</code> to construct the residuals.
 </td>
 </tr>
 <tr>
@@ -550,7 +550,7 @@ Optional. Provides an alternative way to specify cluster-robust standard errors 
 <code id="ssc">ssc</code>
 </td>
 <td>
-Character string controlling the small-sample correction for clustered standard errors. Options are <code>“full”</code> (default) or <code>“nested”</code>. With <code>“full”</code>, all parameters (including fixed effect dummies) are counted in K for the CR1 correction. With <code>“nested”</code>, fixed effects that are nested within the cluster variable (any of them, with multiway clustering) are excluded from K, matching the default behavior of <code>fixest::feols</code>. Only applies to <code>“compress”</code> and <code>“demean”</code> strategies (Mundlak uses explicit group mean regressors, not FE dummies). This distinction only matters for small samples. For large datasets (<code>dbreg</code>’s target use case), the difference is negligible and hence we default to the simple <code>“full”</code> option.
+Character string controlling the small-sample correction for clustered standard errors. Options are <code>“nested”</code> (default) or <code>“full”</code>. With <code>“nested”</code>, fixed effects that are nested within a cluster variable (any of them, with multiway clustering) are excluded from K in the CR1 correction, matching the default of <code>fixest::feols()</code> (<code>K.fixef = “nonnested”</code>). As there, a fixed effect that is also a cluster variable (e.g.&nbsp;<code style="white-space: pre;">y ~ x | firm, vcov = ~firm</code>) is nested without a check; other fixed effects are checked in one extra query, unless every cluster variable is a fixed effect. With <code>“full”</code>, all parameters (including fixed effect dummies) are counted in K, which skips that query. Only applies to strategies with fixed effects (Mundlak uses explicit group mean regressors, not FE dummies). The difference only matters with few observations per FE level.
 </td>
 </tr>
 <tr>
@@ -777,7 +777,7 @@ Standard Errors: IID
 Time  8.75049   0.221805 39.4512 &lt; 2.2e-16 ***
 ---
 Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-RMSE: 35.8                Adj. R2: 0.729032</code></pre>
+RMSE: 35.8                Within Adj. R2: 0.730441</code></pre>
 </div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="fu">dbreg</span>(weight <span class="sc">~</span> Time <span class="sc">|</span> Diet, <span class="at">data =</span> ChickWeight, <span class="at">strategy =</span> <span class="st">"mundlak"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
@@ -843,7 +843,7 @@ Time:Diet3  4.73225   0.429357 11.02170  &lt; 2.2e-16 ***
 Time:Diet4  2.96531   0.435005  6.81674 2.5702e-11 ***
 ---
 Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-RMSE: 24.2                Adj. R2: 0.844227
+RMSE: 24.2                Within Adj. R2: 0.857456
 3 variables were removed because of collinearity (Diet2, Diet3, Diet4)</code></pre>
 </div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Event study with fixest-style i() terms (reference period 5)</span></span>
@@ -868,7 +868,7 @@ period::9:treat   4.731426   1.111770  4.255760 2.2892e-05 ***
 period::10:treat  6.606229   1.111872  5.941535 3.9553e-09 ***
 ---
 Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-RMSE: 3.8                 Adj. R2: 0.308928</code></pre>
+RMSE: 3.8                 Within Adj. R2: 0.383223</code></pre>
 </div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb25"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="co">#</span></span>
 <span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="do">## DBI connection ----</span></span>
@@ -917,7 +917,7 @@ Standard Errors: IID
 Time  6.69062   0.246299 27.1646 &lt; 2.2e-16 ***
 ---
 Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-RMSE: 22.9                Adj. R2: 0.766255</code></pre>
+RMSE: 22.9                Within Adj. R2: 0.786534</code></pre>
 </div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb31"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="co">#</span></span>
 <span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="do">## Path to file ----</span></span>

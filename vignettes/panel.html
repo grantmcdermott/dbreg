@@ -337,7 +337,7 @@ window.Quarto = {
 <p>Under the hood, <strong>dbreg</strong> can run this regression in several ways. The default <code>strategy = "auto"</code> picked one for us; <code>verbose = TRUE</code> explains the choice.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>fit <span class="ot">=</span> <span class="fu">dbreg</span>(Euros <span class="sc">~</span> dist_km <span class="sc">|</span> Origin <span class="sc">+</span> Destination, <span class="at">conn =</span> con, <span class="at">table =</span> <span class="st">"trade"</span>, <span class="at">verbose =</span> <span class="cn">TRUE</span>)</span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Auto strategy:</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - data has 38,325 rows with 2 FE (210 unique groups)</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - data has 38,325 rows with 2 FE (~215 unique groups)</span></span>
 <span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - compression ratio (0.01) satisfies threshold (0.6)</span></span>
 <span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - decision: compress</span></span>
 <span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Executing compress strategy SQL</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -364,7 +364,7 @@ window.Quarto = {
 <p>Compression works best when the fixed effects are low-dimensional relative to the data, yielding high compression ratios. It becomes much less effective for “true” panel data with high-dimensional unit and time fixed effects, where N &gt;&gt; T: grouping by (X, unit, time) then yields little or no compression, since each combination is essentially unique. The <code>"demean"</code> and <code>"mundlak"</code> strategies are the better choice there, since they reduce dimensionality by taking averages. The <code>auto</code> strategy weighs this for you, using an estimate of the compression ratio:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="fu">dbreg</span>(weight <span class="sc">~</span> Time <span class="sc">|</span> Chick, <span class="at">conn =</span> con, <span class="at">table =</span> <span class="st">"ChickWeight"</span>, <span class="at">verbose =</span> <span class="cn">TRUE</span>)</span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Auto strategy:</span></span>
-<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - data has 578 rows with 1 FE (50 unique groups)</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - data has 578 rows with 1 FE (~47 unique groups)</span></span>
 <span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - compression ratio (1.03) exceeds threshold (0.6)</span></span>
 <span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;         - decision: demean</span></span>
 <span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Executing demean SQL</span></span>
@@ -375,7 +375,7 @@ window.Quarto = {
 <span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Time  8.71519    0.17593  49.538 &lt; 2.2e-16 ***</span></span>
 <span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ---</span></span>
 <span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
-<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 27.0                  Adj. R2: 0.806441</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 27.0                  Within Adj. R2: 0.822879</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>See the <em>Acceleration Strategies</em> section of <code>?dbreg</code> for the full decision rules and tradeoffs.</p>
 </section>
 </section>
@@ -392,16 +392,20 @@ window.Quarto = {
 <span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">dbreg  =</span> <span class="fu">c</span>(<span class="at">hc1 =</span> <span class="fu">tidy</span>(fit_hc1)<span class="sc">$</span>std.error, <span class="at">cluster =</span> <span class="fu">tidy</span>(fit_cl)<span class="sc">$</span>std.error),</span>
 <span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">fixest =</span> <span class="fu">c</span>(<span class="fu">se</span>(ref_hc1), <span class="fu">se</span>(ref_cl))</span>
 <span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;            hc1  cluster</span></span>
-<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; dbreg  1195.84 10802.37</span></span>
-<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; fixest 1195.84 10800.40</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>For clustered standard errors, the <code>ssc</code> argument controls the small-sample correction. The default <code>"full"</code> counts every fixed effect in the number of parameters; <code>"nested"</code> drops fixed effects nested within the clusters (like <code>Origin</code> here), matching the <strong>fixest</strong> default. The difference only matters in small samples.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>fit_nested <span class="ot">=</span> <span class="fu">dbreg</span>(</span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;            hc1 cluster</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; dbreg  1195.84 10800.4</span></span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; fixest 1195.84 10800.4</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>For clustered standard errors, the <code>ssc</code> argument controls the small-sample correction. The default <code>"nested"</code> drops fixed effects nested within the clusters (like <code>Origin</code> here) from the number of parameters, as <strong>fixest</strong> does by default; <code>"full"</code> counts every fixed effect. The difference only matters with few observations per fixed-effect level. Clustered p-values and confidence intervals use G - 1 degrees of freedom, also as in <strong>fixest</strong>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>fit_full <span class="ot">=</span> <span class="fu">dbreg</span>(</span>
 <span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>  Euros <span class="sc">~</span> dist_km <span class="sc">|</span> Origin <span class="sc">+</span> Destination, <span class="at">conn =</span> con, <span class="at">table =</span> <span class="st">"trade"</span>,</span>
-<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">vcov =</span> <span class="sc">~</span>Origin, <span class="at">ssc =</span> <span class="st">"nested"</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">vcov =</span> <span class="sc">~</span>Origin, <span class="at">ssc =</span> <span class="st">"full"</span></span>
 <span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a><span class="fu">all.equal</span>(<span class="fu">as.numeric</span>(<span class="fu">tidy</span>(fit_nested)<span class="sc">$</span>std.error), <span class="fu">as.numeric</span>(<span class="fu">se</span>(ref_cl)))</span>
-<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [1] TRUE</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>ref_full <span class="ot">=</span> <span class="fu">feols</span>(</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>  Euros <span class="sc">~</span> dist_km <span class="sc">|</span> Origin <span class="sc">+</span> Destination, <span class="at">data =</span> trade,</span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">vcov =</span> <span class="sc">~</span>Origin, <span class="at">ssc =</span> <span class="fu">ssc</span>(<span class="at">K.fixef =</span> <span class="st">"full"</span>)</span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a><span class="fu">all.equal</span>(<span class="fu">as.numeric</span>(<span class="fu">tidy</span>(fit_full)<span class="sc">$</span>std.error), <span class="fu">as.numeric</span>(<span class="fu">se</span>(ref_full)))</span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [1] TRUE</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="interactions-and-factors" class="level2">
 <h2 class="anchored" data-anchor-id="interactions-and-factors">Interactions and factors</h2>
@@ -417,7 +421,7 @@ window.Quarto = {
 <span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Time:Diet4  2.96531   0.435005  6.81674 2.5702e-11 ***</span></span>
 <span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ---</span></span>
 <span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
-<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 24.2                Adj. R2: 0.844227</span></span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 24.2                Within Adj. R2: 0.857456</span></span>
 <span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; 3 variables were removed because of collinearity (Diet2, Diet3, Diet4)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Transformed terms such as <code>log(x)</code> are not supported in the formula; create the column in the data, or in a database view, first. For event-study terms, see <a href="#event-studies-with-i">below</a>.</p>
 </section>
@@ -439,11 +443,11 @@ window.Quarto = {
 <span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Observations.: 1,080 </span></span>
 <span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Standard Errors: Clustered (108 clusters) </span></span>
 <span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;            Estimate Std. Error t value  Pr(&gt;|t|)    </span></span>
-<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; x1         0.972166   0.048464 20.0595 &lt; 2.2e-16 ***</span></span>
-<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; treat:post 4.850645   0.479896 10.1077 &lt; 2.2e-16 ***</span></span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; x1         0.972166   0.045972 21.1468 &lt; 2.2e-16 ***</span></span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; treat:post 4.850645   0.455222 10.6556 &lt; 2.2e-16 ***</span></span>
 <span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ---</span></span>
 <span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
-<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 3.9                 Adj. R2: 0.291190</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 3.9                 Within Adj. R2: 0.367392</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>ref <span class="ot">=</span> <span class="fu">feols</span>(y <span class="sc">~</span> x1 <span class="sc">+</span> treat<span class="sc">:</span>post <span class="sc">|</span> id <span class="sc">+</span> period, <span class="at">data =</span> base_did, <span class="at">vcov =</span> <span class="sc">~</span>id)</span>
 <span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="fu">all.equal</span>(<span class="fu">coef</span>(did), <span class="fu">coef</span>(ref))</span>
 <span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [1] TRUE</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -461,19 +465,19 @@ window.Quarto = {
 <span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Observations.: 1,080 </span></span>
 <span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Standard Errors: Clustered (108 clusters) </span></span>
 <span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;                   Estimate Std. Error   t value   Pr(&gt;|t|)    </span></span>
-<span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; x1                0.973490   0.048174 20.207614  &lt; 2.2e-16 ***</span></span>
-<span id="cb14-12"><a href="#cb14-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::1:treat  -1.403045   1.170938 -1.198224 2.3113e-01    </span></span>
-<span id="cb14-13"><a href="#cb14-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::2:treat  -1.247511   1.152880 -1.082082 2.7949e-01    </span></span>
-<span id="cb14-14"><a href="#cb14-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::3:treat  -0.273206   1.167424 -0.234025 8.1502e-01    </span></span>
-<span id="cb14-15"><a href="#cb14-15" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::4:treat  -1.795721   1.147427 -1.564998 1.1792e-01    </span></span>
-<span id="cb14-16"><a href="#cb14-16" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::6:treat   0.784452   1.084585  0.723274 4.6969e-01    </span></span>
-<span id="cb14-17"><a href="#cb14-17" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::7:treat   3.598897   1.161759  3.097801 2.0067e-03 ** </span></span>
-<span id="cb14-18"><a href="#cb14-18" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::8:treat   3.811766   1.315672  2.897200 3.8513e-03 ** </span></span>
-<span id="cb14-19"><a href="#cb14-19" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::9:treat   4.731426   1.157065  4.089162 4.6947e-05 ***</span></span>
-<span id="cb14-20"><a href="#cb14-20" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::10:treat  6.606229   1.181724  5.590330 2.9590e-08 ***</span></span>
+<span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; x1                0.973490   0.045678 21.311868  &lt; 2.2e-16 ***</span></span>
+<span id="cb14-12"><a href="#cb14-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::1:treat  -1.403045   1.110267 -1.263701 2.0908e-01    </span></span>
+<span id="cb14-13"><a href="#cb14-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::2:treat  -1.247511   1.093145 -1.141213 2.5633e-01    </span></span>
+<span id="cb14-14"><a href="#cb14-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::3:treat  -0.273206   1.106935 -0.246813 8.0553e-01    </span></span>
+<span id="cb14-15"><a href="#cb14-15" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::4:treat  -1.795721   1.087974 -1.650518 1.0177e-01    </span></span>
+<span id="cb14-16"><a href="#cb14-16" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::6:treat   0.784452   1.028388  0.762798 4.4726e-01    </span></span>
+<span id="cb14-17"><a href="#cb14-17" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::7:treat   3.598897   1.101563  3.267081 1.4609e-03 ** </span></span>
+<span id="cb14-18"><a href="#cb14-18" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::8:treat   3.811766   1.247502  3.055519 2.8366e-03 ** </span></span>
+<span id="cb14-19"><a href="#cb14-19" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::9:treat   4.731426   1.097113  4.312617 3.6041e-05 ***</span></span>
+<span id="cb14-20"><a href="#cb14-20" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; period::10:treat  6.606229   1.120494  5.895817 4.4031e-08 ***</span></span>
 <span id="cb14-21"><a href="#cb14-21" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ---</span></span>
 <span id="cb14-22"><a href="#cb14-22" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
-<span id="cb14-23"><a href="#cb14-23" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 3.8                 Adj. R2: 0.308928</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb14-23"><a href="#cb14-23" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; RMSE: 3.8                 Within Adj. R2: 0.383223</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The same model in <strong>fixest</strong> gives identical estimates:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>es_ref <span class="ot">=</span> <span class="fu">feols</span>(</span>
 <span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>  y <span class="sc">~</span> x1 <span class="sc">+</span> <span class="fu">i</span>(period, treat, <span class="at">ref =</span> <span class="dv">5</span>) <span class="sc">|</span> id <span class="sc">+</span> period,</span>
@@ -505,8 +509,8 @@ window.Quarto = {
 <span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; 4       Diet3 36.499407 4.0858416  8.933143  5.628378e-18 28.474354 44.524461</span></span>
 <span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; 5       Diet4 30.233456 4.1074850  7.360576  6.391748e-13 22.165893 38.301020</span></span>
 <span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a><span class="fu">glance</span>(fit)</span>
-<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;   r.squared adj.r.squared     rmse nobs df.residual</span></span>
-<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; 1 0.7453004     0.7435224 35.83739  578         573</span></span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;   r.squared adj.r.squared within.r.squared adj.within.r.squared     rmse nobs df.residual</span></span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; 1 0.7453004     0.7435224               NA                   NA 35.83739  578         573</span></span>
 <span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a><span class="fu">head</span>(<span class="fu">predict</span>(fit, <span class="at">newdata =</span> ChickWeight))</span>
 <span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [1] 10.92439 28.42537 45.92636 63.42734 80.92833 98.42931</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>gof()</code> reports goodness-of-fit statistics, and <code>coef(fit, fe = TRUE)</code> returns the estimated fixed effects as well, where the strategy recovers them:</p>

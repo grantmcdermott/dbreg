@@ -427,7 +427,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   compress_ratio = NULL,
   compress_nmax = 1e+06,
   cluster = NULL,
-  ssc = c("full", "nested"),
+  ssc = c("nested", "full"),
   sql_only = FALSE,
   data_only = FALSE,
   drop_missings = TRUE,
@@ -476,7 +476,7 @@ Optional observation-weight column, as a character string or a one-sided formula
 <code id="vcov">vcov</code>
 </td>
 <td>
-Character string or one-sided clustering formula. Character options are <code>“iid”</code> and <code>“hc1”</code>. Multiway (<code>~a + b</code>) and interacted (<code>~a^b</code>) clustering are supported, as in <code>dbreg()</code>.
+Character string or one-sided clustering formula. Character options are <code>“iid”</code> and <code>“hc1”</code>. Multiway (<code>~a + b</code>) and interacted (<code>~a^b</code>) clustering are supported, as in <code>dbreg()</code>, with clustered tests on G - 1 degrees of freedom.
 </td>
 </tr>
 <tr>
@@ -508,7 +508,7 @@ Optional clustering variables, supplied as a one-sided formula or character vect
 <code id="ssc">ssc</code>
 </td>
 <td>
-Character string controlling the small-sample correction for clustered standard errors. Options are <code>“full”</code> (default) or <code>“nested”</code>. With <code>“nested”</code>, fixed effects nested within the cluster variable are excluded from K, matching the default behavior of <code>fixest::feols</code>. See <code>dbreg()</code> for details.
+Character string controlling the small-sample correction for clustered standard errors. Options are <code>“nested”</code> (default) or <code>“full”</code>. With <code>“nested”</code>, fixed effects nested within a cluster variable are excluded from K, matching the default of <code>fixest::feols()</code>. See <code>dbreg()</code> for details.
 </td>
 </tr>
 <tr>
@@ -603,14 +603,14 @@ Endogenous: d
 Excluded instruments: z1, z2 
 Standard Errors: Clustered (10 clusters) 
 First-stage F: d = 406.445 (p=1.06e-148) 
-First-stage Wald: d = 588.525 (p=1.85e-201) 
+First-stage Wald: d = 591.191 (p=2.28e-202) 
 Over-ID (Hansen J): 0.347 (p=0.556, df=1) 
-  Estimate Std. Error t value  Pr(&gt;|t|)    
-x 0.550218   0.028864 19.0622 &lt; 2.2e-16 ***
-d 1.491095   0.036049 41.3629 &lt; 2.2e-16 ***
+  Estimate Std. Error t value   Pr(&gt;|t|)    
+x 0.550218   0.028799 19.1053 1.3590e-08 ***
+d 1.491095   0.035968 41.4564 1.3781e-11 ***
 ---
 Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-RMSE: 1.0                   Adj. R2: 0.848390</code></pre>
+RMSE: 1.0                   Within Adj. R2: 0.849073</code></pre>
 </div>
 </div>
 

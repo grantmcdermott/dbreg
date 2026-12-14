@@ -313,30 +313,29 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">conn =</span> con, <span class="at">table =</span> <span class="st">"trade"</span>,</span>
 <span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">family =</span> poisson,</span>
 <span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">vcov =</span> <span class="sc">~</span>Origin,</span>
-<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">ssc =</span> <span class="st">"nested"</span>, <span class="co"># small-sample correction as in fixest (see below)</span></span>
-<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">verbose =</span> <span class="cn">TRUE</span></span>
-<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 2.6e-13</span></span>
-<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] IRLS iteration 1: deviance 3.780694946e+12</span></span>
-<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 1.2e-13</span></span>
-<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] IRLS iteration 2: deviance 2.582151967e+12</span></span>
-<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 4.0e-14</span></span>
-<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] IRLS iteration 3: deviance 2.449474763e+12</span></span>
-<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 8.6e-14</span></span>
-<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] IRLS iteration 4: deviance 2.444137933e+12</span></span>
-<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 8.7e-14</span></span>
-<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] IRLS iteration 5: deviance 2.444109563e+12</span></span>
-<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 8.2e-14</span></span>
-<span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] IRLS iteration 6: deviance 2.444109561e+12 (converged)</span></span>
-<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a>ppml</span>
-<span id="cb6-22"><a href="#cb6-22" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Double Demeaned GLM (poisson) estimation, Dep. Var.: Euros </span></span>
-<span id="cb6-23"><a href="#cb6-23" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Observations.: 38,325 </span></span>
-<span id="cb6-24"><a href="#cb6-24" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Standard Errors: Clustered (15 clusters) </span></span>
-<span id="cb6-25"><a href="#cb6-25" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;          Estimate Std. Error  z value  Pr(&gt;|z|)    </span></span>
-<span id="cb6-26"><a href="#cb6-26" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; log_dist -1.51733   0.113134 -13.4118 &lt; 2.2e-16 ***</span></span>
-<span id="cb6-27"><a href="#cb6-27" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ---</span></span>
-<span id="cb6-28"><a href="#cb6-28" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
-<span id="cb6-29"><a href="#cb6-29" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Deviance: 2.44411e+12   IRLS iterations: 6</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">verbose =</span> <span class="cn">TRUE</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 2.6e-13</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] IRLS iteration 1: deviance 3.780694946e+12</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 8.9e-14</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] IRLS iteration 2: deviance 2.582151967e+12</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 1.0e-13</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] IRLS iteration 3: deviance 2.449474763e+12</span></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 2.2e-13</span></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] IRLS iteration 4: deviance 2.444137933e+12</span></span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 7.0e-14</span></span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] IRLS iteration 5: deviance 2.444109563e+12</span></span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 8.7e-14</span></span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; [dbreg] IRLS iteration 6: deviance 2.444109561e+12 (converged)</span></span>
+<span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a>ppml</span>
+<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Double Demeaned GLM (poisson) estimation, Dep. Var.: Euros </span></span>
+<span id="cb6-22"><a href="#cb6-22" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Observations.: 38,325 </span></span>
+<span id="cb6-23"><a href="#cb6-23" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Standard Errors: Clustered (15 clusters) </span></span>
+<span id="cb6-24"><a href="#cb6-24" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt;          Estimate Std. Error  z value  Pr(&gt;|z|)    </span></span>
+<span id="cb6-25"><a href="#cb6-25" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; log_dist -1.51733   0.113134 -13.4118 &lt; 2.2e-16 ***</span></span>
+<span id="cb6-26"><a href="#cb6-26" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; ---</span></span>
+<span id="cb6-27"><a href="#cb6-27" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
+<span id="cb6-28"><a href="#cb6-28" aria-hidden="true" tabindex="-1"></a><span class="co">#&gt; Deviance: 2.44411e+12   IRLS iterations: 6</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>The <code>verbose</code> output shows each IRLS iteration and its deviance. Compare with <code>fixest::fepois()</code>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>ref <span class="ot">=</span> <span class="fu">fepois</span>(Euros <span class="sc">~</span> log_dist <span class="sc">|</span> Origin <span class="sc">+</span> Destination, <span class="at">data =</span> trade, <span class="at">vcov =</span> <span class="sc">~</span>Origin)</span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="fu">all.equal</span>(<span class="fu">coef</span>(ppml), <span class="fu">coef</span>(ref), <span class="at">tolerance =</span> <span class="fl">1e-6</span>)</span>
@@ -361,7 +360,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="standard-errors" class="level2">
 <h2 class="anchored" data-anchor-id="standard-errors">Standard errors</h2>
-<p>GLMs take the same <code>vcov</code> options as OLS: <code>"iid"</code>, <code>"hc1"</code> or a cluster formula. They match <code>fixest::feglm()</code>, including its small-sample correction, and the quasi families scale them by the estimated dispersion. For clustered standard errors, <code>ssc = "nested"</code> excludes fixed effects nested within the clusters from the correction, as <strong>fixest</strong> does by default; the <code>"full"</code> default counts them all (see the <a href="panel.html">panel models</a> vignette).</p>
+<p>GLMs take the same <code>vcov</code> options as OLS: <code>"iid"</code>, <code>"hc1"</code> or a cluster formula. They match <code>fixest::feglm()</code>, including its small-sample correction, and the quasi families scale them by the estimated dispersion. For clustered standard errors, the default <code>ssc = "nested"</code> excludes fixed effects nested within the clusters from the correction, as <strong>fixest</strong> does by default; <code>"full"</code> counts them all (see the <a href="panel.html">panel models</a> vignette).</p>
 <p>Convergence is controlled by <code>options(dbreg.glm_tol = ...)</code>; see <code>?dbreg-options</code>.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="fu">dbDisconnect</span>(con)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 
