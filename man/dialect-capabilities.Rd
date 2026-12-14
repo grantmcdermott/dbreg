@@ -6,6 +6,7 @@
 \alias{dialect_reopens_temp_table}
 \alias{dialect_regular_temp_tables}
 \alias{dialect_temp_tables_hold_rows}
+\alias{dialect_inlines_projections}
 \alias{dialect_ap_method}
 \alias{dialect_spark_temp_tables}
 \title{Backend capabilities}
@@ -17,6 +18,8 @@ dialect_reopens_temp_table(backend)
 dialect_regular_temp_tables(backend)
 
 dialect_temp_tables_hold_rows(conn)
+
+dialect_inlines_projections(backend)
 
 dialect_ap_method(backend)
 
@@ -38,6 +41,11 @@ table more than once. MySQL can't ("Can't reopen table"). Where it
 can't, run one query per read and combine the results in R when only
 aggregates are needed (as the alternating projections' convergence check
 does), or build a table with \code{\link[=dialect_create_temp_union]{dialect_create_temp_union()}}.
+\item \code{dialect_inlines_projections()}: whether the optimizer substitutes a
+subquery's computed columns into every expression of the query that reads
+it. DuckDB does, so an aggregate of many products of demeaned columns
+recomputes the demeaning in each; \verb{OFFSET 0} on the subquery keeps them
+apart (at some cost in parallelism for plain columns).
 \item \code{dialect_ap_method()}: default implementation of alternating projections
 (see \code{dbreg.ap_method} in \link{dbreg-options}): \code{"window"} on Spark, where
 each table write is costly, \code{"join"} elsewhere.

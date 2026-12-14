@@ -95,6 +95,11 @@ dialect_backend = function(backend) {
 #'   can't, run one query per read and combine the results in R when only
 #'   aggregates are needed (as the alternating projections' convergence check
 #'   does), or build a table with [dialect_create_temp_union()].
+#' - `dialect_inlines_projections()`: whether the optimizer substitutes a
+#'   subquery's computed columns into every expression of the query that reads
+#'   it. DuckDB does, so an aggregate of many products of demeaned columns
+#'   recomputes the demeaning in each; `OFFSET 0` on the subquery keeps them
+#'   apart (at some cost in parallelism for plain columns).
 #' - `dialect_ap_method()`: default implementation of alternating projections
 #'   (see `dbreg.ap_method` in [dbreg-options]): `"window"` on Spark, where
 #'   each table write is costly, `"join"` elsewhere.
@@ -140,6 +145,11 @@ dialect_regular_temp_tables = function(backend) {
 #' @rdname dialect-capabilities
 dialect_temp_tables_hold_rows = function(conn) {
   dialect_backend(conn) != "spark" || dialect_spark_temp_tables(conn)
+}
+
+#' @rdname dialect-capabilities
+dialect_inlines_projections = function(backend) {
+  dialect_backend(backend) == "duckdb"
 }
 
 #' @rdname dialect-capabilities
