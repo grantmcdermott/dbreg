@@ -236,12 +236,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul class="collapse">
   <li><a href="#development-version" id="toc-development-version" class="nav-link" data-scroll-target="#development-version">Development version</a>
   <ul class="collapse">
+  <li><a href="#new-features" id="toc-new-features" class="nav-link" data-scroll-target="#new-features">New features</a></li>
   <li><a href="#performance" id="toc-performance" class="nav-link" data-scroll-target="#performance">Performance</a></li>
   <li><a href="#bug-fixes" id="toc-bug-fixes" class="nav-link" data-scroll-target="#bug-fixes">Bug fixes</a></li>
   </ul></li>
   <li><a href="#v0.0.4" id="toc-v0.0.4" class="nav-link" data-scroll-target="#v0.0.4">v0.0.4</a>
   <ul class="collapse">
-  <li><a href="#new-features" id="toc-new-features" class="nav-link" data-scroll-target="#new-features">New features</a></li>
+  <li><a href="#new-features-1" id="toc-new-features-1" class="nav-link" data-scroll-target="#new-features-1">New features</a></li>
   <li><a href="#bug-fixes-1" id="toc-bug-fixes-1" class="nav-link" data-scroll-target="#bug-fixes-1">Bug fixes</a></li>
   <li><a href="#documentation" id="toc-documentation" class="nav-link" data-scroll-target="#documentation">Documentation</a></li>
   <li><a href="#internals" id="toc-internals" class="nav-link" data-scroll-target="#internals">Internals</a></li>
@@ -250,7 +251,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul class="collapse">
   <li><a href="#website" id="toc-website" class="nav-link" data-scroll-target="#website">Website</a></li>
   <li><a href="#breaking-changes" id="toc-breaking-changes" class="nav-link" data-scroll-target="#breaking-changes">Breaking changes</a></li>
-  <li><a href="#new-features-1" id="toc-new-features-1" class="nav-link" data-scroll-target="#new-features-1">New features</a></li>
+  <li><a href="#new-features-2" id="toc-new-features-2" class="nav-link" data-scroll-target="#new-features-2">New features</a></li>
   </ul></li>
   <li><a href="#v0.0.2" id="toc-v0.0.2" class="nav-link" data-scroll-target="#v0.0.2">v0.0.2</a></li>
   <li><a href="#v0.0.1" id="toc-v0.0.1" class="nav-link" data-scroll-target="#v0.0.1">v0.0.1</a></li>
@@ -269,6 +270,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p><em>This NEWS file is best viewed on our <a href="https://grantmcdermott.com/dbreg/NEWS.html">website</a>.</em></p>
 <section id="development-version" class="level2">
 <h2 class="anchored" data-anchor-id="development-version">Development version</h2>
+<section id="new-features" class="level3">
+<h3 class="anchored" data-anchor-id="new-features">New features</h3>
+<ul>
+<li>Multiway and interacted clustering, with <strong>fixest</strong>’s syntax: <code>vcov = ~firm + year</code> clusters two ways (Cameron, Gelbach and Miller, 2011), <code>vcov = ~firm^year</code> by the combinations of the two variables, and terms can be mixed (<code>~firm^product + year</code>), up to four-way. Also via <code>cluster = c("firm", "year")</code>. Supported by <code>dbreg()</code> (all strategies and GLM families) and <code>dbivreg()</code>, with the small-sample correction of <code>fixest::feols()</code> (the smallest number of clusters in G/(G-1)). All the clustered meats come from one scan, and multiway meats are summed in the database, so an intersection with nearly a cluster per row (e.g. firm-year) is not read into R.</li>
+</ul>
+</section>
 <section id="performance" class="level3">
 <h3 class="anchored" data-anchor-id="performance">Performance</h3>
 <ul>
@@ -290,8 +297,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="v0.0.4" class="level2">
 <h2 class="anchored" data-anchor-id="v0.0.4">v0.0.4</h2>
 <p><em><strong>dbreg</strong> v0.0.4 greatly expands the package’s scope, with many new features: instrumental-variables regression (<code>dbivreg()</code>), GLMs (Poisson and logit/probit), offsets, regression weights, <code>fixest</code>-style <code>i()</code> terms for event studies, and a fast direct solver for multi-way fixed effects. It also brings big performance improvements and many bug fixes. We welcomed <a href="https://github.com/vincentarelbundock"><span class="citation" data-cites="vincentarelbundock">@vincentarelbundock</span></a> and <a href="https://github.com/wklimowicz"><span class="citation" data-cites="wklimowicz">@wklimowicz</span></a> as core contributors to the project. This is one of our last planned soft releases before we submit to CRAN.</em></p>
-<section id="new-features" class="level3">
-<h3 class="anchored" data-anchor-id="new-features">New features</h3>
+<section id="new-features-1" class="level3">
+<h3 class="anchored" data-anchor-id="new-features-1">New features</h3>
 <ul>
 <li>Added <code>dbivreg()</code> for instrumental-variables (2SLS) regression on database backends. Uses <code>fixest</code>-style IV formulas, e.g.&nbsp;<code>y ~ x | d ~ z</code> or <code>y ~ x | fe1 + fe2 | d ~ z</code>, and supports multiple endogenous regressors, factors/interactions, weights, and iid, HC1, or clustered SEs (incl. <code>ssc</code>). Estimation is exact via the <code>"moments"</code>, <code>"demean"</code> (any number of FE), and <code>"compress"</code> (no FE) strategies. (<a href="https://github.com/grantmcdermott/dbreg/issues/66">#66</a>)</li>
 <li>Generalized linear models: <code>dbreg(..., family = poisson)</code> (also <code>quasipoisson</code>, and <code>binomial</code> and <code>quasibinomial</code> with logit, probit or cloglog links). They are fit by iteratively reweighted least squares, each iteration a weighted least squares pass in SQL, with any number of fixed effects (solved directly at each iteration), weights, and iid, HC1 or clustered standard errors. Convergence, step halving and the small sample correction of iid standard errors are those of <code>fixest::feglm()</code>, whose results they match. <code>predict()</code> returns the response or, with <code>type = "link"</code>, the linear predictor. FE levels with perfect fit are dropped, and <code>print()</code> reports their rows; fitted values numerically 0 or 1 give a warning, as in <code>glm()</code>, but separation is not removed. (<a href="https://github.com/grantmcdermott/dbreg/issues/94">#94</a>)</li>
@@ -403,8 +410,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </ul></li>
 </ul>
 </section>
-<section id="new-features-1" class="level3">
-<h3 class="anchored" data-anchor-id="new-features-1">New features</h3>
+<section id="new-features-2" class="level3">
+<h3 class="anchored" data-anchor-id="new-features-2">New features</h3>
 <p>Major new features</p>
 <ul>
 <li><p>We have added new/revised acceleration strategies. (<a href="https://github.com/grantmcdermott/dbreg/issues/24">#24</a>)</p>

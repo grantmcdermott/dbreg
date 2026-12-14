@@ -509,7 +509,7 @@ Character string specifying the column name to use as weights, or NULL (default)
 <code id="vcov">vcov</code>
 </td>
 <td>
-Character string or formula denoting the desired type of variance- covariance correction / standard errors. Options are <code>“iid”</code> (default), <code>“hc1”</code> (heteroskedasticity-consistent), or a one-sided formula like <code>~cluster_var</code> for cluster-robust standard errors. Note that <code>“hc1”</code> and clustered SEs require a second pass over the data unless <code>strategy = “compress”</code> to construct the residuals.
+Character string or formula denoting the desired type of variance- covariance correction / standard errors. Options are <code>“iid”</code> (default), <code>“hc1”</code> (heteroskedasticity-consistent), or a one-sided formula like <code>~cluster_var</code> for cluster-robust standard errors. As in <strong>fixest</strong>, use <code>~firm + year</code> for multiway clustering (Cameron, Gelbach and Miller, 2011) and <code>~firm^year</code> to cluster by the combinations of two variables; terms can be mixed, e.g.&nbsp;<code>~firm^product + year</code>, up to four-way. Multiway clustered SEs use the smallest number of clusters G in the G/(G-1) correction and, when the variance matrix is not positive semi-definite, set its negative eigenvalues to zero (with a warning), matching <code>fixest::feols()</code> defaults. Note that <code>“hc1”</code> and clustered SEs require a second pass over the data unless <code>strategy = “compress”</code> to construct the residuals.
 </td>
 </tr>
 <tr>
@@ -542,7 +542,7 @@ See the Acceleration Strategies section below for further details.
 <code id="cluster">cluster</code>
 </td>
 <td>
-Optional. Provides an alternative way to specify cluster-robust standard errors (i.e., instead of <code>vcov = ~cluster_var</code>). Either a one-sided formula (e.g., <code>~firm</code>) or character string giving the variable name. Only single-variable clustering is currently supported.
+Optional. Provides an alternative way to specify cluster-robust standard errors (i.e., instead of <code>vcov = ~cluster_var</code>). Either a one-sided formula (e.g., <code>~firm</code> or <code>~firm + year</code>) or a character vector (e.g., <code>c(“firm”, “year”)</code> for two-way or <code>“firm^year”</code> for interacted clustering).
 </td>
 </tr>
 <tr>
@@ -550,7 +550,7 @@ Optional. Provides an alternative way to specify cluster-robust standard errors 
 <code id="ssc">ssc</code>
 </td>
 <td>
-Character string controlling the small-sample correction for clustered standard errors. Options are <code>“full”</code> (default) or <code>“nested”</code>. With <code>“full”</code>, all parameters (including fixed effect dummies) are counted in K for the CR1 correction. With <code>“nested”</code>, fixed effects that are nested within the cluster variable are excluded from K, matching the default behavior of <code>fixest::feols</code>. Only applies to <code>“compress”</code> and <code>“demean”</code> strategies (Mundlak uses explicit group mean regressors, not FE dummies). This distinction only matters for small samples. For large datasets (<code>dbreg</code>’s target use case), the difference is negligible and hence we default to the simple <code>“full”</code> option.
+Character string controlling the small-sample correction for clustered standard errors. Options are <code>“full”</code> (default) or <code>“nested”</code>. With <code>“full”</code>, all parameters (including fixed effect dummies) are counted in K for the CR1 correction. With <code>“nested”</code>, fixed effects that are nested within the cluster variable (any of them, with multiway clustering) are excluded from K, matching the default behavior of <code>fixest::feols</code>. Only applies to <code>“compress”</code> and <code>“demean”</code> strategies (Mundlak uses explicit group mean regressors, not FE dummies). This distinction only matters for small samples. For large datasets (<code>dbreg</code>’s target use case), the difference is negligible and hence we default to the simple <code>“full”</code> option.
 </td>
 </tr>
 <tr>

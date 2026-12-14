@@ -2,110 +2,110 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://grantmcdermott.com/dbreg/vignettes/benchmarks.html</loc>
-    <lastmod>2026-12-14T00:52:08.846Z</lastmod>
+    <lastmod>2026-12-14T03:08:33.344Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/vignettes/glm.html</loc>
-    <lastmod>2026-12-14T00:52:08.846Z</lastmod>
+    <lastmod>2026-12-14T03:08:33.345Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/vignettes/iv.html</loc>
-    <lastmod>2026-12-14T00:52:08.846Z</lastmod>
+    <lastmod>2026-12-14T03:08:33.345Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/vignettes/panel.html</loc>
-    <lastmod>2026-12-14T00:52:08.846Z</lastmod>
+    <lastmod>2026-12-14T03:08:33.345Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/index.html</loc>
-    <lastmod>2026-12-14T00:52:00.105Z</lastmod>
+    <lastmod>2026-12-14T03:08:22.514Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/NEWS.html</loc>
-    <lastmod>2026-12-14T00:51:59.918Z</lastmod>
+    <lastmod>2026-12-14T03:08:22.349Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/coef.dbreg.html</loc>
-    <lastmod>2026-12-14T00:52:00.626Z</lastmod>
+    <lastmod>2026-12-14T03:08:23.137Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/vcov.dbreg.html</loc>
-    <lastmod>2026-12-14T00:52:08.688Z</lastmod>
+    <lastmod>2026-12-14T03:08:33.061Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/dbreg-options.html</loc>
-    <lastmod>2026-12-14T00:52:03.281Z</lastmod>
+    <lastmod>2026-12-14T03:08:26.374Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/plot.dbbinsreg.html</loc>
-    <lastmod>2026-12-14T00:52:05.879Z</lastmod>
+    <lastmod>2026-12-14T03:08:29.218Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/dbbinsreg.html</loc>
-    <lastmod>2026-12-14T00:52:01.746Z</lastmod>
+    <lastmod>2026-12-14T03:08:24.481Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/gof.html</loc>
-    <lastmod>2026-12-14T00:52:05.112Z</lastmod>
+    <lastmod>2026-12-14T03:08:28.326Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/print.dbivreg.html</loc>
-    <lastmod>2026-12-14T00:52:07.172Z</lastmod>
+    <lastmod>2026-12-14T03:08:31.104Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/sql_model_matrix.html</loc>
-    <lastmod>2026-12-14T00:52:07.847Z</lastmod>
+    <lastmod>2026-12-14T03:08:32.062Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/print.dbreg.html</loc>
-    <lastmod>2026-12-14T00:52:07.342Z</lastmod>
+    <lastmod>2026-12-14T03:08:31.369Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/print.dbbinsreg.html</loc>
-    <lastmod>2026-12-14T00:52:06.589Z</lastmod>
+    <lastmod>2026-12-14T03:08:30.283Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/confint.dbreg.html</loc>
-    <lastmod>2026-12-14T00:52:01.443Z</lastmod>
+    <lastmod>2026-12-14T03:08:24.049Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/dbivreg.html</loc>
-    <lastmod>2026-12-14T00:52:02.525Z</lastmod>
+    <lastmod>2026-12-14T03:08:25.408Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/dbreg.html</loc>
-    <lastmod>2026-12-14T00:52:03.380Z</lastmod>
+    <lastmod>2026-12-14T03:08:26.487Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/predict.dbreg.html</loc>
-    <lastmod>2026-12-14T00:52:06.431Z</lastmod>
+    <lastmod>2026-12-14T03:08:30.018Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/man/tidiers.html</loc>
-    <lastmod>2026-12-14T00:52:08.619Z</lastmod>
+    <lastmod>2026-12-14T03:08:32.985Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/LICENSE.html</loc>
-    <lastmod>2026-12-14T00:52:00.092Z</lastmod>
+    <lastmod>2026-12-14T03:08:22.499Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/CITATION.html</loc>
-    <lastmod>2026-12-14T00:52:00.132Z</lastmod>
+    <lastmod>2026-12-14T03:08:22.542Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/vignettes/tables.html</loc>
-    <lastmod>2026-12-14T00:52:08.846Z</lastmod>
+    <lastmod>2026-12-14T03:08:33.345Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/vignettes/backends.html</loc>
-    <lastmod>2026-12-14T00:52:08.846Z</lastmod>
+    <lastmod>2026-12-14T03:08:33.344Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/vignettes/binscatter.html</loc>
-    <lastmod>2026-12-14T00:52:08.846Z</lastmod>
+    <lastmod>2026-12-14T03:08:33.344Z</lastmod>
   </url>
   <url>
     <loc>https://grantmcdermott.com/dbreg/vignettes/intro.html</loc>
-    <lastmod>2026-12-14T00:52:08.846Z</lastmod>
+    <lastmod>2026-12-14T03:08:33.345Z</lastmod>
   </url>
 </urlset>

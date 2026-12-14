@@ -476,7 +476,7 @@ Optional character string naming an observation-weight column.
 <code id="vcov">vcov</code>
 </td>
 <td>
-Character string or one-sided clustering formula. Character options are <code>“iid”</code> and <code>“hc1”</code>.
+Character string or one-sided clustering formula. Character options are <code>“iid”</code> and <code>“hc1”</code>. Multiway (<code>~a + b</code>) and interacted (<code>~a^b</code>) clustering are supported, as in <code>dbreg()</code>.
 </td>
 </tr>
 <tr>
@@ -500,7 +500,7 @@ Thresholds (compression ratio and maximum compressed rows) that decide whether <
 <code id="cluster">cluster</code>
 </td>
 <td>
-Optional clustering variable, supplied as a one-sided formula or character string.
+Optional clustering variables, supplied as a one-sided formula or character vector (see <code>dbreg()</code>).
 </td>
 </tr>
 <tr>
