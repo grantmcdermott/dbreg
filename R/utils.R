@@ -27,7 +27,17 @@ format_vcov_label = function(vcov_type, n_clusters = NULL) {
     vcov_type,
     "iid" = "IID",
     "hc1" = "Heteroskedasticity-robust",
-    "cluster" = if (!is.null(n_clusters)) sprintf("Clustered (%d clusters)", n_clusters) else "Clustered",
+    "cluster" = if (is.null(n_clusters)) {
+      "Clustered"
+    } else if (length(n_clusters) == 1) {
+      sprintf("Clustered (%d clusters)", n_clusters)
+    } else {
+      sprintf(
+        "%s-way clustered (%s clusters)",
+        c("Two", "Three", "Four")[length(n_clusters) - 1],
+        paste(n_clusters, collapse = ", ")
+      )
+    },
     vcov_type
   )
 }
@@ -682,32 +692,29 @@ check_simple_terms = function(term_labels, what = "regressors", allow_interactio
 #' Parse variance-covariance and clustering arguments
 #'
 #' Parses the vcov and cluster arguments to determine the variance-covariance
-#' type and extract any clustering variable.
+#' type and extract any clustering variables.
 #'
-#' @param vcov Character string ("iid", "hc1") or formula for clustering (e.g., ~firm)
+#' @param vcov Character string ("iid", "hc1") or formula for clustering (e.g.,
+#'   `~firm`, `~firm + year`, `~firm^year`)
 #' @param cluster Optional separate cluster argument (formula or character)
 #' @param valid_types Character vector of valid vcov type strings. Default is
 #'   c("iid", "hc1"). Case-insensitive matching is used.
 #'
 #' @return A list containing:
 #'   \item{vcov_type}{Character string: "iid", "hc1", or "cluster"}
-#'   \item{cluster_var}{Character name of cluster variable, or NULL if not clustered}
+#'   \item{cluster_dims}{List of cluster dimensions, each the character vector
+#'     of variables whose combinations form its clusters (`~a^b + c` gives
+#'     `list(c("a", "b"), "c")`), or NULL if not clustered}
+#'   \item{cluster_var}{The distinct variables of `cluster_dims`, or NULL}
 #'
 #' @keywords internal
 parse_vcov_args = function(vcov, cluster = NULL, valid_types = c("iid", "hc1")) {
   vcov_type = NULL
-  cluster_var = NULL
-
-  validate_single_cluster = function(x) {
-    if (length(x) != 1 || is.na(x) || !nzchar(x)) {
-      stop("Only single-variable clustering is currently supported")
-    }
-    x
-  }
+  cluster_dims = NULL
 
   # Handle vcov: can be string or formula (for clustering)
   if (inherits(vcov, "formula")) {
-    cluster_var = validate_single_cluster(all.vars(vcov))
+    cluster_dims = parse_cluster_dims(vcov)
     vcov_type = "cluster"
   } else if (is.character(vcov)) {
     vcov_type = tolower(vcov[1])
@@ -715,22 +722,75 @@ parse_vcov_args = function(vcov, cluster = NULL, valid_types = c("iid", "hc1")) 
   } else if (!is.null(vcov)) {
     stop("vcov must be a character string or a formula for clustering")
   }
-  
+
   # Handle separate cluster argument (overrides vcov if provided)
   if (!is.null(cluster)) {
-    if (inherits(cluster, "formula")) {
-      cluster_var = validate_single_cluster(all.vars(cluster))
-    } else if (is.character(cluster)) {
-      cluster_var = validate_single_cluster(cluster)
-    } else {
+    if (!inherits(cluster, "formula") && !is.character(cluster)) {
       stop("cluster must be a formula (e.g., ~firm) or character string")
     }
+    cluster_dims = parse_cluster_dims(cluster)
     vcov_type = "cluster"
   }
-  
+
   list(
     vcov_type = vcov_type,
-    cluster_var = cluster_var
+    cluster_dims = cluster_dims,
+    cluster_var = unique(unlist(cluster_dims))
+  )
+}
+
+#' Cluster dimensions from a formula or character vector
+#'
+#' Terms are separated by `+` and each term's variables by `^` (fixest's
+#' syntax): `~a^b + c` (or `c("a^b", "c")`) clusters two ways, by the (a, b)
+#' combinations and by c.
+#' @keywords internal
+parse_cluster_dims = function(x) {
+  bad = function() stop(
+    "Cluster variables must be given as e.g. ~firm, ~firm + year (multiway) ",
+    "or ~firm^year (interacted)", call. = FALSE
+  )
+  split_on = function(e, op) {
+    if (is.call(e) && identical(e[[1]], as.name(op)) && length(e) == 3) {
+      c(split_on(e[[2]], op), split_on(e[[3]], op))
+    } else {
+      list(e)
+    }
+  }
+  dims = if (inherits(x, "formula")) {
+    if (length(x) != 2) bad()
+    lapply(split_on(x[[2]], "+"), function(term) {
+      vars = split_on(term, "^")
+      if (!all(vapply(vars, is.name, logical(1)))) bad()
+      vapply(vars, as.character, character(1))
+    })
+  } else {
+    lapply(strsplit(x, "^", fixed = TRUE), trimws)
+  }
+  if (!length(dims) || any(vapply(dims, function(d) !length(d) || anyNA(d) || !all(nzchar(d)), logical(1)))) bad()
+  dims = unique(lapply(dims, unique))
+  if (length(dims) > 4) {
+    stop("At most four-way clustering is supported", call. = FALSE)
+  }
+  dims
+}
+
+#' Column sets of a multiway cluster meat
+#'
+#' Cameron, Gelbach and Miller (2011): the multiway meat is the sum over the
+#' nonempty subsets of the cluster dimensions of `(-1)^(|S| + 1)` times the
+#' one-way meat clustered by the intersection of the dimensions in S, i.e. by
+#' the union of their variables. One dimension gives one set.
+#' @return List of `cols` (one character vector per set, the `n_dims`
+#'   dimensions first), `sign` and `n_dims`.
+#' @keywords internal
+cluster_sets = function(cluster_dims) {
+  k = length(cluster_dims)
+  subsets = unlist(lapply(seq_len(k), function(m) utils::combn(k, m, simplify = FALSE)), recursive = FALSE)
+  list(
+    cols = lapply(subsets, function(s) unique(unlist(cluster_dims[s]))),
+    sign = vapply(subsets, function(s) (-1)^(length(s) + 1), numeric(1)),
+    n_dims = k
   )
 }
 

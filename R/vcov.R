@@ -32,13 +32,15 @@ compute_vcov = function(
     if (is.null(meat)) {
       stop("Clustered SEs require a meat matrix from compute_score_meat()")
     }
-    n_clusters = attr(meat, "n_clusters") # G
+    n_clusters = attr(meat, "n_clusters") # G, one per cluster dimension
     if (is.null(n_clusters)) {
       stop("Meat matrix missing n_clusters attribute")
     }
     if (is.null(n_params)) n_params = ncol(XtX_inv)
-    # CR1 small-sample correction: (G/(G-1)) * ((N-1)/(N-K)), as in fixest
-    scale_cr1 = (n_clusters / (n_clusters - 1)) * ((nobs_orig - 1) / (nobs_orig - n_params))
+    # CR1 small-sample correction: (G/(G-1)) * ((N-1)/(N-K)), as in fixest,
+    # with the smallest G of multiway clusters (fixest's G.df = "min")
+    G = min(n_clusters)
+    scale_cr1 = (G / (G - 1)) * ((nobs_orig - 1) / (nobs_orig - n_params))
     vcov_mat = scale_cr1 * (XtX_inv %*% meat %*% XtX_inv)
     attr(vcov_mat, "type") = "cluster"
     attr(vcov_mat, "n_clusters") = n_clusters
@@ -50,6 +52,29 @@ compute_vcov = function(
   }
   dimnames(vcov_mat) = dimnames(XtX_inv)
   vcov_mat
+}
+
+#' Make a multiway clustered vcov positive semi-definite
+#'
+#' A multiway clustered vcov (a signed sum of meats) need not be positive
+#' semi-definite. As fixest, raise the eigenvalues of the reported block
+#' (`keep`: rows, as names or a logical) to at least 1e-16, warning when that
+#' changes it noticeably. Apply it to the final vcov, before the coefficient
+#' table: after uncentering, and without FE dummies (fixest reports none).
+#' Other vcovs are returned as they are.
+#' @keywords internal
+fix_multiway_vcov = function(V, keep = TRUE) {
+  if (length(attr(V, "n_clusters")) < 2) return(V)
+  B = as.matrix(V[keep, keep, drop = FALSE])
+  e = eigen(B, symmetric = TRUE)
+  if (all(e[["values"]] > 0)) return(V)
+  fixed = tcrossprod(e[["vectors"]] %*% diag(pmax(e[["values"]], 1e-16), nrow(B)), e[["vectors"]])
+  if (max(abs(B - fixed)) > 1e-8) {
+    warning("[dbreg] The multiway clustered VCOV matrix is not positive semi-definite: ",
+      "its negative eigenvalues were set to zero, as in fixest.", call. = FALSE)
+  }
+  V[keep, keep] = fixed
+  V
 }
 
 #' Linear predictor as a SQL expression
@@ -162,17 +187,18 @@ compute_score_meat = function(
     sql = paste0(cte_sql, ",\nmeat AS (SELECT ", paste(terms, collapse = ", "), " FROM ", rows_sql, ")\nSELECT * FROM meat")
   } else {
     w = if (is.null(weights_expr)) NULL else as_double(weights_expr)
-    terms = unlist(lapply(seq_along(resid), function(r) {
-      sprintf(
-        "SUM(%s) AS score_%d_%d",
-        vapply(idx, function(i) sql_prod(resid[r], s_term[i], w), character(1)),
-        r, idx
-      )
-    }))
+    u = outer(idx, seq_along(resid), function(i, r) sprintf("score_%d_%d", r, i))
+    terms = sprintf(
+      "SUM(%s) AS %s",
+      outer(idx, seq_along(resid), Vectorize(function(i, r) sql_prod(resid[r], s_term[i], w))),
+      u
+    )
+    cl = paste(cluster_var, collapse = ", ")
     sql = paste0(
       cte_sql,
-      ",\ncluster_scores AS (\n  SELECT ", paste(terms, collapse = ", "),
-      "\n  FROM ", cte_name, "\n  GROUP BY ", cluster_var, "\n)\nSELECT * FROM cluster_scores"
+      ",\ndbreg_cl_fine AS (\n  SELECT ", cl, ", ", paste(terms, collapse = ", "),
+      "\n  FROM ", cte_name, "\n  GROUP BY ", cl, "\n)\n",
+      sql_cluster_meats("dbreg_cl_fine", cluster_var, c(u), cluster_meat_products(u), inputs)
     )
   }
   res = db_query(conn, sql)
@@ -185,16 +211,107 @@ compute_score_meat = function(
         j = pairs[k, 2]
         meat[i, j] = meat[j, i] = res[[sprintf("meat_%d_%d_%d", r, i, j)]]
       }
+      meat
     } else {
-      scores = as.matrix(res[, sprintf("score_%d_%d", r, idx), drop = FALSE])
-      meat = crossprod(scores)
-      dimnames(meat) = list(s_names, s_names)
-      attr(meat, "n_clusters") = nrow(res)
+      read_cluster_meat(res, u[, r], s_names, inputs)
     }
-    meat
   })
   names(meats) = names(resid_sql)
   meats
+}
+
+#' Cluster meats in SQL, from score sums by the finest cluster cells
+#'
+#' Clustering by several dimensions (`~a + b`) sums signed one-way meats, each
+#' clustered by an intersection of the dimensions (see [cluster_sets()]); an
+#' interacted dimension (`~a^b`) is one set of columns. All the meats come
+#' from one scan: the caller's CTE `fine` holds the score sums `u` by the
+#' combinations of all cluster columns, and each set sums them by its own
+#' columns. With `in_sql`, only the meats' entries are returned: one row per
+#' set, with its number of clusters `dbreg_g` and the sums of the products in
+#' `prods` (see [cluster_meat_products()]). Otherwise each set's cluster rows
+#' (`dbreg_set` and `u`) are, and R forms the meats.
+#'
+#' By default, multiway meats are summed in SQL, since an intersection of
+#' dimensions (e.g. firm-year) can have nearly a cluster per row, too many
+#' to read into R. One-way meats are formed in R from the cluster rows, as
+#' they always were: DuckDB adds the partial sums of a multithreaded
+#' aggregate in no fixed order, so sums in SQL can differ in the last bits
+#' from run to run, and R's cross-products are faster for wide designs.
+#' @param fine Name of the CTE with the cluster columns and `u`.
+#' @param cluster_var All cluster columns (those `fine` is grouped by).
+#' @param u Names of the score sum columns of `fine`.
+#' @param prods Named character vector of products of `u`, by alias.
+#' @param in_sql Sum the products in SQL?
+#' @keywords internal
+sql_cluster_meats = function(fine, cluster_var, u, prods, inputs, in_sql = length(inputs[["cluster_dims"]]) > 1) {
+  sets = cluster_sets(inputs[["cluster_dims"]])
+  sums = paste(sprintf("SUM(%s) AS %s", u, u), collapse = ", ")
+  select = if (in_sql) {
+    paste("COUNT(*) AS dbreg_g,", paste(sprintf("SUM(%s) AS %s", prods, names(prods)), collapse = ", "))
+  } else {
+    paste(u, collapse = ", ")
+  }
+  parts = vapply(seq_along(sets[["cols"]]), function(s) {
+    cols = sets[["cols"]][[s]]
+    from = if (setequal(cols, cluster_var)) {
+      fine
+    } else {
+      sprintf("(SELECT %s FROM %s GROUP BY %s) dbreg_cl%d", sums, fine, paste(cols, collapse = ", "), s)
+    }
+    sprintf("SELECT %d AS dbreg_set, %s FROM %s", s, select, from)
+  }, character(1))
+  paste(parts, collapse = "\nUNION ALL\n")
+}
+
+#' @rdname sql_cluster_meats
+#' @details `cluster_meat_products()`: the upper triangle of `u u'` for each
+#'   column of the matrix `u` (one column of score names per fit), aliased
+#'   `<u_i>__<u_j>`.
+cluster_meat_products = function(u) {
+  u = as.matrix(u)
+  ij = which(upper.tri(diag(nrow(u)), diag = TRUE), arr.ind = TRUE)
+  a = c(u[ij[, 1], , drop = FALSE])
+  b = c(u[ij[, 2], , drop = FALSE])
+  setNames(paste(a, "*", b), paste0(a, "__", b))
+}
+
+#' @rdname sql_cluster_meats
+#' @details `read_cluster_meat()` fills one fit's meat from the result of
+#'   `sql_cluster_meats()`, given its score sum columns `u` and the matrix's
+#'   `names`.
+read_cluster_meat = function(res, u, names, inputs) {
+  if (is.null(res[["dbreg_g"]])) {
+    # Cluster rows by set
+    rows = split(seq_len(nrow(res)), factor(res[["dbreg_set"]], seq_along(cluster_sets(inputs[["cluster_dims"]])[["cols"]])))
+    meats = lapply(rows, function(i) {
+      m = crossprod(as.matrix(res[i, u, drop = FALSE]))
+      dimnames(m) = list(names, names)
+      m
+    })
+    return(combine_cluster_meats(meats, lengths(rows), inputs))
+  }
+  res = res[order(res[["dbreg_set"]]), , drop = FALSE]
+  ij = which(upper.tri(diag(length(u)), diag = TRUE), arr.ind = TRUE)
+  meats = lapply(seq_len(nrow(res)), function(s) {
+    m = matrix(0, length(u), length(u), dimnames = list(names, names))
+    m[ij] = as.numeric(unlist(res[s, paste0(u[ij[, 1]], "__", u[ij[, 2]])], use.names = FALSE))
+    m[ij[, 2:1, drop = FALSE]] = m[ij]
+    m
+  })
+  combine_cluster_meats(meats, res[["dbreg_g"]], inputs)
+}
+
+#' @rdname sql_cluster_meats
+#' @details `combine_cluster_meats()` sums the one-way meats of the sets of
+#'   [cluster_sets()] with their signs. `n_clusters` holds the number of
+#'   clusters of each dimension: [compute_vcov()] uses the smallest, as
+#'   fixest does by default.
+combine_cluster_meats = function(meats, n_clusters, inputs) {
+  sets = cluster_sets(inputs[["cluster_dims"]])
+  meat = Reduce(`+`, Map(`*`, sets[["sign"]], meats))
+  attr(meat, "n_clusters") = as.numeric(n_clusters[seq_len(sets[["n_dims"]])])
+  meat
 }
 
 #' Compute cluster-robust meat matrix for compress strategy
@@ -207,7 +324,7 @@ compute_score_meat = function(
 #' @keywords internal
 compute_meat_cluster_compress = function(inputs, from_statement, group_cols, compressed_dat, X, yhat, y_shift = 0) {
   cells = query_cluster_cells(inputs, from_statement, group_cols, y_shift)
-  cluster_meat_from_cells(cells, compressed_dat, group_cols, inputs[["cluster_var"]], X, yhat)
+  cluster_meat_from_cells(cells, compressed_dat, group_cols, inputs, X, yhat)
 }
 
 # Use compute_meat_cluster_compress_sql()? It pushes one literal per cell and
@@ -266,31 +383,23 @@ compute_meat_cluster_compress_sql = function(inputs, cells_from, group_cols, cel
     if (is.null(w)) r else sprintf("(%s) * %s", w, r)
   }, character(1))
   fk = expand.grid(k = k, f = fits)
-  ij = which(upper.tri(diag(length(k)), diag = TRUE), arr.ind = TRUE)
-  fij = data.frame(f = rep(fits, each = nrow(ij)), i = ij[, 1], j = ij[, 2])
+  u = matrix(sprintf("u%d_%d", fk[["f"]], fk[["k"]]), length(k))
   gc = paste(group_cols, collapse = ", ")
+  cl = paste0("s.", cluster_var)
   sql = paste0(
     "WITH fitted AS (\n", fitted_sql, "\n),\n",
     "cells AS (\n  SELECT ", gc, ", ROW_NUMBER() OVER (ORDER BY ", gc, ") AS dbreg_cell\n",
     "  FROM (SELECT ", gc, " ", cells_from, " GROUP BY ", gc, ") dbreg_d\n),\n",
-    "scores AS (\n  SELECT s.", cluster_var, " AS dbreg_cl, ",
-    paste(sprintf("SUM(f.dbreg_z%d * %s) AS u%d_%d", fk[["k"]], e[fk[["f"]]], fk[["f"]], fk[["k"]]), collapse = ", "), "\n",
+    "scores AS (\n  SELECT ", paste(cl, "AS", cluster_var, collapse = ", "), ", ",
+    paste(sprintf("SUM(f.dbreg_z%d * %s) AS %s", fk[["k"]], e[fk[["f"]]], u), collapse = ", "), "\n",
     "  FROM (SELECT * ", cells_from, ") s\n",
     "  JOIN cells c ON ", paste(sprintf("s.%s = c.%s", group_cols, group_cols), collapse = " AND "), "\n",
     "  JOIN fitted f ON c.dbreg_cell = f.dbreg_cell\n",
-    "  GROUP BY s.", cluster_var, "\n)\n",
-    "SELECT COUNT(*) AS n_clusters, ",
-    paste(sprintf("SUM(u%d_%d * u%d_%d) AS m%d_%d_%d", fij[["f"]], fij[["i"]], fij[["f"]], fij[["j"]], fij[["f"]], fij[["i"]], fij[["j"]]), collapse = ", "),
-    "\nFROM scores"
+    "  GROUP BY ", paste(cl, collapse = ", "), "\n)\n",
+    sql_cluster_meats("scores", cluster_var, c(u), cluster_meat_products(u), inputs, in_sql = TRUE)
   )
   res = db_query(conn, sql)
-  lapply(fits, function(f) {
-    meat = matrix(0, ncol(Z), ncol(Z), dimnames = list(colnames(Z), colnames(Z)))
-    meat[ij] = unlist(res[1, sprintf("m%d_%d_%d", f, ij[, 1], ij[, 2])], use.names = FALSE)
-    meat[ij[, 2:1]] = meat[ij]
-    attr(meat, "n_clusters") = res[["n_clusters"]]
-    meat
-  })
+  lapply(fits, function(f) read_cluster_meat(res, u[, f], colnames(Z), inputs))
 }
 
 #' Cluster-by-cell sufficient statistics for compressed cluster meats
@@ -328,7 +437,7 @@ query_cluster_cells = function(inputs, from_statement, group_cols, y_shift = 0) 
 #'   itself constant within cells (e.g. a first-stage outcome in compressed
 #'   IV), in which case `cells$dbreg_sum_wy_gc` is not needed.
 #' @keywords internal
-cluster_meat_from_cells = function(cells, compressed_dat, group_cols, cluster_var, X, yhat, y_cell = NULL) {
+cluster_meat_from_cells = function(cells, compressed_dat, group_cols, inputs, X, yhat, y_cell = NULL) {
   # Cell keys for matching (pasted rather than interaction(), which
   # enumerates every level combination)
   cell_key = function(df) do.call(paste, c(unname(as.list(df[, group_cols, drop = FALSE])), sep = "\r"))
@@ -341,12 +450,18 @@ cluster_meat_from_cells = function(cells, compressed_dat, group_cols, cluster_va
 
   # Cluster scores s_g = sum over the cluster's cells of X_cell * u_sum_gc,
   # for all clusters at once via a sparse cluster-indicator matrix (works for
-  # dense and sparse X), then meat = sum_g s_g s_g'
-  cluster_id = as.integer(factor(cells[[cluster_var]], exclude = NULL))
-  indicator = Matrix::sparseMatrix(i = seq_along(cluster_id), j = cluster_id, x = 1)
-  scores = crossprod(indicator, Diagonal(x = u_sum_gc) %*% X[row, , drop = FALSE])
-  meat_mat = as.matrix(crossprod(scores))
-  dimnames(meat_mat) = list(colnames(X), colnames(X))
-  attr(meat_mat, "n_clusters") = ncol(indicator)
-  meat_mat
+  # dense and sparse X), then meat = sum_g s_g s_g'. One meat per set of
+  # cluster columns (see cluster_sets()).
+  u_X = Diagonal(x = u_sum_gc) %*% X[row, , drop = FALSE]
+  ids = lapply(cluster_sets(inputs[["cluster_dims"]])[["cols"]], function(cols) {
+    key = do.call(paste, c(unname(as.list(cells[cols])), sep = "\r"))
+    match(key, unique(key))
+  })
+  meats = lapply(ids, function(id) {
+    indicator = Matrix::sparseMatrix(i = seq_along(id), j = id, x = 1)
+    meat = as.matrix(crossprod(crossprod(indicator, u_X)))
+    dimnames(meat) = list(colnames(X), colnames(X))
+    meat
+  })
+  combine_cluster_meats(meats, vapply(ids, max, numeric(1)), inputs)
 }

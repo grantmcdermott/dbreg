@@ -23,7 +23,8 @@
 #'   precedence `table > data > path`.
 #' @param weights Optional character string naming an observation-weight column.
 #' @param vcov Character string or one-sided clustering formula. Character
-#'   options are `"iid"` and `"hc1"`.
+#'   options are `"iid"` and `"hc1"`. Multiway (`~a + b`) and interacted
+#'   (`~a^b`) clustering are supported, as in [dbreg()].
 #' @param strategy Character string selecting the IV backend. Supported values
 #'   are `"auto"` (default), `"moments"`, `"demean"` (alias `"within"`),
 #'   `"compress"`, and `"mundlak"`. The latter currently errors because it is
@@ -36,8 +37,8 @@
 #'   maximum compressed rows) that decide whether `strategy = "auto"` chooses
 #'   `"compress"`. Same defaults and meaning as in [dbreg()]; see its
 #'   *Acceleration Strategies* section.
-#' @param cluster Optional clustering variable, supplied as a one-sided formula
-#'   or character string.
+#' @param cluster Optional clustering variables, supplied as a one-sided
+#'   formula or character vector (see [dbreg()]).
 #' @param ssc Character string controlling the small-sample correction for
 #'   clustered standard errors. Options are `"full"` (default) or `"nested"`.
 #'   With `"nested"`, fixed effects nested within the cluster variable are
@@ -120,6 +121,7 @@ dbivreg = function(
   vcov_parsed = parse_vcov_args(vcov, cluster, valid_types = c("iid", "hc1"))
   vcov_type_req = vcov_parsed[["vcov_type"]]
   cluster_var = vcov_parsed[["cluster_var"]]
+  cluster_dims = vcov_parsed[["cluster_dims"]]
 
   # Collect the (normalised) arguments into the `inputs` environment, which
   # the rest of the pipeline reads from and writes to (reference semantics)
@@ -129,7 +131,7 @@ dbivreg = function(
     inputs,
     c(
       "fml", "conn", "table", "data", "path", "weights", "vcov_type_req",
-      "cluster_var", "ssc", "strategy", "compress_ratio", "compress_nmax",
+      "cluster_var", "cluster_dims", "ssc", "strategy", "compress_ratio", "compress_nmax",
       "sql_only", "data_only", "drop_missings", "verbose"
     )
   )
@@ -200,6 +202,9 @@ process_dbivreg_inputs = function(inputs) {
   raw_vars = src[["to_safe"]](raw_vars)
   weights = src[["to_safe"]](weights)
   cluster_var = src[["to_safe"]](cluster_var)
+  if (!is.null(inputs[["cluster_dims"]])) {
+    inputs[["cluster_dims"]] = lapply(inputs[["cluster_dims"]], src[["to_safe"]])
+  }
   inputs[["name_map"]] = name_map
   inputs[["source_map"]] = name_map
 
@@ -570,7 +575,7 @@ execute_iv_compress_strategy = function(inputs) {
       yhat = as.numeric(U[, fit[["x"]], drop = FALSE] %*% fit[["coef"]])
       if (vcov_type == "cluster") {
         return(cluster_meat_from_cells(
-          cells, dat, union_names, cluster_var, Z, yhat,
+          cells, dat, union_names, inputs, Z, yhat,
           y_cell = if (y != yvar) U[, y]
         ))
       }
@@ -655,6 +660,7 @@ dbivreg_finalize_fit = function(inputs, S, n_total, n_fe_levels, meats_fn, query
   attr(vcov_mat, "rss") = rss
   attr(vcov_mat, "tss") = tss
 
+  vcov_mat = fix_multiway_vcov(vcov_mat)
   coeftable = gen_coeftable(betahat, vcov_mat, df_res)
   iv_diagnostics = compute_dbivreg_diagnostics(
     inputs = inputs,

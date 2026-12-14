@@ -40,7 +40,8 @@ precedence \verb{table > data > path}.}
 \item{weights}{Optional character string naming an observation-weight column.}
 
 \item{vcov}{Character string or one-sided clustering formula. Character
-options are \code{"iid"} and \code{"hc1"}.}
+options are \code{"iid"} and \code{"hc1"}. Multiway (\code{~a + b}) and interacted
+(\code{~a^b}) clustering are supported, as in \code{\link[=dbreg]{dbreg()}}.}
 
 \item{strategy}{Character string selecting the IV backend. Supported values
 are \code{"auto"} (default), \code{"moments"}, \code{"demean"} (alias \code{"within"}),
@@ -56,8 +57,8 @@ maximum compressed rows) that decide whether \code{strategy = "auto"} chooses
 \code{"compress"}. Same defaults and meaning as in \code{\link[=dbreg]{dbreg()}}; see its
 \emph{Acceleration Strategies} section.}
 
-\item{cluster}{Optional clustering variable, supplied as a one-sided formula
-or character string.}
+\item{cluster}{Optional clustering variables, supplied as a one-sided
+formula or character vector (see \code{\link[=dbreg]{dbreg()}}).}
 
 \item{ssc}{Character string controlling the small-sample correction for
 clustered standard errors. Options are \code{"full"} (default) or \code{"nested"}.

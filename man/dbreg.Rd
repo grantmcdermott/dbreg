@@ -70,9 +70,15 @@ rows with zero weight are dropped. Weighted regressions support \code{"iid"},
 \item{vcov}{Character string or formula denoting the desired type of variance-
 covariance correction / standard errors. Options are \code{"iid"} (default),
 \code{"hc1"} (heteroskedasticity-consistent), or a one-sided formula like
-\code{~cluster_var} for cluster-robust standard errors. Note that \code{"hc1"} and
-clustered SEs require a second pass over the data unless
-\code{strategy = "compress"} to construct the residuals.}
+\code{~cluster_var} for cluster-robust standard errors. As in \strong{fixest}, use
+\code{~firm + year} for multiway clustering (Cameron, Gelbach and Miller, 2011)
+and \code{~firm^year} to cluster by the combinations of two variables; terms can
+be mixed, e.g. \code{~firm^product + year}, up to four-way. Multiway clustered
+SEs use the smallest number of clusters G in the G/(G-1) correction and,
+when the variance matrix is not positive semi-definite, set its negative
+eigenvalues to zero (with a warning), matching \code{fixest::feols()} defaults.
+Note that \code{"hc1"} and clustered SEs require a second pass over the data
+unless \code{strategy = "compress"} to construct the residuals.}
 
 \item{strategy}{Character string indicating the preferred acceleration
 strategy. The default \code{"auto"} will pick an optimal strategy based on
@@ -100,14 +106,16 @@ See the Acceleration Strategies section below for further details.}
 
 \item{cluster}{Optional. Provides an alternative way to specify
 cluster-robust standard errors (i.e., instead of \code{vcov = ~cluster_var}).
-Either a one-sided formula (e.g., \code{~firm}) or character string giving the
-variable name. Only single-variable clustering is currently supported.}
+Either a one-sided formula (e.g., \code{~firm} or \code{~firm + year}) or a character
+vector (e.g., \code{c("firm", "year")} for two-way or \code{"firm^year"} for
+interacted clustering).}
 
 \item{ssc}{Character string controlling the small-sample correction for
 clustered standard errors. Options are \code{"full"} (default) or \code{"nested"}.
 With \code{"full"}, all parameters (including fixed effect dummies) are counted
 in K for the CR1 correction. With \code{"nested"}, fixed effects that are nested
-within the cluster variable are excluded from K, matching the default
+within the cluster variable (any of them, with multiway clustering) are
+excluded from K, matching the default
 behavior of \code{fixest::feols}. Only applies to \code{"compress"} and \code{"demean"}
 strategies (Mundlak uses explicit group mean regressors, not FE dummies).
 This distinction only matters for small samples. For large datasets

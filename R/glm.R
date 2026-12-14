@@ -720,6 +720,7 @@ execute_glm_strategy = function(inputs, chosen_strategy) {
     meat = fit_meat(fit, frame, "dbreg_z", step)
   )
   est = uncenter_fit(coef_state, vcov_mat, x_center, "dbreg_z")
+  est[["vcov"]] = fix_multiway_vcov(est[["vcov"]])
 
   list(
     coeftable = gen_coeftable(est[["coef"]], est[["vcov"]], if (fixed_dispersion) Inf else df_res),

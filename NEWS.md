@@ -4,6 +4,19 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 ## Development version
 
+### New features
+
+- Multiway and interacted clustering, with **fixest**'s syntax:
+  `vcov = ~firm + year` clusters two ways (Cameron, Gelbach and Miller,
+  2011), `vcov = ~firm^year` by the combinations of the two variables, and
+  terms can be mixed (`~firm^product + year`), up to four-way. Also via
+  `cluster = c("firm", "year")`. Supported by `dbreg()` (all strategies and
+  GLM families) and `dbivreg()`, with the small-sample correction of
+  `fixest::feols()` (the smallest number of clusters in G/(G-1)). All the
+  clustered meats come from one scan, and multiway meats are summed in the
+  database, so an intersection with nearly a cluster per row (e.g.
+  firm-year) is not read into R.
+
 ### Performance
 
 - Faster auto strategy selection off DuckDB. Athena/Presto/Trino and Spark

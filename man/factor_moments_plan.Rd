@@ -66,9 +66,10 @@ from its result, and \code{factor_meat_hc1()} returns the HC1 meat of a fit.
 \code{factor_meat_cluster()} returns the cluster meat of a fit: the sums
 of \verb{w e} times each distinct numeric part, by cluster and cell, then each
 cluster's scores (a column's value in the cell times its numeric part's
-sum), summed over the cluster's cells in SQL. Only one row per cluster is
-read, as in the row-wise score pass, but the rows are summed over a few
-numeric parts rather than over every column. \code{NULL} (use the row-wise
+sum), summed over the cluster's cells in SQL, and their cross-products
+(see \code{\link[=sql_cluster_meats]{sql_cluster_meats()}}). Only the meat's entries are read, as in the
+row-wise score pass, but the rows are summed over a few numeric parts
+rather than over every column. \code{NULL} (use the row-wise
 pass) when the cluster variable is also a numeric variable of the design.
 }
 \keyword{internal}

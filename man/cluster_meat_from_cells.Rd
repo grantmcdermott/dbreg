@@ -8,7 +8,7 @@ cluster_meat_from_cells(
   cells,
   compressed_dat,
   group_cols,
-  cluster_var,
+  inputs,
   X,
   yhat,
   y_cell = NULL

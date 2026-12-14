@@ -11,6 +11,8 @@ For ssc = "nested", we exclude an FE's parameters from K if the FE is nested
 within the cluster variable (i.e., each FE value belongs to exactly one
 cluster). Matching fixest, each nested FE contributes G - 1 parameters (its
 levels less one for the absorbed intercept), so the result is
-sum(G_j - 1) over nested FEs.
+sum(G_j - 1) over nested FEs. With multiway clustering an FE counts as
+nested if it is nested in any cluster dimension; in an interacted one
+(\code{a^b}) if it is nested in each of its variables.
 }
 \keyword{internal}

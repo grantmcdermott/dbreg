@@ -7,7 +7,8 @@
 parse_vcov_args(vcov, cluster = NULL, valid_types = c("iid", "hc1"))
 }
 \arguments{
-\item{vcov}{Character string ("iid", "hc1") or formula for clustering (e.g., ~firm)}
+\item{vcov}{Character string ("iid", "hc1") or formula for clustering (e.g.,
+\code{~firm}, \code{~firm + year}, \code{~firm^year})}
 
 \item{cluster}{Optional separate cluster argument (formula or character)}
 
@@ -17,10 +18,13 @@ c("iid", "hc1"). Case-insensitive matching is used.}
 \value{
 A list containing:
 \item{vcov_type}{Character string: "iid", "hc1", or "cluster"}
-\item{cluster_var}{Character name of cluster variable, or NULL if not clustered}
+\item{cluster_dims}{List of cluster dimensions, each the character vector
+of variables whose combinations form its clusters (\code{~a^b + c} gives
+\code{list(c("a", "b"), "c")}), or NULL if not clustered}
+\item{cluster_var}{The distinct variables of \code{cluster_dims}, or NULL}
 }
 \description{
 Parses the vcov and cluster arguments to determine the variance-covariance
-type and extract any clustering variable.
+type and extract any clustering variables.
 }
 \keyword{internal}
