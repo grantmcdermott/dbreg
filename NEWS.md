@@ -6,18 +6,13 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
 
 ### New features
 
-- Multiway and interacted clustering, with **fixest**'s syntax:
-  `vcov = ~firm + year` clusters two ways (Cameron, Gelbach and Miller,
-  2011), `vcov = ~firm^year` by the combinations of the two variables, and
-  terms can be mixed (`~firm^product + year`), up to four-way. Also via
-  `cluster = c("firm", "year")`. Supported by `dbreg()` (all strategies and
-  GLM families) and `dbivreg()`, with the small-sample correction of
-  `fixest::feols()` (the smallest number of clusters in G/(G-1)). All the
-  clustered meats come from one scan, and multiway meats are summed in the
-  database, so an intersection with nearly a cluster per row (e.g.
-  firm-year) is not read into R.
-- The `weights` argument of `dbreg()` and `dbivreg()` also takes a one-sided
-  formula, as in **fixest** (`weights = ~w`).
+- Multiway and interacted clustering, with **fixest**-style syntax, e.g.
+  `vcov = ~firm + year` give twoway clustering _a la_ Cameron, Gelbach and
+  Miller (2011), while `vcov = ~firm^year` interacts the clusters. Also
+  available via `cluster = c("firm", "year")`. Supported in both `dbreg()` and
+  `dbivreg()`. (#125)
+- The `weights` argument of `dbreg()` and `dbivreg()` now also accept a
+  one-sided formula argument, e.g. `weights = ~w`. (#126)
 
 ### Performance
 
@@ -28,7 +23,7 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
   count rows and distinct tuples in one grouped query instead of two. With
   `verbose = TRUE`, the FE groups are counted in the same scan (and reported
   as approximate), and weighted two-way panels skip the balance check, which
-  only matters for unweighted ones.
+  only matters for unweighted ones. (#122)
 
 ### Bug fixes
 
@@ -36,7 +31,7 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
   and `dbbinsreg()` failed, because Athena has no temporary tables and
   BigQuery has them only in multi-statement scripts and sessions (and
   **bigrquery** runs each query as a job of its own). **dbreg** now creates
-  regular tables and deletes them when done.
+  regular tables and deletes them when done. (#122, #123)
   - On Athena, Parquet tables under the connection's `s3_staging_dir` (or
     `options(dbreg.athena_tmp_location)`), deleted with their S3 files.
   - On BigQuery, tables in the connection's default dataset (or
