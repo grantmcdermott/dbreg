@@ -62,8 +62,9 @@ note the use of single quotes.
 Ignored if either \code{table} or \code{data} is provided.
 }}
 
-\item{weights}{Character string specifying the column name to use as weights,
-or NULL (default) for unweighted regression. Weights must be non-negative;
+\item{weights}{Column to use as observation weights, given as a character
+string or a one-sided formula (e.g. \code{~w}, as in \strong{fixest}), or NULL
+(default) for unweighted regression. Weights must be non-negative;
 rows with zero weight are dropped. Weighted regressions support \code{"iid"},
 \code{"hc1"}, and clustered SEs, and are compatible with all strategies.}
 

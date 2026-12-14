@@ -46,8 +46,9 @@
 #' column or of `log()`, `exp()` or `sqrt()` of it (e.g. `~log(exposure)`).
 #' For linear models, the outcome less the offset is regressed on the
 #' regressors. `predict()` adds it back from `newdata`.
-#' @param weights Character string specifying the column name to use as weights,
-#' or NULL (default) for unweighted regression. Weights must be non-negative;
+#' @param weights Column to use as observation weights, given as a character
+#' string or a one-sided formula (e.g. `~w`, as in **fixest**), or NULL
+#' (default) for unweighted regression. Weights must be non-negative;
 #' rows with zero weight are dropped. Weighted regressions support `"iid"`,
 #' `"hc1"`, and clustered SEs, and are compatible with all strategies.
 #' @param vcov Character string or formula denoting the desired type of variance-
@@ -407,6 +408,7 @@ dbreg = function(
   strategy = match.arg(strategy)
   if (strategy == "within") strategy = "demean"  # alias
   family = glm_family(family) # NULL for OLS
+  weights = parse_weights(weights)
   offset_parsed = parse_offset(offset)
   offset = offset_parsed[["var"]]
   offset_fun = offset_parsed[["fun"]]
@@ -609,6 +611,26 @@ parse_offset = function(offset) {
   )
 }
 
+#' Parse the weights argument
+#'
+#' @param weights `NULL`, a column name or a one-sided formula of a column
+#'   (e.g. `~w`).
+#' @return The column name, or `NULL`.
+#' @keywords internal
+parse_weights = function(weights) {
+  if (inherits(weights, "formula") && length(weights) == 2L && is.name(weights[[2]])) {
+    return(as.character(weights[[2]]))
+  }
+  if (is.null(weights) || (is.character(weights) && length(weights) == 1L)) {
+    return(weights)
+  }
+  stop(
+    "`weights` must be a column name or a one-sided formula of a column, e.g. ~w. ",
+    "Store transformations in a column first.",
+    call. = FALSE
+  )
+}
+
 #' SQL of an offset
 #'
 #' Checks first that the column is in the domain of the transformation, so
@@ -691,9 +713,6 @@ resolve_compress_ratio = function(compress_ratio, fe) {
 validate_weights = function(weights, data, conn, from_statement) {
   if (is.null(weights)) {
     return(invisible(NULL))
-  }
-  if (!is.character(weights) || length(weights) != 1) {
-    stop("`weights` must be a single character string (column name) or NULL.")
   }
   if (!is.null(data)) {
     if (!weights %in% names(data)) {

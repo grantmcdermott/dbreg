@@ -37,7 +37,8 @@ connection.}
 \item{table, data, path}{Mutually exclusive data source arguments with
 precedence \verb{table > data > path}.}
 
-\item{weights}{Optional character string naming an observation-weight column.}
+\item{weights}{Optional observation-weight column, as a character string or
+a one-sided formula (e.g. \code{~w}).}
 
 \item{vcov}{Character string or one-sided clustering formula. Character
 options are \code{"iid"} and \code{"hc1"}. Multiway (\code{~a + b}) and interacted

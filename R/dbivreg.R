@@ -21,7 +21,8 @@
 #'   connection.
 #' @param table,data,path Mutually exclusive data source arguments with
 #'   precedence `table > data > path`.
-#' @param weights Optional character string naming an observation-weight column.
+#' @param weights Optional observation-weight column, as a character string or
+#'   a one-sided formula (e.g. `~w`).
 #' @param vcov Character string or one-sided clustering formula. Character
 #'   options are `"iid"` and `"hc1"`. Multiway (`~a + b`) and interacted
 #'   (`~a^b`) clustering are supported, as in [dbreg()].
@@ -118,6 +119,7 @@ dbivreg = function(
     )
   }
 
+  weights = parse_weights(weights)
   vcov_parsed = parse_vcov_args(vcov, cluster, valid_types = c("iid", "hc1"))
   vcov_type_req = vcov_parsed[["vcov_type"]]
   cluster_var = vcov_parsed[["cluster_var"]]
