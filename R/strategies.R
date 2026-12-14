@@ -92,6 +92,7 @@ execute_moments_strategy = function(inputs) {
   attr(vcov_mat, "rss") = rss
   attr(vcov_mat, "tss") = tss
 
+  vcov_mat = fix_multiway_vcov(vcov_mat)
   coeftable = gen_coeftable(betahat, vcov_mat, df_res)
 
   list(
@@ -205,6 +206,7 @@ execute_demean_strategy = function(inputs) {
   attr(vcov_mat, "rss") = rss
   attr(vcov_mat, "tss") = moment_tss(S, yvar)
 
+  vcov_mat = fix_multiway_vcov(vcov_mat)
   coeftable = gen_coeftable(betahat, vcov_mat, df_res)
 
   list(
@@ -276,9 +278,7 @@ execute_mundlak_strategy = function(inputs) {
   if (!is.null(weights) && !weights %in% c(fe, yvar, xvars, xvar_names)) {
     base_select = c(base_select, weights)
   }
-  if (!is.null(cluster_var) && !cluster_var %in% c(fe, yvar, xvars, xvar_names, weights)) {
-    base_select = c(base_select, cluster_var)
-  }
+  base_select = c(base_select, setdiff(cluster_var, c(fe, yvar, xvars, xvar_names, weights)))
 
   # Group means of every regressor column (incl. factor dummies and
   # interactions), one set per FE. Anything less isn't FE-equivalent (#77).
@@ -307,9 +307,8 @@ execute_mundlak_strategy = function(inputs) {
 
   # Select columns for augmented table (include FE for counting)
   aug_select_parts = c(sprintf("b.%s", fe), sprintf("b.%s", yvar), sprintf("b.%s", xvar_names))
-  if (!is.null(cluster_var) && !cluster_var %in% c(fe, yvar, xvar_names)) {
-    aug_select_parts = c(aug_select_parts, sprintf("b.%s AS %s", cluster_var, cluster_var))
-  }
+  cl_pass = setdiff(cluster_var, c(fe, yvar, xvar_names))
+  aug_select_parts = c(aug_select_parts, sprintf("b.%s AS %s", cl_pass, cl_pass))
   if (!is.null(weights)) {
     aug_select_parts = c(aug_select_parts, sprintf("b.%s AS weights", weights))
   }
@@ -402,6 +401,7 @@ execute_mundlak_strategy = function(inputs) {
   attr(vcov_mat, "rss") = rss
   attr(vcov_mat, "tss") = tss
 
+  vcov_mat = fix_multiway_vcov(vcov_mat)
   coeftable = gen_coeftable(betahat, vcov_mat, df_res)
 
   list(
@@ -655,14 +655,14 @@ execute_compress_strategy = function(inputs) {
   attr(vcov_mat, "rss") = rss_total
   attr(vcov_mat, "tss") = tss
 
-  coeftable = gen_coeftable(betahat, vcov_mat, max(nobs_orig - ncol(X), 1))
-
   # Coefficient names for xvars (excluding intercept and FE dummies)
   # Match coefficients that start with any design_var name
-  all_coef_names = rownames(coeftable)
-  all_coef_names = all_coef_names[all_coef_names != "(Intercept)"]
+  all_coef_names = standardize_coef_names(rownames(betahat))
   design_pattern = paste0("^(", paste(standardize_coef_names(design_vars), collapse = "|"), ")")
-  coef_names = all_coef_names[grepl(design_pattern, all_coef_names)]
+  is_coef = all_coef_names != "(Intercept)" & grepl(design_pattern, all_coef_names)
+  coef_names = all_coef_names[is_coef]
+  vcov_mat = fix_multiway_vcov(vcov_mat, if (length(fe)) is_coef else TRUE)
+  coeftable = gen_coeftable(betahat, vcov_mat, max(nobs_orig - ncol(X), 1))
 
   return(
     list(
@@ -693,34 +693,40 @@ execute_compress_strategy = function(inputs) {
 #' within the cluster variable (i.e., each FE value belongs to exactly one
 #' cluster). Matching fixest, each nested FE contributes G - 1 parameters (its
 #' levels less one for the absorbed intercept), so the result is
-#' sum(G_j - 1) over nested FEs.
+#' sum(G_j - 1) over nested FEs. With multiway clustering an FE counts as
+#' nested if it is nested in any cluster dimension; in an interacted one
+#' (`a^b`) if it is nested in each of its variables.
 #' 
 #' @keywords internal
 nested_fe_df = function(inputs, from_statement = inputs[["from_statement"]]) {
-  env2env(inputs, environment(), c("conn", "fe", "cluster_var"))
+  env2env(inputs, environment(), c("conn", "fe", "cluster_var", "cluster_dims"))
   if (is.null(fe) || length(fe) == 0 || is.null(cluster_var)) {
     return(0L)
   }
   backend = detect_backend(conn)
   nested_df = 0L
   for (f in fe) {
-    # Nested iff no FE value spans more than one cluster
-    nested_sql = dialect_limit(
+    # Nested iff no FE value spans more than one cluster of some dimension
+    nested_sql = function(dim) dialect_limit(
       backend,
       glue(
-        "SELECT {f} FROM (SELECT * {from_statement}) t ",
-        "GROUP BY {f} HAVING COUNT(DISTINCT {cluster_var}) > 1"
+        "SELECT {f} FROM (SELECT * {from_statement}) t GROUP BY {f} HAVING ",
+        paste(sprintf("COUNT(DISTINCT %s) > 1", dim), collapse = " OR ")
       ),
       1
     )
     count_sql = glue("SELECT COUNT(DISTINCT {f}) AS n FROM (SELECT * {from_statement}) t")
+    is_nested = function() {
+      for (dim in cluster_dims) if (nrow(dbGetQuery(conn, nested_sql(dim))) == 0) return(TRUE)
+      FALSE
+    }
     n_levels = tryCatch(
-      if (nrow(dbGetQuery(conn, nested_sql)) == 0) db_query(conn, count_sql)[["n"]] else 0L,
+      if (is_nested()) db_query(conn, count_sql)[["n"]] else 0L,
       error = function(e) {
         # Fall back to keeping the FE in K (larger, conservative SEs), but say so
         warning(
           "[dbreg] Could not check whether fixed effect '", f, "' is nested in '",
-          cluster_var, "' (", conditionMessage(e), "). Treating it as not nested ",
+          paste(cluster_var, collapse = "', '"), "' (", conditionMessage(e), "). Treating it as not nested ",
           "for the ssc = \"nested\" correction.",
           call. = FALSE
         )

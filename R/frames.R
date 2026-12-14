@@ -249,7 +249,7 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
     }
     passthrough = c(
       if (!is.null(weights)) sprintf("b.%s AS weights", weights),
-      if (!is.null(cluster_var) && !cluster_var %in% fe) sprintf("b.%s AS %s", cluster_var, cluster_var)
+      sprintf("b.%s AS %s", setdiff(cluster_var, fe), setdiff(cluster_var, fe))
     )
     sel = frame_select(y, x_sql, x_names, id_cols = fe, extra = c(weights, cluster_var))
     cte_sql = paste0(
@@ -442,13 +442,14 @@ factor_meat_hc1 = function(plan, fit, inputs) {
 #' @details `factor_meat_cluster()` returns the cluster meat of a fit: the sums
 #'   of `w e` times each distinct numeric part, by cluster and cell, then each
 #'   cluster's scores (a column's value in the cell times its numeric part's
-#'   sum), summed over the cluster's cells in SQL. Only one row per cluster is
-#'   read, as in the row-wise score pass, but the rows are summed over a few
-#'   numeric parts rather than over every column. `NULL` (use the row-wise
+#'   sum), summed over the cluster's cells in SQL, and their cross-products
+#'   (see [sql_cluster_meats()]). Only the meat's entries are read, as in the
+#'   row-wise score pass, but the rows are summed over a few numeric parts
+#'   rather than over every column. `NULL` (use the row-wise
 #'   pass) when the cluster variable is also a numeric variable of the design.
 factor_meat_cluster = function(plan, fit, inputs) {
   env2env(inputs, environment(), c("conn", "cluster_var"))
-  if (cluster_var %in% plan[["num_vars"]]) {
+  if (any(cluster_var %in% plan[["num_vars"]])) {
     return(NULL)
   }
   x = fit[["x"]]
@@ -456,16 +457,15 @@ factor_meat_cluster = function(plan, fit, inputs) {
   key = match(plan[["num_sql"]], u)
   names(key) = plan[["cols"]]
   sums = sprintf("SUM(dbreg_w * %s) AS dbreg_t%d", u, seq_along(u))
-  scores = sprintf("SUM((%s) * dbreg_t%d) AS dbreg_s%d", plan[["exprs"]][x], key[x], seq_along(x))
+  s = sprintf("dbreg_s%d", seq_along(x))
+  scores = sprintf("SUM((%s) * dbreg_t%d) AS %s", plan[["exprs"]][x], key[x], s)
+  cl = paste(cluster_var, collapse = ", ")
   sql = paste0(
     factor_cells_cte(plan, inputs, factor_weighted_resid(plan, fit, inputs), sums, by = cluster_var),
-    "SELECT ", paste(scores, collapse = ", "), "\nFROM design\nGROUP BY ", cluster_var
+    ",\ndbreg_cl_fine AS (SELECT ", cl, ", ", paste(scores, collapse = ", "), " FROM design GROUP BY ", cl, ")\n",
+    sql_cluster_meats("dbreg_cl_fine", cluster_var, s, cluster_meat_products(s), inputs)
   )
-  res = db_query(conn, sql)
-  meat = crossprod(as.matrix(res[sprintf("dbreg_s%d", seq_along(x))]))
-  dimnames(meat) = list(x, x)
-  attr(meat, "n_clusters") = nrow(res)
-  meat
+  read_cluster_meat(db_query(conn, sql), s, x, inputs)
 }
 
 # SQL of w e, the weighted residual of each row

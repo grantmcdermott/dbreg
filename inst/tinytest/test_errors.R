@@ -12,10 +12,13 @@ expect_error(
   "Exactly one outcome variable required"
 )
 
-# Test 3: Character cluster input must name exactly one variable
+# Test 3: Cluster terms are variables joined by + (multiway) or ^ (interacted)
+expect_error(dbreg(Temp ~ Wind, data = airquality, vcov = ~log(Month)), "Cluster variables must be given")
+expect_error(dbreg(Temp ~ Wind, data = airquality, vcov = Day ~ Month), "Cluster variables must be given")
+expect_error(dbreg(Temp ~ Wind, data = airquality, cluster = c("Month", "")), "Cluster variables must be given")
 expect_error(
-  dbreg(Temp ~ Wind, data = airquality, cluster = c("Month", "Day")),
-  "Only single-variable clustering is currently supported"
+  dbreg(Temp ~ Wind, data = airquality, vcov = ~Month + Day + Ozone + Solar.R + Wind),
+  "At most four-way clustering"
 )
 
 # Test 4: In-memory data requires DuckDB when conn is supplied

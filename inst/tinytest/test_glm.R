@@ -122,7 +122,8 @@ check(cnt ~ x1 + x2 | fe1 + fe2, poisson(), "poisson 2 FE, unused dbreg_ columns
 fit = dbreg(bin ~ x1 + x2, data = dat_internal, family = binomial(), vcov = ~cl)
 ref = dbreg(bin ~ x1 + x2, data = dat, family = binomial(), vcov = ~cl)
 expect_identical(coef(fit), coef(ref), info = "logit, unused dbreg_ columns (coef)")
-expect_identical(vcov(fit), vcov(ref), info = "logit, unused dbreg_ columns (vcov)")
+# (cluster meats are sums in the database, whose order can vary)
+expect_equal(vcov(fit), vcov(ref), tolerance = 1e-12, info = "logit, unused dbreg_ columns (vcov)")
 check(cnt ~ x1 + x2 | fe1 + fe2 + fe3, poisson(), "poisson 3 FE, weights, cluster",
       list(vcov = ~cl, weights = "w"), list(vcov = ~cl, weights = ~w))
 check(cnt ~ x1 + x2 | fe1 + fe2 + fe3, poisson(), "poisson 3 FE, cluster, nested ssc",

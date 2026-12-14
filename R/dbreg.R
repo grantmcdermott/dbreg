@@ -53,9 +53,15 @@
 #' @param vcov Character string or formula denoting the desired type of variance-
 #' covariance correction / standard errors. Options are `"iid"` (default),
 #' `"hc1"` (heteroskedasticity-consistent), or a one-sided formula like
-#' `~cluster_var` for cluster-robust standard errors. Note that `"hc1"` and
-#' clustered SEs require a second pass over the data unless
-#' `strategy = "compress"` to construct the residuals.
+#' `~cluster_var` for cluster-robust standard errors. As in **fixest**, use
+#' `~firm + year` for multiway clustering (Cameron, Gelbach and Miller, 2011)
+#' and `~firm^year` to cluster by the combinations of two variables; terms can
+#' be mixed, e.g. `~firm^product + year`, up to four-way. Multiway clustered
+#' SEs use the smallest number of clusters G in the G/(G-1) correction and,
+#' when the variance matrix is not positive semi-definite, set its negative
+#' eigenvalues to zero (with a warning), matching `fixest::feols()` defaults.
+#' Note that `"hc1"` and clustered SEs require a second pass over the data
+#' unless `strategy = "compress"` to construct the residuals.
 #' @param strategy Character string indicating the preferred acceleration
 #'   strategy. The default `"auto"` will pick an optimal strategy based on
 #'   internal heuristics. Users can also override with one of the following
@@ -79,13 +85,15 @@
 #'   See the Acceleration Strategies section below for further details.
 #' @param cluster Optional. Provides an alternative way to specify
 #' cluster-robust standard errors (i.e., instead of `vcov = ~cluster_var`).
-#' Either a one-sided formula (e.g., `~firm`) or character string giving the
-#' variable name. Only single-variable clustering is currently supported.
+#' Either a one-sided formula (e.g., `~firm` or `~firm + year`) or a character
+#' vector (e.g., `c("firm", "year")` for two-way or `"firm^year"` for
+#' interacted clustering).
 #' @param ssc Character string controlling the small-sample correction for
 #' clustered standard errors. Options are `"full"` (default) or `"nested"`.
 #' With `"full"`, all parameters (including fixed effect dummies) are counted
 #' in K for the CR1 correction. With `"nested"`, fixed effects that are nested
-#' within the cluster variable are excluded from K, matching the default
+#' within the cluster variable (any of them, with multiway clustering) are
+#' excluded from K, matching the default
 #' behavior of `fixest::feols`. Only applies to `"compress"` and `"demean"`
 #' strategies (Mundlak uses explicit group mean regressors, not FE dummies).
 #' This distinction only matters for small samples. For large datasets
@@ -395,6 +403,7 @@ dbreg = function(
   vcov_parsed = parse_vcov_args(vcov, cluster)
   vcov_type_req = vcov_parsed[["vcov_type"]]
   cluster_var = vcov_parsed[["cluster_var"]]
+  cluster_dims = vcov_parsed[["cluster_dims"]]
   strategy = match.arg(strategy)
   if (strategy == "within") strategy = "demean"  # alias
   family = glm_family(family) # NULL for OLS
@@ -419,7 +428,7 @@ dbreg = function(
     inputs,
     c(
       "fml", "conn", "table", "data", "path", "family", "weights", "offset", "offset_fun", "vcov_type_req",
-      "cluster_var", "ssc", "strategy", "sql_only", "data_only", "compress_ratio",
+      "cluster_var", "cluster_dims", "ssc", "strategy", "sql_only", "data_only", "compress_ratio",
       "compress_nmax", "drop_missings", "verbose"
     )
   )
@@ -472,7 +481,7 @@ process_dbreg_inputs = function(inputs) {
     inputs,
     environment(),
     c(
-      "fml", "conn", "table", "data", "path", "weights", "offset", "family", "cluster_var",
+      "fml", "conn", "table", "data", "path", "weights", "offset", "family", "cluster_var", "cluster_dims",
       "compress_ratio", "drop_missings"
     )
   )
@@ -511,6 +520,7 @@ process_dbreg_inputs = function(inputs) {
   weights = src[["to_safe"]](weights)
   offset = src[["to_safe"]](offset)
   cluster_var = src[["to_safe"]](cluster_var)
+  cluster_dims = if (!is.null(cluster_dims)) lapply(cluster_dims, src[["to_safe"]])
   fml = fml_parsed[["fml"]]
   yvar = fml_parsed[["yvar"]]
   xvars = fml_parsed[["xvars"]]
@@ -559,7 +569,7 @@ process_dbreg_inputs = function(inputs) {
     c(
       "fml", "yvar", "xvars", "term_labels", "has_interactions", "intercept", "fe",
       "from_statement", "compress_ratio", "any_continuous", "is_balanced",
-      "weights", "offset", "offset_col", "cluster_var", "name_map", "source_map"
+      "weights", "offset", "offset_col", "cluster_var", "cluster_dims", "name_map", "source_map"
     )
   )
   invisible(inputs)

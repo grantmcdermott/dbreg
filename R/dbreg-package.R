@@ -15,6 +15,7 @@ globalVariables(c(
   # Fields pulled from the `inputs` environment into local scope via env2env()
   "any_continuous",
   "caller",
+  "cluster_dims",
   "cluster_var",
   "compress_nmax",
   "compress_ratio",
