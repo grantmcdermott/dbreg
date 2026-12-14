@@ -143,6 +143,12 @@ compute_score_meat = function(
       if (!is.null(w_sq)) paste(w_sq, "AS", weight_alias)
     )
     rows_sql = paste0("(SELECT ", paste(row_terms, collapse = ", "), " FROM ", cte_name, ") dbreg_hc1_rows")
+    if (isTRUE(frame[["inline_demean"]]) && dialect_inlines_projections(conn)) {
+      # Keep the demeaning expressions out of every HC1 product (see
+      # dialect_inlines_projections()). For plain columns OFFSET 0 can limit
+      # parallelism.
+      rows_sql = paste0("(SELECT * FROM ", rows_sql, " OFFSET 0) dbreg_projected")
+    }
     pairs = which(upper.tri(diag(length(idx)), diag = TRUE), arr.ind = TRUE)
     terms = unlist(lapply(seq_along(resid), function(r) {
       sprintf(

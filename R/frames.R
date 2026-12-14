@@ -7,6 +7,7 @@
 #   weights_expr       SQL weight expression in cte_name (NULL if unweighted)
 #   intercept          whether the frame keeps a constant (FALSE once demeaned)
 #   cast               whether moments CAST columns before aggregating
+#   inline_demean      TRUE when the CTE computes the fixed-effect adjustments
 #   prefix_terms       count aggregates (n_total, n_fe1, ...)
 #   ap_tol             tolerance of alternating projections, if they were run
 #                      (else 0): the size of the noise left in demeaned columns
@@ -271,6 +272,7 @@ build_demean_frame = function(inputs, x_sql, x_names, tag = "dbreg") {
       dialect_count(conn, alias = "n_total"),
       vapply(seq_along(fe), function(k) dialect_count(conn, fe[k], distinct = TRUE, alias = sprintf("n_fe%d", k)), character(1))
     ),
+    inline_demean = !use_ap,
     ap_tol = if (use_ap) getOption("dbreg.ap_tol", 1e-10) else 0,
     cleanup = cleanup
   )

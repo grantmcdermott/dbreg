@@ -17,6 +17,7 @@ SCRATCH/
 README.qmd
 ^Makefile$
 ^CLAUDE\.md$
+^AGENTS\.md$
 ^.claude
 ^\.kiro$
 ^docker$
