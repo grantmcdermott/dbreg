@@ -227,22 +227,27 @@ compute_score_meat = function(
 #' interacted dimension (`~a^b`) is one set of columns. All the meats come
 #' from one scan: the caller's CTE `fine` holds the score sums `u` by the
 #' combinations of all cluster columns, and each set sums them by its own
-#' columns. Usually each set's cluster rows (`dbreg_set` and `u`) are read
-#' and the meats formed in R. With multiway clustering and few score products
-#' (`cluster_products_in_sql()`), only the meats' entries are returned
-#' instead: one row per set, with its number of clusters `dbreg_g` and the
-#' sums of the products in `prods` (see [cluster_meat_products()]), since an
-#' intersection of dimensions (e.g. firm-year) can have nearly a cluster per
-#' row.
+#' columns. With `in_sql`, only the meats' entries are returned: one row per
+#' set, with its number of clusters `dbreg_g` and the sums of the products in
+#' `prods` (see [cluster_meat_products()]). Otherwise each set's cluster rows
+#' (`dbreg_set` and `u`) are, and R forms the meats.
+#'
+#' By default, multiway meats are summed in SQL, since an intersection of
+#' dimensions (e.g. firm-year) can have nearly a cluster per row, too many
+#' to read into R. One-way meats are formed in R from the cluster rows, as
+#' they always were: DuckDB adds the partial sums of a multithreaded
+#' aggregate in no fixed order, so sums in SQL can differ in the last bits
+#' from run to run, and R's cross-products are faster for wide designs.
 #' @param fine Name of the CTE with the cluster columns and `u`.
 #' @param cluster_var All cluster columns (those `fine` is grouped by).
 #' @param u Names of the score sum columns of `fine`.
 #' @param prods Named character vector of products of `u`, by alias.
+#' @param in_sql Sum the products in SQL?
 #' @keywords internal
-sql_cluster_meats = function(fine, cluster_var, u, prods, inputs) {
+sql_cluster_meats = function(fine, cluster_var, u, prods, inputs, in_sql = length(inputs[["cluster_dims"]]) > 1) {
   sets = cluster_sets(inputs[["cluster_dims"]])
   sums = paste(sprintf("SUM(%s) AS %s", u, u), collapse = ", ")
-  select = if (cluster_products_in_sql(prods, inputs)) {
+  select = if (in_sql) {
     paste("COUNT(*) AS dbreg_g,", paste(sprintf("SUM(%s) AS %s", prods, names(prods)), collapse = ", "))
   } else {
     paste(u, collapse = ", ")
@@ -257,17 +262,6 @@ sql_cluster_meats = function(fine, cluster_var, u, prods, inputs) {
     sprintf("SELECT %d AS dbreg_set, %s FROM %s", s, select, from)
   }, character(1))
   paste(parts, collapse = "\nUNION ALL\n")
-}
-
-#' @rdname sql_cluster_meats
-#' @details `cluster_products_in_sql()`: multiway clustering with up to 100
-#'   products (about 13 score columns), where summing them in SQL costs about
-#'   as much as reading the cluster rows on DuckDB. Not for one-way
-#'   clustering, whose meats R forms deterministically from the rows: DuckDB
-#'   adds the partial sums of a multithreaded aggregate in no fixed order, so
-#'   the products' sums can differ in the last bits from run to run.
-cluster_products_in_sql = function(prods, inputs) {
-  length(inputs[["cluster_dims"]]) > 1 && length(prods) <= 100
 }
 
 #' @rdname sql_cluster_meats
@@ -402,7 +396,7 @@ compute_meat_cluster_compress_sql = function(inputs, cells_from, group_cols, cel
     "  JOIN cells c ON ", paste(sprintf("s.%s = c.%s", group_cols, group_cols), collapse = " AND "), "\n",
     "  JOIN fitted f ON c.dbreg_cell = f.dbreg_cell\n",
     "  GROUP BY ", paste(cl, collapse = ", "), "\n)\n",
-    sql_cluster_meats("scores", cluster_var, c(u), cluster_meat_products(u), inputs)
+    sql_cluster_meats("scores", cluster_var, c(u), cluster_meat_products(u), inputs, in_sql = TRUE)
   )
   res = db_query(conn, sql)
   lapply(fits, function(f) read_cluster_meat(res, u[, f], colnames(Z), inputs))

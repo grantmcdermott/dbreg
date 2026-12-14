@@ -2,15 +2,19 @@
 % Please edit documentation in R/vcov.R
 \name{sql_cluster_meats}
 \alias{sql_cluster_meats}
-\alias{cluster_products_in_sql}
 \alias{cluster_meat_products}
 \alias{read_cluster_meat}
 \alias{combine_cluster_meats}
 \title{Cluster meats in SQL, from score sums by the finest cluster cells}
 \usage{
-sql_cluster_meats(fine, cluster_var, u, prods, inputs)
-
-cluster_products_in_sql(prods, inputs)
+sql_cluster_meats(
+  fine,
+  cluster_var,
+  u,
+  prods,
+  inputs,
+  in_sql = length(inputs[["cluster_dims"]]) > 1
+)
 
 cluster_meat_products(u)
 
@@ -26,6 +30,8 @@ combine_cluster_meats(meats, n_clusters, inputs)
 \item{u}{Names of the score sum columns of \code{fine}.}
 
 \item{prods}{Named character vector of products of \code{u}, by alias.}
+
+\item{in_sql}{Sum the products in SQL?}
 }
 \description{
 Clustering by several dimensions (\code{~a + b}) sums signed one-way meats, each
@@ -33,21 +39,18 @@ clustered by an intersection of the dimensions (see \code{\link[=cluster_sets]{c
 interacted dimension (\code{~a^b}) is one set of columns. All the meats come
 from one scan: the caller's CTE \code{fine} holds the score sums \code{u} by the
 combinations of all cluster columns, and each set sums them by its own
-columns. Usually each set's cluster rows (\code{dbreg_set} and \code{u}) are read
-and the meats formed in R. With multiway clustering and few score products
-(\code{cluster_products_in_sql()}), only the meats' entries are returned
-instead: one row per set, with its number of clusters \code{dbreg_g} and the
-sums of the products in \code{prods} (see \code{\link[=cluster_meat_products]{cluster_meat_products()}}), since an
-intersection of dimensions (e.g. firm-year) can have nearly a cluster per
-row.
+columns. With \code{in_sql}, only the meats' entries are returned: one row per
+set, with its number of clusters \code{dbreg_g} and the sums of the products in
+\code{prods} (see \code{\link[=cluster_meat_products]{cluster_meat_products()}}). Otherwise each set's cluster rows
+(\code{dbreg_set} and \code{u}) are, and R forms the meats.
 }
 \details{
-\code{cluster_products_in_sql()}: multiway clustering with up to 100
-products (about 13 score columns), where summing them in SQL costs about
-as much as reading the cluster rows on DuckDB. Not for one-way
-clustering, whose meats R forms deterministically from the rows: DuckDB
-adds the partial sums of a multithreaded aggregate in no fixed order, so
-the products' sums can differ in the last bits from run to run.
+By default, multiway meats are summed in SQL, since an intersection of
+dimensions (e.g. firm-year) can have nearly a cluster per row, too many
+to read into R. One-way meats are formed in R from the cluster rows, as
+they always were: DuckDB adds the partial sums of a multithreaded
+aggregate in no fixed order, so sums in SQL can differ in the last bits
+from run to run, and R's cross-products are faster for wide designs.
 
 \code{cluster_meat_products()}: the upper triangle of \verb{u u'} for each
 column of the matrix \code{u} (one column of score names per fit), aliased

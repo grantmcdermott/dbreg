@@ -13,9 +13,9 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
   `cluster = c("firm", "year")`. Supported by `dbreg()` (all strategies and
   GLM families) and `dbivreg()`, with the small-sample correction of
   `fixest::feols()` (the smallest number of clusters in G/(G-1)). All the
-  clustered meats come from one scan, and with a few regressors the
-  multiway meats are summed in the database, so an intersection with
-  nearly a cluster per row (e.g. firm-year) is not read into R.
+  clustered meats come from one scan, and multiway meats are summed in the
+  database, so an intersection with nearly a cluster per row (e.g.
+  firm-year) is not read into R.
 
 ### Performance
 

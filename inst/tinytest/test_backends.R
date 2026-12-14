@@ -336,7 +336,7 @@ cases = list(
   list(label = "moments multiway cluster, weights",
        db = function(conn) dbreg(y ~ x1 + x2, conn = conn, table = "dat", strategy = "moments", vcov = ~cl + grp, weights = "w"),
        ref = fx(y ~ x1 + x2, vcov = ~cl + grp, weights = ~w)),
-  # (wide: cluster rows by set rather than the meats in SQL)
+  # (factor cells: the meats are summed in SQL from the cells' scores)
   list(label = "moments factor cells, interacted and multiway cluster",
        db = function(conn) dbreg(y ~ x1 + fec, conn = conn, table = "dat", strategy = "moments", vcov = ~cl^grp + fe2),
        ref = fx(y ~ x1 + fec, vcov = ~cl^grp + fe2)),

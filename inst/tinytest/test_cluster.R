@@ -30,7 +30,7 @@ for (v in list(twoway, ~Origin^Destination, ~Origin^Product + Destination, ~Orig
 trade$prod = sprintf("p%02d", trade$Product)
 suppressWarnings({
   check(ly ~ ld + yr, twoway, "moments")
-  # (wide: the meats are formed in R from each set's cluster rows)
+  # (a wider design: 21 score columns)
   check(ly ~ ld + prod, ~Origin^Year + Destination, "moments")
   check(ly ~ ld + prod, twoway, "demean")
   check(ly ~ yr, twoway, "compress")
