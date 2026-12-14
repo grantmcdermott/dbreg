@@ -180,3 +180,12 @@ fe3_ses = se(fe3_fit)
 db_fe3_ses = db_fe3$coeftable[names(fe3_ses), "std.error"]
 expect_true(max(abs(fe3_ses - db_fe3_ses)) < tol_iid,
             info = "AP: three-way FE SEs match feols")
+
+## ---- formula weights -------------------------------------------------------
+db_fml = dbreg(y ~ x1 + x2 | fe1, data = dat, weights = ~weights, strategy = "demean", vcov = "iid")
+expect_identical(db_fml$coeftable, db_fe1$coeftable, info = "weights = ~w matches weights = \"w\"")
+iv_chr = dbivreg(y ~ x2 | x1 ~ fe2, data = dat, weights = "weights")
+iv_fml = dbivreg(y ~ x2 | x1 ~ fe2, data = dat, weights = ~weights)
+expect_identical(iv_fml$coeftable, iv_chr$coeftable, info = "dbivreg: weights = ~w matches weights = \"w\"")
+expect_error(dbreg(y ~ x1, data = dat, weights = ~log(weights)), "one-sided formula of a column")
+expect_error(dbreg(y ~ x1, data = dat, weights = dat$weights), "one-sided formula of a column")

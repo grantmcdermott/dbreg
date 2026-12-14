@@ -16,6 +16,8 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
   clustered meats come from one scan, and multiway meats are summed in the
   database, so an intersection with nearly a cluster per row (e.g.
   firm-year) is not read into R.
+- The `weights` argument of `dbreg()` and `dbivreg()` also takes a one-sided
+  formula, as in **fixest** (`weights = ~w`).
 
 ### Performance
 
