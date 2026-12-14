@@ -501,7 +501,7 @@ Database connection, e.g.&nbsp;created with <code>dbConnect</code>. Can be eithe
 <code id="weights">weights</code>
 </td>
 <td>
-Character string specifying the column name to use as weights, or NULL (default) for unweighted regression. Weights must be non-negative; rows with zero weight are dropped. Weighted regressions support <code>“iid”</code>, <code>“hc1”</code>, and clustered SEs, and are compatible with all strategies.
+Column to use as observation weights, given as a character string or a one-sided formula (e.g.&nbsp;<code>~w</code>, as in <strong>fixest</strong>), or NULL (default) for unweighted regression. Weights must be non-negative; rows with zero weight are dropped. Weighted regressions support <code>“iid”</code>, <code>“hc1”</code>, and clustered SEs, and are compatible with all strategies.
 </td>
 </tr>
 <tr>

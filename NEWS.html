@@ -273,19 +273,20 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="new-features" class="level3">
 <h3 class="anchored" data-anchor-id="new-features">New features</h3>
 <ul>
-<li>Multiway and interacted clustering, with <strong>fixest</strong>’s syntax: <code>vcov = ~firm + year</code> clusters two ways (Cameron, Gelbach and Miller, 2011), <code>vcov = ~firm^year</code> by the combinations of the two variables, and terms can be mixed (<code>~firm^product + year</code>), up to four-way. Also via <code>cluster = c("firm", "year")</code>. Supported by <code>dbreg()</code> (all strategies and GLM families) and <code>dbivreg()</code>, with the small-sample correction of <code>fixest::feols()</code> (the smallest number of clusters in G/(G-1)). All the clustered meats come from one scan, and multiway meats are summed in the database, so an intersection with nearly a cluster per row (e.g. firm-year) is not read into R.</li>
+<li>Multiway and interacted clustering, with <strong>fixest</strong>-style syntax, e.g. <code>vcov = ~firm + year</code> give twoway clustering <em>a la</em> Cameron, Gelbach and Miller (2011), while <code>vcov = ~firm^year</code> interacts the clusters. Also available via <code>cluster = c("firm", "year")</code>. Supported in both <code>dbreg()</code> and <code>dbivreg()</code>. (<a href="https://github.com/grantmcdermott/dbreg/issues/125">#125</a>)</li>
+<li>The <code>weights</code> argument of <code>dbreg()</code> and <code>dbivreg()</code> now also accept a one-sided formula argument, e.g.&nbsp;<code>weights = ~w</code>. (<a href="https://github.com/grantmcdermott/dbreg/issues/126">#126</a>)</li>
 </ul>
 </section>
 <section id="performance" class="level3">
 <h3 class="anchored" data-anchor-id="performance">Performance</h3>
 <ul>
-<li>Faster auto strategy selection off DuckDB. Athena/Presto/Trino and Spark now estimate the compression ratio from one approximate (HyperLogLog) scan, as DuckDB already did, instead of an exact <code>SELECT DISTINCT</code> over the regressors and FE, which is slow on distributed engines. Other backends count rows and distinct tuples in one grouped query instead of two. With <code>verbose = TRUE</code>, the FE groups are counted in the same scan (and reported as approximate), and weighted two-way panels skip the balance check, which only matters for unweighted ones.</li>
+<li>Faster auto strategy selection off DuckDB. Athena/Presto/Trino and Spark now estimate the compression ratio from one approximate (HyperLogLog) scan, as DuckDB already did, instead of an exact <code>SELECT DISTINCT</code> over the regressors and FE, which is slow on distributed engines. Other backends count rows and distinct tuples in one grouped query instead of two. With <code>verbose = TRUE</code>, the FE groups are counted in the same scan (and reported as approximate), and weighted two-way panels skip the balance check, which only matters for unweighted ones. (<a href="https://github.com/grantmcdermott/dbreg/issues/122">#122</a>)</li>
 </ul>
 </section>
 <section id="bug-fixes" class="level3">
 <h3 class="anchored" data-anchor-id="bug-fixes">Bug fixes</h3>
 <ul>
-<li>Athena and BigQuery: the direct FE solver, alternating projections, GLMs and <code>dbbinsreg()</code> failed, because Athena has no temporary tables and BigQuery has them only in multi-statement scripts and sessions (and <strong>bigrquery</strong> runs each query as a job of its own). <strong>dbreg</strong> now creates regular tables and deletes them when done.
+<li>Athena and BigQuery: the direct FE solver, alternating projections, GLMs and <code>dbbinsreg()</code> failed, because Athena has no temporary tables and BigQuery has them only in multi-statement scripts and sessions (and <strong>bigrquery</strong> runs each query as a job of its own). <strong>dbreg</strong> now creates regular tables and deletes them when done. (<a href="https://github.com/grantmcdermott/dbreg/issues/122">#122</a>, <a href="https://github.com/grantmcdermott/dbreg/issues/123">#123</a>)
 <ul>
 <li>On Athena, Parquet tables under the connection’s <code>s3_staging_dir</code> (or <code>options(dbreg.athena_tmp_location)</code>), deleted with their S3 files.</li>
 <li>On BigQuery, tables in the connection’s default dataset (or <code>options(dbreg.bigquery_tmp_dataset)</code>), which also expire after a day in case R exits before they are deleted.</li>
