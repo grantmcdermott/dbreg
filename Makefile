@@ -62,7 +62,7 @@ install: ## Install package locally
 VIGNETTE ?= *
 vignettes: ## Precompute vignettes/*.qmd.orig into static .qmd (intro, benchmarks and binscatter need nyc-taxi/; VIGNETTE=intro for one)
 	@case " $(VIGNETTE) " in *" intro "*|*" benchmarks "*|*" binscatter "*|*" * "*) \
-	  test -d nyc-taxi || { echo "error: nyc-taxi/ not found (needed by intro, benchmarks and binscatter; see CLAUDE.md)" >&2; exit 1; } ;; esac
+	  test -d nyc-taxi || { echo "error: nyc-taxi/ not found (needed by intro, benchmarks and binscatter; see AGENTS.md)" >&2; exit 1; } ;; esac
 	Rscript -e "pkgload::load_all('.', quiet = TRUE); for (f in Sys.glob(sprintf('vignettes/%s.qmd.orig', strsplit('$(VIGNETTE)', ' ')[[1]]))) knitr::knit(f, sub('[.]orig$$', '', f))"
 
 website: ## Build docs website (altdoc)
