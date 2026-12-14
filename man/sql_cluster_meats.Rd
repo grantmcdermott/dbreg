@@ -10,7 +10,7 @@
 \usage{
 sql_cluster_meats(fine, cluster_var, u, prods, inputs)
 
-cluster_products_in_sql(prods)
+cluster_products_in_sql(prods, inputs)
 
 cluster_meat_products(u)
 
@@ -33,17 +33,21 @@ clustered by an intersection of the dimensions (see \code{\link[=cluster_sets]{c
 interacted dimension (\code{~a^b}) is one set of columns. All the meats come
 from one scan: the caller's CTE \code{fine} holds the score sums \code{u} by the
 combinations of all cluster columns, and each set sums them by its own
-columns. With few score products (\code{cluster_products_in_sql()}), only the
-meats' entries are returned: one row per set, with its number of clusters
-\code{dbreg_g} and the sums of the products in \code{prods} (see
-\code{\link[=cluster_meat_products]{cluster_meat_products()}}), so many clusters cost no transfer. With many,
-as for wide factor designs, those sums are slower in SQL than reading each
-set's cluster rows (\code{dbreg_set} and \code{u}) and forming the meat in R.
+columns. Usually each set's cluster rows (\code{dbreg_set} and \code{u}) are read
+and the meats formed in R. With multiway clustering and few score products
+(\code{cluster_products_in_sql()}), only the meats' entries are returned
+instead: one row per set, with its number of clusters \code{dbreg_g} and the
+sums of the products in \code{prods} (see \code{\link[=cluster_meat_products]{cluster_meat_products()}}), since an
+intersection of dimensions (e.g. firm-year) can have nearly a cluster per
+row.
 }
 \details{
-\code{cluster_products_in_sql()}: up to 100 products (about 13 score
-columns), where summing them in SQL costs about as much as reading the
-cluster rows on DuckDB, and less on remote backends.
+\code{cluster_products_in_sql()}: multiway clustering with up to 100
+products (about 13 score columns), where summing them in SQL costs about
+as much as reading the cluster rows on DuckDB. Not for one-way
+clustering, whose meats R forms deterministically from the rows: DuckDB
+adds the partial sums of a multithreaded aggregate in no fixed order, so
+the products' sums can differ in the last bits from run to run.
 
 \code{cluster_meat_products()}: the upper triangle of \verb{u u'} for each
 column of the matrix \code{u} (one column of score names per fit), aliased

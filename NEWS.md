@@ -12,9 +12,10 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
   terms can be mixed (`~firm^product + year`), up to four-way. Also via
   `cluster = c("firm", "year")`. Supported by `dbreg()` (all strategies and
   GLM families) and `dbivreg()`, with the small-sample correction of
-  `fixest::feols()` (the smallest number of clusters in G/(G-1)). The
-  clustered score sums are computed in one scan, and the meats in the
-  database, so only their entries are read into R.
+  `fixest::feols()` (the smallest number of clusters in G/(G-1)). All the
+  clustered meats come from one scan, and with a few regressors the
+  multiway meats are summed in the database, so an intersection with
+  nearly a cluster per row (e.g. firm-year) is not read into R.
 
 ### Performance
 
