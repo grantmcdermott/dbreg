@@ -7,6 +7,10 @@
 #' @section General:
 #' - `dbreg.verbose`: Default for the `verbose` argument of [dbreg()],
 #'   [dbivreg()] and [dbbinsreg()]. Default `FALSE`.
+#' - `dbreg.threads`: Number of threads of the DuckDB connection that
+#'   **dbreg** opens itself, i.e. when given `data` or `path` rather than a
+#'   `conn`. Default `NULL`: DuckDB's default, all cores. Connections you
+#'   pass in keep their own settings.
 #'
 #' @section Factor regressors:
 #' Without fixed effects, the `"moments"` strategy aggregates cross-moments

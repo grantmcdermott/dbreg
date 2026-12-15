@@ -1,4 +1,5 @@
 library(dbreg)
+if (!requireNamespace("fixest", quietly = TRUE)) exit_file("fixest not installed")
 
 # These tests exercise alternating projections: bypass the direct FE solver
 old_solver = options(dbreg.ap_solver = "iterative")

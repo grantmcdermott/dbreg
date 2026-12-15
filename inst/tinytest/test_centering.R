@@ -4,6 +4,7 @@
 # regressors were dropped as collinear with the constant.
 
 library(dbreg)
+if (!requireNamespace("fixest", quietly = TRUE)) exit_file("fixest not installed")
 library(fixest)
 
 est = function(fit, col = "estimate") fit$coeftable[, col]

@@ -20,6 +20,10 @@ generics::tidy
 #' tidy(mod, conf.int = TRUE)
 #' tidy(mod, conf.int = TRUE, fe = TRUE)
 #' glance(mod)
+#' @return `tidy()`: a data frame with one row per coefficient (`term`,
+#'   `estimate`, `std.error`, `statistic`, `p.value`, and `conf.low` and
+#'   `conf.high` if `conf.int = TRUE`). `glance()`: a one-row data frame of
+#'   model statistics.
 #' @name tidiers
 #' @rdname tidiers
 #' @export

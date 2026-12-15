@@ -20,6 +20,10 @@ all parameters are considered.}
 \item{...}{Additional arguments. Currently unused, except to capture
 superseded arguments.}
 }
+\value{
+A matrix with one row per coefficient and columns for the lower
+and upper confidence limits.
+}
 \description{
 Confidence intervals for dbreg objects
 }

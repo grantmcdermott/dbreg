@@ -11,6 +11,9 @@
 
 \item{...}{Additional arguments passed to print}
 }
+\value{
+\code{x}, invisibly. Called for its printed output.
+}
 \description{
 Print method for dbbinsreg objects (binsreg-compatible format)
 }

@@ -14,6 +14,10 @@
 \item{...}{Other arguments passed to \code{\link[base]{print}}. Currently
 unused, except to capture superseded arguments.}
 }
+\value{
+The printed coefficient table (a matrix), invisibly. Called for
+its printed output.
+}
 \description{
 Print method for dbreg objects
 }

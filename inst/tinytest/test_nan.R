@@ -1,4 +1,5 @@
 library(dbreg)
+if (!requireNamespace("fixest", quietly = TRUE)) exit_file("fixest not installed")
 library(fixest)
 
 # NaN is a value on DuckDB (and Spark), not a NULL: it passes IS NOT NULL,

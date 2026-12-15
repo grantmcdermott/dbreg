@@ -24,6 +24,7 @@
 #' # predictions
 #' head(predict(mod, newdata = airquality))
 #' head(predict(mod, newdata = airquality, interval = "confidence"))
+#' @return A named numeric vector of estimated coefficients.
 #' @export
 coef.dbreg = function(object, fe = FALSE, ...) {
   
@@ -103,6 +104,8 @@ coef.dbreg = function(object, fe = FALSE, ...) {
 #' @inherit coef.dbreg examples
 #' @importFrom stats model.matrix reformulate ave update as.formula coef vcov qt
 #' @importFrom Matrix sparse.model.matrix
+#' @return A numeric vector of predictions or, with `interval` other than
+#'   `"none"`, a data frame with columns `fit`, `lwr` and `upr`.
 #' @export
 predict.dbreg = function(
   object,
@@ -331,6 +334,7 @@ predict.dbreg = function(
 #' @param object A `dbreg` object.
 #' @param ... Additional arguments (currently unused).
 #' @inherit coef.dbreg examples
+#' @return The variance-covariance matrix of the coefficients.
 #' @export
 vcov.dbreg = function(object, ...) {
   object[["vcov"]]
@@ -348,6 +352,8 @@ vcov.dbreg = function(object, ...) {
 #' superseded arguments.
 #' @inherit coef.dbreg examples
 #' @importFrom stats qt
+#' @return A matrix with one row per coefficient and columns for the lower
+#'   and upper confidence limits.
 #' @export
 confint.dbreg = function(object, parm, level = 0.95, fe = FALSE, ...) {
 

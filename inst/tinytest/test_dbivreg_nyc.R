@@ -13,6 +13,7 @@ if (!dir.exists(nyc_path)) {
 library(dbreg)
 library(DBI)
 library(duckdb)
+if (!requireNamespace("fixest", quietly = TRUE)) exit_file("fixest not installed")
 library(fixest)
 
 rename_fixest_iv = function(x) {

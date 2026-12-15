@@ -8,6 +8,8 @@
 #' # mod # same as below
 #' print(mod)
 #' print(mod, fe = TRUE)  # include fixed effects
+#' @return The printed coefficient table (a matrix), invisibly. Called for
+#'   its printed output.
 #' @export
 print.dbreg = function(x, fe = FALSE, ...) {
   
@@ -211,6 +213,7 @@ decimalFormat = function(x) {
 #' 
 #' @param x A dbbinsreg object
 #' @param ... Additional arguments passed to print
+#' @return `x`, invisibly. Called for its printed output.
 #' @export
 print.dbbinsreg = function(x, ...) {
   opt = x[["opt"]]

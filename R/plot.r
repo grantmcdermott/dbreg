@@ -27,6 +27,7 @@
 #' @param ... Additional arguments passed to \code{\link[tinyplot]{tinyplot}},
 #' e.g. `main`, `sub`, `file`, etc.
 #' @inherit dbbinsreg examples
+#' @return `x`, invisibly. Called for the plot.
 #' @export
 plot.dbbinsreg = function(
   x,

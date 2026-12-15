@@ -11,6 +11,10 @@
 
 \item{...}{Additional unused arguments.}
 }
+\value{
+The printed coefficient table (a matrix), invisibly. Called for
+its printed output.
+}
 \description{
 Print method for \code{dbivreg} objects
 }

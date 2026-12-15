@@ -33,7 +33,7 @@ sessioninfo = c(
 )
 sessioninfo
 #>                              R                          dbreg                         duckdb 
-#> "R version 4.6.2 (2026-10-29)"                     "0.0.3.99"                        "2.0.1" 
+#> "R version 4.6.2 (2026-10-29)"                        "0.1.0"                        "2.0.1" 
 #>                         fixest 
 #>                       "0.14.2"
 ```
@@ -144,14 +144,14 @@ reshape(
   idvar = c("data", "n"), timevar = "strategy", direction = "wide"
 )
 #>        n             data time.fixest time.demean time.mundlak time.compress
-#> 1  1e+04 Non-compressible       0.004       0.011        0.012            NA
-#> 4  1e+04     Compressible       0.005       0.011        0.012         0.006
-#> 8  1e+05 Non-compressible       0.009       0.017        0.017            NA
-#> 11 1e+05     Compressible       0.008       0.015        0.015         0.009
-#> 15 1e+06 Non-compressible       0.053       0.032        0.024            NA
-#> 18 1e+06     Compressible       0.063       0.018        0.017            NA
-#> 21 1e+07 Non-compressible       0.612       0.201        0.136            NA
-#> 24 1e+07     Compressible       0.586       0.087        0.075            NA
+#> 1  1e+04 Non-compressible       0.005       0.014        0.013            NA
+#> 4  1e+04     Compressible       0.005       0.012        0.014         0.007
+#> 8  1e+05 Non-compressible       0.009       0.019        0.018            NA
+#> 11 1e+05     Compressible       0.009       0.014        0.014         0.011
+#> 15 1e+06 Non-compressible       0.051       0.038        0.026            NA
+#> 18 1e+06     Compressible       0.051       0.020        0.020            NA
+#> 21 1e+07 Non-compressible       0.636       0.223        0.146            NA
+#> 24 1e+07     Compressible       0.580       0.091        0.078            NA
 ```
 
 A few patterns stand out:
@@ -178,7 +178,7 @@ coincides with two-way fixed effects). The largest absolute difference from the
 
 ``` r
 max(res$diff)
-#> [1] 9.643986e-11
+#> [1] 9.605111e-11
 ```
 
 ## 180 million taxi trips
@@ -206,10 +206,10 @@ nyc_res = do.call(rbind, lapply(c("auto", strategies), function(s) {
 }))
 nyc_res
 #>   strategy   time fare_amount passenger_count
-#> 1     auto  1.301   0.1067441     -0.02908626
-#> 2 compress  0.762   0.1067441     -0.02908626
-#> 3   demean  4.920   0.1067441     -0.02908626
-#> 4  mundlak 21.902   0.1067441     -0.02908777
+#> 1     auto  3.363   0.1067441     -0.02908626
+#> 2 compress  0.798   0.1067441     -0.02908626
+#> 3   demean  5.088   0.1067441     -0.02908626
+#> 4  mundlak 23.360   0.1067441     -0.02908777
 ```
 
 `"auto"` picks `"compress"` here, and pays a small premium for estimating the

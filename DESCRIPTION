@@ -1,8 +1,8 @@
 Package: dbreg
 Type: Package
 Title: Fast Regressions on Database Backends
-Version: 0.0.4.99
-Date: 2026-12-10
+Version: 0.1.0
+Date: 2026-12-14
 Authors@R:
   c(
     person(
@@ -14,27 +14,27 @@ Authors@R:
     ),
     person(
       given = "James",
-      famil = "Brand",
+      family = "Brand",
       email = "jamesbrandecon@gmail.com",
       role = c("aut"),
       comment = c(ORCID = "0000-0002-1663-5583")
     ),
     person(
       given = "Apoorva",
-      famil = "Lal",
+      family = "Lal",
       email = "lal.apoorva@gmail.com",
       role = c("ctb"),
       comment = c(ORCID = "0000-0002-3697-614X")
     ),
     person(
       given = "Laurent",
-      famil = "Berge",
+      family = "Berge",
       email = "laurent.berge@u-bordeaux.fr",
       role = c("ctb")
     ),
     person(
       given = "Wojtek",
-      famil = "Klimowicz",
+      family = "Klimowicz",
       email = "wojtekklimowicz96@gmail.com",
       role = c("ctb")
     ),
@@ -49,7 +49,7 @@ Authors@R:
 Description: Leverages database backends to run regressions on very large
   datasets, which may not fit into R's memory. Various acceleration
   strategies---e.g., Wong et al. (2021) <doi:10.48550/arXiv.2102.11297> and
-  Arkhangelsky & Imbens (2024) <https://doi.org/10.1093/restud/rdad089>---allow
+  Arkhangelsky & Imbens (2024) <doi:10.1093/restud/rdad089>---allow
   for highly efficient computation, while robust standard errors are
   computed from sufficient statistics.
 Imports:

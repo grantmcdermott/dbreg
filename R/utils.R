@@ -242,7 +242,9 @@ setup_db_connection = function(conn, table, data, path, caller = "dbreg") {
 
   # Create default connection if still NULL (for data.frame or path inputs)
   if (is.null(conn)) {
-    conn = dbConnect(duckdb(), shutdown = TRUE)
+    threads = getOption("dbreg.threads")
+    config = if (is.null(threads)) list() else list(threads = as.character(threads))
+    conn = dbConnect(duckdb(config = config), shutdown = TRUE)
     own_conn = TRUE
     is_duckdb = TRUE
   } else {

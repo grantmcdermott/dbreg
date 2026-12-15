@@ -2,7 +2,11 @@
 
 _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg/NEWS.html)._
 
-## Development version
+## v0.1.0
+
+_**dbreg** v0.1.0 is the first CRAN release. Standard errors, tests and
+degrees of freedom now match **fixest** defaults, and clustering supports
+multiway and interacted clusters._
 
 ### Breaking changes
 
@@ -31,6 +35,9 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
   `dbivreg()`. (#125, #127)
 - The `weights` argument of `dbreg()` and `dbivreg()` now also accept a
   one-sided formula argument, e.g. `weights = ~w`. (#126)
+- New `dbreg.threads` option sets the number of threads of the DuckDB
+  connection that **dbreg** opens itself (i.e. when given `data` or `path`).
+  Default `NULL` keeps DuckDB's default of all cores. See `?dbreg-options`.
 
 ### Performance
 

@@ -24,6 +24,12 @@ Default is \code{FALSE}.}
 \item{...}{Additional arguments to tidying method. Currently unused except to
 handle superseded arguments.}
 }
+\value{
+\code{tidy()}: a data frame with one row per coefficient (\code{term},
+\code{estimate}, \code{std.error}, \code{statistic}, \code{p.value}, and \code{conf.low} and
+\code{conf.high} if \code{conf.int = TRUE}). \code{glance()}: a one-row data frame of
+model statistics.
+}
 \description{
 Provides \code{broom::tidy} and \code{broom::glance} methods for
 "dbreg" objects.

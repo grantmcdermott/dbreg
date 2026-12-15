@@ -34,6 +34,10 @@ linear predictor. Ignored for linear models.}
 
 \item{...}{Additional arguments (currently unused).}
 }
+\value{
+A numeric vector of predictions or, with \code{interval} other than
+\code{"none"}, a data frame with columns \code{fit}, \code{lwr} and \code{upr}.
+}
 \description{
 Predict method for dbreg objects
 }
