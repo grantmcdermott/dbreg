@@ -177,7 +177,7 @@ dbreg(weight ~ Time + Diet, data = ChickWeight, strategy = "compress")
 In both cases, note that we get the exact same point estimates and standard
 errors, and both match `lm()` exactly.
 
-By the way, you pass `sql_only = TRUE` if you're curious to see the SQL query
+By the way, you can pass `sql_only = TRUE` if you're curious to see the SQL query
 that **dbreg** builds and runs behind the scenes. For example, here's the
 underlying query for the compressed regression. Note the `GROUP BY Time, Diet`,
 which collapses the data into the same 48 cells as our manual `aggregate()`
