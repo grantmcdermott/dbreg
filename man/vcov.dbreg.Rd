@@ -11,6 +11,9 @@
 
 \item{...}{Additional arguments (currently unused).}
 }
+\value{
+The variance-covariance matrix of the coefficients.
+}
 \description{
 Variance-covariance matrix for dbreg objects
 }

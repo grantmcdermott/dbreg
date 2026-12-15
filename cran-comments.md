@@ -4,9 +4,9 @@ This is the first CRAN submission of **dbreg**.
 
 ## Test environments
 
-- Local: Arch Linux, R 4.6.2
-- GitHub Actions: Ubuntu, macOS and Windows (R release)
-- win-builder: R-devel
+- Local: Arch Linux, R 4.6.2 (`R CMD check --as-cran`, and with
+  `_R_CHECK_DEPENDS_ONLY_=true`)
+- GitHub Actions: Ubuntu and Windows (R release)
 
 ## R CMD check results
 
@@ -16,7 +16,7 @@ This is the first CRAN submission of **dbreg**.
 
 ## Notes
 
-- Tests and examples use DuckDB, limited to two threads under
-  `_R_CHECK_LIMIT_CORES_`.
-- Comparisons against **fixest** in the tests are skipped when it is not
-  installed.
+- Tests limit DuckDB to two threads (`options(dbreg.threads = 2)` in
+  `tests/tinytest.R`) and keep its files in `tempdir()`.
+- Tests comparing against **fixest** and other suggested packages are
+  skipped when those are not installed.

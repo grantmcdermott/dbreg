@@ -53,6 +53,9 @@ entirely.}
 \item{...}{Additional arguments passed to \code{\link[tinyplot]{tinyplot}},
 e.g. \code{main}, \code{sub}, \code{file}, etc.}
 }
+\value{
+\code{x}, invisibly. Called for the plot.
+}
 \description{
 Visualizes binned regression results from \code{\link{dbbinsreg}}.
 Plots dots at bin means with optional confidence intervals and/or

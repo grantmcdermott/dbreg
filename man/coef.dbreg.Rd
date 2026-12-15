@@ -14,6 +14,9 @@
 \item{...}{Additional arguments. Currently unused, except to capture
 superseded arguments.}
 }
+\value{
+A named numeric vector of estimated coefficients.
+}
 \description{
 Extract coefficients from dbreg objects
 }

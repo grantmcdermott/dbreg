@@ -1017,6 +1017,8 @@ dbivreg_diag_unavailable = function(what, e) {
 #'
 #' @param x A `dbivreg` object.
 #' @param ... Additional unused arguments.
+#' @return The printed coefficient table (a matrix), invisibly. Called for
+#'   its printed output.
 #' @export
 print.dbivreg = function(x, ...) {
   ct = x[["coeftable"]]
