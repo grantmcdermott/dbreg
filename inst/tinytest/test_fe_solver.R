@@ -1,4 +1,5 @@
 library(dbreg)
+if (!requireNamespace("fixest", quietly = TRUE)) exit_file("fixest not installed")
 library(fixest)
 
 # Direct FE solver (R/fe_solver.R): the default for strategy = "demean" on

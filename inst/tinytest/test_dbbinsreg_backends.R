@@ -232,16 +232,18 @@ for (bp in c("qs", "es")) {
 
 # Drivers like RPostgres return BIGINT as integer64, which unlist() would turn
 # into garbage
-con64 = dbConnect(duckdb::duckdb(bigint = "integer64"))
-big = data.frame(x = rep(1:8, each = 50), y = rnorm(400))
-dbWriteTable(con64, "big", big)
-dbExecute(con64, "ALTER TABLE big ALTER x TYPE BIGINT")
-expect_true(inherits(dbGetQuery(con64, "SELECT MIN(x) AS m FROM big")$m, "integer64"))
-b64 = dbbinsreg(y ~ x, conn = con64, table = "big", nbins = 4, ci = FALSE, plot = FALSE)
-ref = ref_qbins(big$x, big$y, 4)
-expect_equal(b64$points$fit, ref$fit, tolerance = 1e-8)
-expect_equal(b64$bins$right, c(2, 4, 6, 8))
-dbDisconnect(con64, shutdown = TRUE)
+if (requireNamespace("bit64", quietly = TRUE)) {
+  con64 = dbConnect(duckdb::duckdb(bigint = "integer64"))
+  big = data.frame(x = rep(1:8, each = 50), y = rnorm(400))
+  dbWriteTable(con64, "big", big)
+  dbExecute(con64, "ALTER TABLE big ALTER x TYPE BIGINT")
+  expect_true(inherits(dbGetQuery(con64, "SELECT MIN(x) AS m FROM big")$m, "integer64"))
+  b64 = dbbinsreg(y ~ x, conn = con64, table = "big", nbins = 4, ci = FALSE, plot = FALSE)
+  ref = ref_qbins(big$x, big$y, 4)
+  expect_equal(b64$points$fit, ref$fit, tolerance = 1e-8)
+  expect_equal(b64$bins$right, c(2, 4, 6, 8))
+  dbDisconnect(con64, shutdown = TRUE)
+}
 
 #
 ## Only sample what is needed ----

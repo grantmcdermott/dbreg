@@ -1,4 +1,5 @@
 library(dbreg)
+if (!requireNamespace("fixest", quietly = TRUE)) exit_file("fixest not installed")
 library(fixest)
 
 # Variable names and factor levels that aren't SQL-safe identifiers (#58)
