@@ -12,6 +12,10 @@ e.g. \code{options(dbreg.verbose = TRUE)}.
 \itemize{
 \item \code{dbreg.verbose}: Default for the \code{verbose} argument of \code{\link[=dbreg]{dbreg()}},
 \code{\link[=dbivreg]{dbivreg()}} and \code{\link[=dbbinsreg]{dbbinsreg()}}. Default \code{FALSE}.
+\item \code{dbreg.threads}: Number of threads of the DuckDB connection that
+\strong{dbreg} opens itself, i.e. when given \code{data} or \code{path} rather than a
+\code{conn}. Default \code{NULL}: DuckDB's default, all cores. Connections you
+pass in keep their own settings.
 }
 }
 

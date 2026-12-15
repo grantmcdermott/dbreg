@@ -242,9 +242,9 @@ setup_db_connection = function(conn, table, data, path, caller = "dbreg") {
 
   # Create default connection if still NULL (for data.frame or path inputs)
   if (is.null(conn)) {
-    # (two threads under `R CMD check --as-cran`, which limits the cores)
-    limit = !tolower(Sys.getenv("_R_CHECK_LIMIT_CORES_")) %in% c("", "false")
-    conn = dbConnect(duckdb(config = if (limit) list(threads = "2") else list()), shutdown = TRUE)
+    threads = getOption("dbreg.threads")
+    config = if (is.null(threads)) list() else list(threads = as.character(threads))
+    conn = dbConnect(duckdb(config = config), shutdown = TRUE)
     own_conn = TRUE
     is_duckdb = TRUE
   } else {

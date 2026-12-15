@@ -1,8 +1,9 @@
 
 if ( requireNamespace("tinytest", quietly=TRUE) ){
-  dvo = getOption("dbreg.verbose")
-  options(dbreg.verbose = FALSE)
+  # (two threads, as CRAN's check machines allow, and DuckDB's files in the
+  # temporary directory, not the home directory)
+  op = options(dbreg.verbose = FALSE, dbreg.threads = 2, duckdb.home = tempdir())
   tinytest::test_package("dbreg")
-  options(dvo)
+  options(op)
 }
 
