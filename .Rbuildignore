@@ -21,3 +21,7 @@ README.qmd
 ^.claude
 ^\.kiro$
 ^docker$
+^.*\.tar\.gz$
+^.*\.Rcheck$
+^cran-comments\.md$
+^CRAN-SUBMISSION$

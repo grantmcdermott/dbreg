@@ -2,7 +2,11 @@
 
 _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg/NEWS.html)._
 
-## Development version
+## v0.1.0
+
+_**dbreg** v0.1.0 is the first CRAN release. Standard errors, tests and
+degrees of freedom now match **fixest** defaults, and clustering supports
+multiway and interacted clusters._
 
 ### Breaking changes
 
