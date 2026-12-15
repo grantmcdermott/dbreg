@@ -116,14 +116,14 @@ iv_fe
 #> Excluded instruments: z1, z2 
 #> Standard Errors: Clustered (20 clusters) 
 #> First-stage F: d = 1001.053 (p=0) 
-#> First-stage Wald: d = 756.174 (p=1.74e-287) 
+#> First-stage Wald: d = 759.061 (p=1.4e-288) 
 #> Over-ID (Hansen J): 0.001 (p=0.978, df=1) 
 #>   Estimate Std. Error t value  Pr(>|t|)    
-#> x 0.486096   0.011316 42.9571 < 2.2e-16 ***
-#> d 1.497619   0.026320 56.9014 < 2.2e-16 ***
+#> x 0.486096   0.011294 43.0390 < 2.2e-16 ***
+#> d 1.497619   0.026269 57.0099 < 2.2e-16 ***
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-#> RMSE: 1.0                   Adj. R2: 0.854085
+#> RMSE: 1.0                   Within Adj. R2: 0.854640
 ```
 
 

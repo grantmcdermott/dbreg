@@ -113,15 +113,15 @@ ppml = dbreg(
 )
 #> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 2.6e-13
 #> [dbreg] IRLS iteration 1: deviance 3.780694946e+12
-#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 8.9e-14
+#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 1.2e-13
 #> [dbreg] IRLS iteration 2: deviance 2.582151967e+12
-#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 1.0e-13
+#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 4.0e-14
 #> [dbreg] IRLS iteration 3: deviance 2.449474763e+12
-#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 2.2e-13
+#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 8.6e-14
 #> [dbreg] IRLS iteration 4: deviance 2.444137933e+12
-#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 7.0e-14
-#> [dbreg] IRLS iteration 5: deviance 2.444109563e+12
 #> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 8.7e-14
+#> [dbreg] IRLS iteration 5: deviance 2.444109563e+12
+#> [dbreg] Direct FE solver: Origin (15 levels) eliminated, 15 levels solved by Jacobi CG, 11 iterations, relative residual 8.2e-14
 #> [dbreg] IRLS iteration 6: deviance 2.444109561e+12 (converged)
 ppml
 #> Double Demeaned GLM (poisson) estimation, Dep. Var.: Euros 

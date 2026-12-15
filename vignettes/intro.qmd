@@ -198,7 +198,7 @@ dbreg(weight ~ Time + Diet, data = ChickWeight, strategy = "compress", sql_only 
 #>         COUNT(*) AS dbreg_sum_w2,
 #>         SUM(CAST(weight AS DOUBLE)) AS dbreg_sum_w2y,
 #>         SUM((CAST(weight AS DOUBLE)) * (CAST(weight AS DOUBLE))) AS dbreg_sum_w2y_sq
-#>     FROM __dbreg_2026121015511313454
+#>     FROM __dbreg_2026121416183333108
 #> WHERE weight IS NOT NULL AND Time IS NOT NULL AND Diet IS NOT NULL AND NOT isnan(CAST(weight AS DOUBLE)) AND NOT isnan(CAST(Time AS DOUBLE))
 #>     GROUP BY Time, Diet
 #>     )
@@ -244,7 +244,7 @@ dbreg(
   verbose = TRUE ## optional (print info about the estimation strategy)
 )
 #> [dbreg] Auto strategy:
-#>         - data has 178,544,324 rows with 2 FE (24 unique groups)
+#>         - data has 178,544,324 rows with 2 FE (~24 unique groups)
 #>         - compression ratio (0.00) satisfies threshold (0.6)
 #>         - decision: compress
 #> [dbreg] Executing compress strategy SQL
@@ -284,9 +284,9 @@ dbreg(
 #> Compressed OLS estimation, Dep. Var.: tip_amount 
 #> Observations.: 178,544,324 (original) | 70,782 (compressed) 
 #> Standard Errors: Clustered (12 clusters) 
-#>                  Estimate Std. Error  t value  Pr(>|t|)    
-#> fare_amount      0.106744   0.000657 162.4934 < 2.2e-16 ***
-#> passenger_count -0.029086   0.001030 -28.2278 < 2.2e-16 ***
+#>                  Estimate Std. Error  t value   Pr(>|t|)    
+#> fare_amount      0.106744   0.000657 162.4934  < 2.2e-16 ***
+#> passenger_count -0.029086   0.001030 -28.2278 1.2923e-11 ***
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 #> RMSE: 1.7                 Adj. R2: 0.243549
@@ -328,9 +328,9 @@ dbreg(
 #> Compressed OLS estimation, Dep. Var.: tip_amount 
 #> Observations.: 178,544,324 (original) | 70,782 (compressed) 
 #> Standard Errors: Clustered (12 clusters) 
-#>                  Estimate Std. Error  t value  Pr(>|t|)    
-#> fare_amount      0.106744   0.000657 162.4934 < 2.2e-16 ***
-#> passenger_count -0.029086   0.001030 -28.2278 < 2.2e-16 ***
+#>                  Estimate Std. Error  t value   Pr(>|t|)    
+#> fare_amount      0.106744   0.000657 162.4934  < 2.2e-16 ***
+#> passenger_count -0.029086   0.001030 -28.2278 1.2923e-11 ***
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 #> RMSE: 1.7                 Adj. R2: 0.243549
@@ -361,9 +361,9 @@ dbreg(
 #> Compressed OLS estimation, Dep. Var.: tip_amount 
 #> Observations.: 177,269,466 (original) | 68,160 (compressed) 
 #> Standard Errors: Clustered (12 clusters) 
-#>                  Estimate Std. Error  t value  Pr(>|t|)    
-#> fare_amount      0.106783   0.000666 160.4544 < 2.2e-16 ***
-#> passenger_count -0.029631   0.000907 -32.6575 < 2.2e-16 ***
+#>                  Estimate Std. Error  t value   Pr(>|t|)    
+#> fare_amount      0.106783   0.000666 160.4544  < 2.2e-16 ***
+#> passenger_count -0.029631   0.000907 -32.6575 2.6461e-12 ***
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 #> RMSE: 1.7                 Adj. R2: 0.243938
@@ -471,7 +471,7 @@ well the data compress. Roughly:
 ``` r
 dbreg(weight ~ Time | Chick, data = ChickWeight, verbose = TRUE)
 #> [dbreg] Auto strategy:
-#>         - data has 578 rows with 1 FE (50 unique groups)
+#>         - data has 578 rows with 1 FE (~47 unique groups)
 #>         - compression ratio (1.03) exceeds threshold (0.6)
 #>         - decision: demean
 #> [dbreg] Executing demean SQL
@@ -482,7 +482,7 @@ dbreg(weight ~ Time | Chick, data = ChickWeight, verbose = TRUE)
 #> Time  8.71519    0.17593  49.538 < 2.2e-16 ***
 #> ---
 #> Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-#> RMSE: 27.0                  Adj. R2: 0.806441
+#> RMSE: 27.0                  Within Adj. R2: 0.822879
 ```
 
 Here each chick has its own fixed effect and `Time` is nearly unique within
