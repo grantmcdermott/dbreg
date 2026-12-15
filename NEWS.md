@@ -35,6 +35,9 @@ multiway and interacted clusters._
   `dbivreg()`. (#125, #127)
 - The `weights` argument of `dbreg()` and `dbivreg()` now also accept a
   one-sided formula argument, e.g. `weights = ~w`. (#126)
+- New `dbreg.threads` option sets the number of threads of the DuckDB
+  connection that **dbreg** opens itself (i.e. when given `data` or `path`).
+  Default `NULL` keeps DuckDB's default of all cores. See `?dbreg-options`.
 
 ### Performance
 
