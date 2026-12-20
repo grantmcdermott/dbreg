@@ -148,6 +148,7 @@ db_comp_hc1 = dbivreg(
   strategy = "compress"
 )
 fx_comp_hc1 = feols(y ~ x | d ~ z, data = dat_comp, weights = ~w, vcov = "hc1")
+expect_equal(nobs(db_comp_hc1), nrow(dat_comp))
 expect_iv_match(db_comp_hc1, fx_comp_hc1, tol_coef = 1e-10, tol_se = 1e-10, label = "Compressed IV HC1")
 expect_true(
   db_comp_hc1$nobs < db_comp_hc1$nobs_orig && db_comp_hc1$compression_ratio < 1,

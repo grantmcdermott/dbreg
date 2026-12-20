@@ -2,6 +2,20 @@
 ## Stats methods for dbreg objects
 ##
 
+#' Number of estimation rows
+#'
+#' @param object A fitted `dbreg` or `dbivreg` object.
+#' @param ... Unused.
+#' @return The number of retained observations before aggregation or
+#'   compression, as in [glance()].
+#' @examples
+#' nobs(dbreg(Temp ~ Wind | Month, data = airquality))
+#' @importFrom stats nobs
+#' @export
+nobs.dbreg = function(object, ...) {
+  as.numeric(object[["nobs_orig"]])
+}
+
 #' Extract coefficients from dbreg objects
 #'
 #' @param object A `dbreg` object.
