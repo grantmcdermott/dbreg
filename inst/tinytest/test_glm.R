@@ -525,6 +525,7 @@ expect_stdout(print(fit), "observations were removed because of perfect fit", in
 expect_message(dbreg(cnt ~ x1 + x2 | fe1, data = dat, family = poisson, verbose = TRUE), "removed because of perfect fit",
                info = "perfect-fit rows: verbose message")
 fit = dbreg(bin ~ x1 + x2 | fe2, data = dat, family = binomial)
+expect_equal(nobs(fit), sum(!dat$fe2 %in% 1:2))
 expect_equal(fit[["n_perfect_fit"]], sum(dat$fe2 %in% 1:2), info = "perfect-fit rows counted (binomial, all 0 or all 1)")
 fit = dbreg(cnt ~ x1 + x2 | fe2, data = dat, family = poisson)
 expect_equal(fit[["n_perfect_fit"]], 0, info = "no perfect fit, nothing counted")

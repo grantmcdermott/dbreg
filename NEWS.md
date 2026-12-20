@@ -31,6 +31,8 @@ _This NEWS file is best viewed on our [website](https://grantmcdermott.com/dbreg
   `dbivreg()`. (#125, #127)
 - The `weights` argument of `dbreg()` and `dbivreg()` now also accept a
   one-sided formula argument, e.g. `weights = ~w`. (#126)
+- `nobs()` reports the number of estimation rows for `dbreg` and `dbivreg`
+  fits, as in `glance()`.
 
 ### Performance
 

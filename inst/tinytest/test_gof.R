@@ -17,6 +17,27 @@ mod_fe = feols(
   vcov = 'hc1'
 )
 
+# nobs counts the retained rows even when the fit uses aggregated moments.
+local({
+  con = DBI::dbConnect(duckdb::duckdb(config = list(threads = "1")))
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  set.seed(1522)
+  n = 1200L
+  d = data.frame(g = rep(1:30, each = 40), x = rnorm(n))
+  d$y = rbinom(n, 1, plogis(-1 + 0.2 * d$x))
+  d$x[50] = NA_real_
+  # Missing values and zero weights are excluded. Positive weights can
+  # change the coefficient estimates while each row still counts once.
+  d$w = rep(c(.5, 1, 2), length.out = n)
+  d$w[51:52] = c(NA_real_, 0)
+  for (strategy in c("moments", "compress", "demean", "mundlak")) {
+    fml = if (strategy %in% c("demean", "mundlak")) y ~ x | g else y ~ x
+    weighted = dbreg(fml, conn = con, data = d, weights = ~w, strategy = strategy)
+    expect_identical(nobs(weighted), as.numeric(n - 3L))
+    expect_equal(nobs(weighted), glance(weighted)$nobs)
+  }
+})
+
 # Test vcov method
 vcov_db = vcov(mod_db)
 vcov_fe = vcov(mod_fe)
